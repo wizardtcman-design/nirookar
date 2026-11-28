@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 
 import { SPECIALTIES } from "@shared/specialties";
 import {
@@ -12,7 +12,12 @@ import {
 import { findSandboxAccount, useSession, type AppRole, type SessionUser } from "./session";
 
 /**
- * منطق فرم‌های احراز هویت موبایل — بیلد 006 همگام با گام ۳ وب.
+ * منطق فرم‌های احراز هویت موبایل — بیلد 008.
+ *
+ * ⚠️ بیلد 008 (دستور مالک): استقلال کامل ورودی‌ها به‌ازای هر نقش.
+ *   هر تب (مشتری / نصاب / فروشگاه) وضعیت فرم «مخصوص خودش» را دارد؛ تایپ در
+ *   فرم مشتری هرگز در فرم نصاب یا فروشگاه ظاهر نمی‌شود و خطاها هم نقش‌به‌نقش
+ *   جدا هستند. هیچ حالت مشترکی بین نقش‌ها وجود ندارد.
  *
  * دو حالته (طبق دستور مالک):
  *  - «ورود»: شماره موبایل + رمز عبور (حساب‌های Sandbox با رمز پیش‌فرض 123456)
@@ -36,6 +41,42 @@ export interface AuthFormErrors {
   specialty?: string;
   form?: string;
 }
+
+/** وضعیت کامل فرم یک نقش — هر نقش نمونه مستقل خودش را دارد (بیلد 008) */
+interface RoleFormState {
+  phone: string;
+  password: string;
+  registerStep: "form" | "password";
+  firstName: string;
+  lastName: string;
+  nationalId: string;
+  shopName: string;
+  experience: string;
+  regPassword: string;
+  specialtyKeys: string[];
+  errors: AuthFormErrors;
+  notice: { title: string; body: string } | null;
+}
+
+function createEmptyRoleState(): RoleFormState {
+  return {
+    phone: "",
+    password: "",
+    registerStep: "form",
+    firstName: "",
+    lastName: "",
+    nationalId: "",
+    shopName: "",
+    experience: "",
+    regPassword: "",
+    specialtyKeys: [],
+    errors: {},
+    notice: null,
+  };
+}
+
+/** وضعیت خواندنی پیش‌فرض قبل از اولین تایپ در هر نقش */
+const EMPTY_ROLE_STATE: RoleFormState = createEmptyRoleState();
 
 function normalizePhone(raw: string): string {
   return normalizeDigits(raw).replace(/[\s-]/g, "").trim();
@@ -119,57 +160,68 @@ export function useAuthForm(
 ): AuthFormApi {
   const { login, register, registeredUsers, isNationalIdTaken } = useSession();
 
-  const [phone, setPhoneState] = useState("");
-  const [password, setPasswordState] = useState("");
-  const [registerStep, setRegisterStep] = useState<"form" | "password">("form");
-  const [firstName, setFirstNameState] = useState("");
-  const [lastName, setLastNameState] = useState("");
-  const [nationalId, setNationalIdState] = useState("");
-  const [shopName, setShopNameState] = useState("");
-  const [experience, setExperienceState] = useState("");
-  const [regPassword, setRegPasswordState] = useState("");
-  const [specialtyKeys, setSpecialtyKeys] = useState<string[]>([]);
-  const [errors, setErrors] = useState<AuthFormErrors>({});
-  const [notice, setNotice] = useState<{ title: string; body: string } | null>(null);
+  /* ── وضعیت مستقل هر نقش (بیلد 008) ──
+   * به‌جای یک حالت مشترک، هر نقش نمونهٔ کامل فرم خودش را دارد.
+   * کلید record نقش است؛ بنابراین ورودی‌ها، خطاها و تخصص‌های انتخابی
+   * هر تب فقط در همان تب باقی می‌مانند. */
+  const [roleStates, setRoleStates] = useState<Record<string, RoleFormState>>({});
+  const state = roleStates[role] ?? EMPTY_ROLE_STATE;
 
-  const clearErrors = useCallback(() => setErrors({}), []);
-
-  const resetAll = useCallback(() => {
-    setErrors({});
-    setNotice(null);
-  }, []);
+  /** به‌روزرسانی وضعیت «فقط نقش داده‌شده» — بدون دست‌زدن بقیه نقش‌ها */
+  const updateRole = useCallback(
+    (roleId: string, updater: (current: RoleFormState) => RoleFormState) => {
+      setRoleStates((prev) => {
+        const current = prev[roleId] ?? createEmptyRoleState();
+        return { ...prev, [roleId]: updater(current) };
+      });
+    },
+    [],
+  );
 
   /* ── ورود ── */
-  const setPhone = useCallback((value: string) => {
-    setPhoneState(value);
-    setErrors((prev) => ({ ...prev, phone: undefined, form: undefined }));
-    setNotice(null);
-  }, []);
+  const setPhone = useCallback(
+    (value: string) =>
+      updateRole(role, (cur) => ({
+        ...cur,
+        phone: value,
+        errors: { ...cur.errors, phone: undefined, form: undefined },
+        notice: null,
+      })),
+    [role, updateRole],
+  );
 
-  const setPassword = useCallback((value: string) => {
-    setPasswordState(value);
-    setErrors((prev) => ({ ...prev, password: undefined, form: undefined }));
-    setNotice(null);
-  }, []);
+  const setPassword = useCallback(
+    (value: string) =>
+      updateRole(role, (cur) => ({
+        ...cur,
+        password: value,
+        errors: { ...cur.errors, password: undefined, form: undefined },
+        notice: null,
+      })),
+    [role, updateRole],
+  );
 
   const handleLogin = useCallback(() => {
-    resetAll();
-    if (!isValidPhone(phone)) {
-      setErrors({ phone: "شماره موبایل معتبر نیست (مثال: 09123456789)" });
+    const s = roleStates[role] ?? createEmptyRoleState();
+    const fail = (errors: AuthFormErrors) =>
+      updateRole(role, (cur) => ({ ...cur, errors, notice: null }));
+
+    if (!isValidPhone(s.phone)) {
+      fail({ phone: "شماره موبایل معتبر نیست (مثال: 09123456789)" });
       return;
     }
-    const normalized = normalizePhone(phone);
-    const passwordCheck: FieldValidation = validatePassword(password);
+    const normalized = normalizePhone(s.phone);
+    const passwordCheck: FieldValidation = validatePassword(s.password);
     if (!passwordCheck.ok) {
-      setErrors({ password: passwordCheck.message });
+      fail({ password: passwordCheck.message });
       return;
     }
 
     // ۱) حساب Sandbox آماده؟
     const sandbox = findSandboxAccount(normalized);
     if (sandbox && sandbox.role === role) {
-      if (sandbox.password !== password) {
-        setErrors({ password: "رمز عبور نادرست است" });
+      if (sandbox.password !== s.password) {
+        fail({ password: "رمز عبور نادرست است" });
         return;
       }
       login({
@@ -178,6 +230,7 @@ export function useAuthForm(
         displayName: sandbox.displayName,
         nationalId: sandbox.nationalId,
       });
+      updateRole(role, (cur) => ({ ...cur, errors: {}, notice: null }));
       onSuccess({
         phone: sandbox.phone,
         role: sandbox.role,
@@ -190,200 +243,201 @@ export function useAuthForm(
     // ۲) حساب ثبت‌نام‌شده در همین نشست؟
     const registered = registeredUsers.find((entry) => entry.phone === normalized && entry.role === role);
     if (registered) {
-      if (registered.password !== password) {
-        setErrors({ password: "رمز عبور نادرست است" });
+      if (registered.password !== s.password) {
+        fail({ password: "رمز عبور نادرست است" });
         return;
       }
       login({ ...registered, role: registered.role }, "registered");
+      updateRole(role, (cur) => ({ ...cur, errors: {}, notice: null }));
       onSuccess({ ...registered, role: registered.role });
       return;
     }
 
     // ۳) حساب Sandbox با نقش دیگر؟ — پیام صادقانه
     if (sandbox && sandbox.role !== role) {
-      setErrors({
+      fail({
         form: `این شماره در نقش «${sandbox.displayName}» ثبت شده است. نقش فعال فرم را از تب بالای فرم تغییر دهید یا با نقش درست وارد شوید.`,
       });
       return;
     }
 
-    setErrors({
-      form: "حسابی با این شماره در نقش انتخابی یافت نشد. با تب «ثبت‌نام مستقیم» حساب خود را بسازید یا از ورود سریع Sandbox استفاده کنید.",
+    fail({
+      form: "حسابی با این شماره در نقش انتخابی یافت نشد. با تب «ثبت‌نام مستقیم» حساب خود را بسازید.",
     });
-  }, [phone, password, role, registeredUsers, login, onSuccess, resetAll]);
+  }, [role, roleStates, registeredUsers, login, onSuccess, updateRole]);
 
   /* ── ثبت‌نام مستقیم ── */
-  const setNationalId = useCallback((value: string) => {
-    setNationalIdState(value);
-    setErrors((prev) => ({ ...prev, nationalId: undefined, form: undefined }));
-    setNotice(null);
-  }, []);
+  const setNationalId = useCallback(
+    (value: string) =>
+      updateRole(role, (cur) => ({
+        ...cur,
+        nationalId: value,
+        errors: { ...cur.errors, nationalId: undefined, form: undefined },
+        notice: null,
+      })),
+    [role, updateRole],
+  );
 
-  const setFirstName = useCallback((value: string) => {
-    setFirstNameState(value);
-    setErrors((prev) => ({ ...prev, firstName: undefined }));
-  }, []);
+  const setFirstName = useCallback(
+    (value: string) =>
+      updateRole(role, (cur) => ({
+        ...cur,
+        firstName: value,
+        errors: { ...cur.errors, firstName: undefined },
+      })),
+    [role, updateRole],
+  );
 
-  const setLastName = useCallback((value: string) => {
-    setLastNameState(value);
-    setErrors((prev) => ({ ...prev, lastName: undefined }));
-  }, []);
+  const setLastName = useCallback(
+    (value: string) =>
+      updateRole(role, (cur) => ({
+        ...cur,
+        lastName: value,
+        errors: { ...cur.errors, lastName: undefined },
+      })),
+    [role, updateRole],
+  );
 
-  const setShopName = useCallback((value: string) => {
-    setShopNameState(value);
-    setErrors((prev) => ({ ...prev, shopName: undefined }));
-  }, []);
+  const setShopName = useCallback(
+    (value: string) =>
+      updateRole(role, (cur) => ({
+        ...cur,
+        shopName: value,
+        errors: { ...cur.errors, shopName: undefined },
+      })),
+    [role, updateRole],
+  );
 
-  const setExperience = useCallback((value: string) => {
-    setExperienceState(value);
-    setErrors((prev) => ({ ...prev, experience: undefined }));
-  }, []);
+  const setExperience = useCallback(
+    (value: string) =>
+      updateRole(role, (cur) => ({
+        ...cur,
+        experience: value,
+        errors: { ...cur.errors, experience: undefined },
+      })),
+    [role, updateRole],
+  );
 
-  const setRegPassword = useCallback((value: string) => {
-    setRegPasswordState(value);
-    setErrors((prev) => ({ ...prev, password: undefined }));
-  }, []);
+  const setRegPassword = useCallback(
+    (value: string) =>
+      updateRole(role, (cur) => ({
+        ...cur,
+        regPassword: value,
+        errors: { ...cur.errors, password: undefined },
+      })),
+    [role, updateRole],
+  );
 
-  const toggleSpecialty = useCallback((key: string) => {
-    setSpecialtyKeys((prev) => (prev.includes(key) ? prev.filter((entry) => entry !== key) : [...prev, key]));
-    setErrors((prev) => ({ ...prev, specialty: undefined }));
-  }, []);
+  const toggleSpecialty = useCallback(
+    (key: string) =>
+      updateRole(role, (cur) => ({
+        ...cur,
+        specialtyKeys: cur.specialtyKeys.includes(key)
+          ? cur.specialtyKeys.filter((entry) => entry !== key)
+          : [...cur.specialtyKeys, key],
+        errors: { ...cur.errors, specialty: undefined },
+      })),
+    [role, updateRole],
+  );
 
   const isInstaller = role === "installer";
   const isShop = role === "shop";
-  const isRegisterRole = isInstaller || isShop;
 
   const handleRegister = useCallback(() => {
-    resetAll();
+    const s = roleStates[role] ?? createEmptyRoleState();
+    const fail = (errors: AuthFormErrors) =>
+      updateRole(role, (cur) => ({ ...cur, errors, notice: null }));
 
-    if (!isValidPhone(phone)) {
-      setErrors({ phone: "شماره موبایل معتبر نیست (مثال: 09123456789)" });
+    if (!isValidPhone(s.phone)) {
+      fail({ phone: "شماره موبایل معتبر نیست (مثال: 09123456789)" });
       return;
     }
-    const normalized = normalizePhone(phone);
+    const normalized = normalizePhone(s.phone);
 
     // فیلد رمز — گام دوم فرم ثبت‌نام
-    const passwordCheck: FieldValidation = validatePassword(regPassword);
+    const passwordCheck: FieldValidation = validatePassword(s.regPassword);
     if (!passwordCheck.ok) {
-      setErrors({ password: passwordCheck.message });
+      fail({ password: passwordCheck.message });
       return;
     }
 
     const fieldErrors = validateRegisterFields(isInstaller ? "installer" : isShop ? "shop" : "customer", {
-      firstName,
-      lastName,
-      nationalId,
-      shopName,
-      experience,
-      specialtyKeys,
+      firstName: s.firstName,
+      lastName: s.lastName,
+      nationalId: s.nationalId,
+      shopName: s.shopName,
+      experience: s.experience,
+      specialtyKeys: s.specialtyKeys,
     });
     if (Object.keys(fieldErrors).length > 0) {
-      setErrors(fieldErrors);
+      fail(fieldErrors);
       return;
     }
 
     // اعتبارسنجی ریاضی کد ملی — پیام صادقانه مطابق هسته مشترک
-    const nationalIdCheck: FieldValidation = validateNationalId(nationalId);
+    const nationalIdCheck: FieldValidation = validateNationalId(s.nationalId);
     if (!nationalIdCheck.ok) {
-      setErrors({ nationalId: nationalIdCheck.message });
+      fail({ nationalId: nationalIdCheck.message });
       return;
     }
 
-    const normalizedNationalId = nationalId.replace(/\D/g, "");
+    const normalizedNationalId = s.nationalId.replace(/\D/g, "");
 
     // قانون یکتایی کد ملی به‌ازای هر نقش (دستور مالک)
     if (isNationalIdTaken(role, normalizedNationalId)) {
-      setErrors({ nationalId: "این کد ملی قبلاً در سیستم ثبت شده است" });
+      fail({ nationalId: "این کد ملی قبلاً در سیستم ثبت شده است" });
       return;
     }
 
-    const displayName =
-      isShop ? shopName.trim() : isInstaller ? `${firstName.trim()} ${lastName.trim()}` : `${firstName.trim()} ${lastName.trim()}`;
+    const displayName = isShop
+      ? s.shopName.trim()
+      : `${s.firstName.trim()} ${s.lastName.trim()}`;
 
     const created: SessionUser = {
       phone: normalized,
       role,
       displayName,
       nationalId: normalizedNationalId,
-      ...(isInstaller ? { specialtyKeys: [...specialtyKeys], experience: experience.trim() } : {}),
-      ...(isShop ? { shopName: shopName.trim() } : {}),
+      ...(isInstaller ? { specialtyKeys: [...s.specialtyKeys], experience: s.experience.trim() } : {}),
+      ...(isShop ? { shopName: s.shopName.trim() } : {}),
     };
 
     register(created);
+    updateRole(role, (cur) => ({ ...cur, errors: {}, notice: null }));
     onSuccess(created);
-  }, [
-    phone,
-    regPassword,
-    role,
-    isInstaller,
-    isShop,
-    isRegisterRole,
-    firstName,
-    lastName,
-    nationalId,
-    shopName,
-    experience,
-    specialtyKeys,
-    isNationalIdTaken,
-    register,
-    onSuccess,
-    resetAll,
-  ]);
+  }, [role, roleStates, isInstaller, isShop, isNationalIdTaken, register, onSuccess, updateRole]);
 
-  return useMemo(
-    () => ({
-      phone,
-      password,
-      setPhone,
-      setPassword,
-      handleLogin,
-      registerStep,
-      firstName,
-      lastName,
-      nationalId,
-      shopName,
-      experience,
-      regPassword,
-      specialtyKeys,
-      setFirstName,
-      setLastName,
-      setNationalId,
-      setShopName,
-      setExperience,
-      setRegPassword,
-      toggleSpecialty,
-      handleRegister,
-      errors,
-      notice,
-      clearErrors,
-    }),
-    [
-      phone,
-      password,
-      setPhone,
-      setPassword,
-      handleLogin,
-      registerStep,
-      firstName,
-      lastName,
-      nationalId,
-      shopName,
-      experience,
-      regPassword,
-      specialtyKeys,
-      setFirstName,
-      setLastName,
-      setNationalId,
-      setShopName,
-      setExperience,
-      setRegPassword,
-      toggleSpecialty,
-      handleRegister,
-      errors,
-      notice,
-      clearErrors,
-    ],
+  const clearErrors = useCallback(
+    () => updateRole(role, (cur) => ({ ...cur, errors: {} })),
+    [role, updateRole],
   );
+
+  return {
+    phone: state.phone,
+    password: state.password,
+    setPhone,
+    setPassword,
+    handleLogin,
+    registerStep: state.registerStep,
+    firstName: state.firstName,
+    lastName: state.lastName,
+    nationalId: state.nationalId,
+    shopName: state.shopName,
+    experience: state.experience,
+    regPassword: state.regPassword,
+    specialtyKeys: state.specialtyKeys,
+    setFirstName,
+    setLastName,
+    setNationalId,
+    setShopName,
+    setExperience,
+    setRegPassword,
+    toggleSpecialty,
+    handleRegister,
+    errors: state.errors,
+    notice: state.notice,
+    clearErrors,
+  };
 }
 
 /** برچسب تخصص‌ها برای نمایش در پنل */
