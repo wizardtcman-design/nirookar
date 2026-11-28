@@ -1,14 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-import { AppShell, AppTextField, PrimaryButton, ROLE_APPEARANCE, SandboxButton, SegmentedTabs } from "../src/ui";
+import { AppShell, AppTextField, PrimaryButton, ROLE_APPEARANCE, SegmentedTabs } from "../src/ui";
 import { COLORS, RADII, SPACING } from "../src/theme";
 import {
   MAIN_ROLE_LABELS,
   MAIN_ROLES,
-  SANDBOX_ACCOUNTS,
   isAdminRole,
   useSession,
   type SessionUser,
@@ -17,12 +16,17 @@ import { useAuthForm, type AuthTab } from "../src/use-auth-form";
 import { SPECIALTIES } from "@shared/specialties";
 
 /**
- * صفحه احراز هویت — بیلد 006 (رفع باگ مالک).
+ * صفحه احراز هویت — بیلد 008 (دستور مالک).
  *
- * ⚠️ رفع باگ نمایش همزمان فرم «ورود نصاب» و «ورود فروشگاه»:
- *   پیش‌تر صفحه حرفه‌ای‌ها هر دو کارت را همزمان زیر هم رندر می‌کرد. اکنون
- *   فقط و فقط فرم نقش انتخاب‌شده رندر می‌شود و نقش با تب‌های بالای فرم
- *   قابل تغییر است.
+ * ⚠️ بیلد 008:
+ *   ۱) استقلال کامل ورودی‌ها به‌ازای هر نقش — هر تب (مشتری/نصاب/فروشگاه)
+ *      وضعیت فرم مخصوص خودش را دارد و تایپ در یک تب هرگز در تب دیگر
+ *      ظاهر نمی‌شود.
+ *   ۲) حذف کامل بخش «ورود سریع Sandbox» و حساب‌های نمونه از این صفحه —
+ *      فرم فقط ورودی واقعی کاربر را می‌پذیرد.
+ *
+ * رفع باگ قبلی (بیلد 006): فقط و فقط فرم نقش انتخاب‌شده رندر می‌شود و
+ * نقش با تب‌های بالای فرم قابل تغییر است.
  *
  * دو تب «ورود» و «ثبت‌نام مستقیم (بدون پیامک)» — دقیقاً مثل وب:
  *   ثبت‌نام = موبایل + کد ملی ۱۰ رقمی (ریاضی + یکتا به‌ازای هر نقش) +
@@ -42,8 +46,8 @@ function isMainRole(value: string | undefined): value is "customer" | "installer
 
 export default function LoginScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ role?: string; quickPhone?: string }>();
-  const { user, login, logout } = useSession();
+  const params = useLocalSearchParams<{ role?: string }>();
+  const { user, logout } = useSession();
 
   const [selectedRole, setSelectedRole] = useState<"customer" | "installer" | "shop">(
     isMainRole(params.role) ? params.role : "customer",
@@ -67,19 +71,6 @@ export default function LoginScreen() {
   );
 
   const form = useAuthForm(selectedRole, handleSuccess);
-
-  // پیش‌فرض شماره حساب Sandbox وقتی از دکمه ورود سریع آمده‌ایم
-  useEffect(() => {
-    if (params.quickPhone && typeof params.quickPhone === "string") {
-      form.setPhone(params.quickPhone);
-      router.setParams({ quickPhone: undefined });
-    }
-  }, [params.quickPhone, form, router]);
-
-  const sandboxForRole = useMemo(
-    () => SANDBOX_ACCOUNTS.filter((account) => account.role === selectedRole || isAdminRole(account.role)),
-    [selectedRole],
-  );
 
   // کاربر واردشده — خلاصه نشست با دکمه رفتن به پنل
   if (user) {
@@ -163,38 +154,6 @@ export default function LoginScreen() {
             color={appearance.color}
             onPress={form.handleLogin}
           />
-
-          <View style={styles.divider}>
-            <View style={styles.dividerLine} />
-            <Text style={styles.dividerText}>ورود سریع Sandbox — رمز 123456</Text>
-            <View style={styles.dividerLine} />
-          </View>
-
-          <View style={styles.quickList}>
-            {sandboxForRole.map((account) => {
-              const accAppearance = ROLE_APPEARANCE[account.role];
-              return (
-                <SandboxButton
-                  key={account.phone}
-                  title={account.displayName}
-                  hint={account.hint}
-                  phone={account.phone}
-                  color={accAppearance.color}
-                  softColor={accAppearance.soft}
-                  icon={accAppearance.icon}
-                  onPress={() => {
-                    login({
-                      phone: account.phone,
-                      role: account.role,
-                      displayName: account.displayName,
-                      nationalId: account.nationalId,
-                    });
-                    router.replace("/panel");
-                  }}
-                />
-              );
-            })}
-          </View>
         </View>
       ) : (
         <View style={styles.card}>
@@ -374,10 +333,6 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     textAlign: "right",
   },
-  divider: { flexDirection: "row-reverse", alignItems: "center", gap: 8, marginTop: 4 },
-  dividerLine: { flex: 1, height: 1, backgroundColor: COLORS.border },
-  dividerText: { fontSize: 10, color: COLORS.textMuted, fontWeight: "700" },
-  quickList: { gap: SPACING.sm + 2 },
   specialtyBlock: { gap: 8 },
   specialtyLabel: { fontSize: 13, fontWeight: "700", color: COLORS.navy },
   specialtyWrap: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 8 },

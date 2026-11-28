@@ -2,17 +2,20 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { AppShell, ROLE_APPEARANCE, RoleCard, SandboxButton } from "../src/ui";
+import { AppShell, ROLE_APPEARANCE, RoleCard } from "../src/ui";
 import { COLORS, RADII, SPACING } from "../src/theme";
-import { SANDBOX_ACCOUNTS, useSession } from "../src/session";
+import { useSession } from "../src/session";
 import { APP_BUILD, APP_BUILD_NOTE, APP_VERSION } from "@shared/version-core";
 
 /**
- * صفحه خانه — بیلد 006 همگام با گام ۳ وب.
+ * صفحه خانه — بیلد 008 (دستور مالک).
+ *
+ * ⚠️ بیلد 008: بخش «ورود سریع Sandbox» و حساب‌های نمونه کاملاً از خانه حذف
+ * شد؛ صفحه خانه فقط کارت‌های نقش واقعی (مشتری/نصاب/فروشگاه) را نشان می‌دهد.
  *
  * کارت‌های نقش به صفحه احراز هویت یکسانه می‌روند و نقش انتخابی با پارامتر
- * منتقل می‌شود؛ در صفحه ورود «فقط» فرم همان نقش باز می‌شود (رفع باگ نمایش
- * همزمان دو فرم نصاب/فروشگاه).
+ * منتقل می‌شود؛ در صفحه ورود فقط فرم همان نقش با ورودی‌های مستقل همان نقش
+ * باز می‌شود.
  */
 
 export default function HomeScreen() {
@@ -48,39 +51,6 @@ export default function HomeScreen() {
             />
           );
         })}
-      </View>
-
-      <Text style={styles.sectionTitle}>ورود سریع Sandbox</Text>
-      <Text style={styles.sectionHint}>حساب‌های آماده تست با رمز پیش‌فرض 123456 — همهٔ نقش‌ها</Text>
-      <View style={styles.quickWrap}>
-        {SANDBOX_ACCOUNTS.slice(0, 3).map((account) => {
-          const appearance = ROLE_APPEARANCE[account.role];
-          return (
-            <SandboxButton
-              key={account.phone}
-              title={account.displayName}
-              hint={account.hint}
-              phone={account.phone}
-              color={appearance.color}
-              softColor={appearance.soft}
-              icon={appearance.icon}
-              onPress={() =>
-                router.push({
-                  pathname: "/login",
-                  params: { role: account.role, quickPhone: account.phone },
-                })
-              }
-            />
-          );
-        })}
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push("/sandbox")}
-          style={({ pressed }) => [styles.allRolesButton, pressed && { opacity: 0.9 }]}
-        >
-          <Ionicons name="flask-outline" size={16} color={COLORS.teal} />
-          <Text style={styles.allRolesText}>آزمایش همه نقش‌ها (شامل مدیران)</Text>
-        </Pressable>
       </View>
 
       <View style={styles.links}>
@@ -119,21 +89,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.xs,
   },
   cards: { marginTop: SPACING.lg, gap: SPACING.md },
-  sectionTitle: { marginTop: SPACING.xl, fontSize: 15, fontWeight: "900", color: COLORS.navy },
-  sectionHint: { marginTop: 4, fontSize: 11, color: COLORS.textMuted },
-  quickWrap: { marginTop: SPACING.md, gap: SPACING.sm + 2 },
-  allRolesButton: {
-    flexDirection: "row-reverse",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    backgroundColor: COLORS.white,
-    borderColor: COLORS.border,
-    borderWidth: 1,
-    borderRadius: RADII.md,
-    paddingVertical: 12,
-  },
-  allRolesText: { fontSize: 12, fontWeight: "800", color: COLORS.teal },
   links: { marginTop: SPACING.lg + 4, flexDirection: "row-reverse", justifyContent: "center", gap: SPACING.sm + 4 },
   linkButton: {
     flexDirection: "row-reverse",
