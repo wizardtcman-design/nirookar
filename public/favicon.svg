@@ -1,6 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="16" fill="#0F2A43"/>
-  <path d="M18 46V18h7l14 19V18h7v28h-7L25 27v19z" fill="#FFFFFF"/>
-  <circle cx="49" cy="49" r="7" fill="#0F766E"/>
-  <path d="M45.8 49l2.2 2.2 4-4" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <!-- نیروکار — نشان برند نیروکار (نسخه گرد وب — favicon و لوگو) -->
+  <defs>
+    <linearGradient id="nkBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#183A5B"/>
+      <stop offset="0.55" stop-color="#0F2A43"/>
+      <stop offset="1" stop-color="#0A1C2E"/>
+    </linearGradient>
+    <linearGradient id="nkBolt" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2DD4BF"/>
+      <stop offset="1" stop-color="#0D9488"/>
+    </linearGradient>
+    <radialGradient id="nkGlow" cx="0.5" cy="0.42" r="0.62">
+      <stop offset="0" stop-color="#14B8A6" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#14B8A6" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#nkBg)"/>
+  <rect width="64" height="64" rx="16" fill="url(#nkGlow)"/>
+  <rect x="14" y="14" width="7.5" height="36" rx="3.75" fill="#FFFFFF"/>
+  <rect x="42.5" y="14" width="7.5" height="36" rx="3.75" fill="#FFFFFF"/>
+  <g transform="translate(31.75 31) rotate(-33.1) scale(1.18 2.22) translate(-12 -12)">
+    <path d="M13 10V3L4 14h7v7l9-11h-7z" fill="url(#nkBolt)"/>
+  </g>
+  <path d="M53.5 6.5 L55 9.5 L58 11 L55 12.5 L53.5 15.5 L52 12.5 L49 11 L52 9.5 Z" fill="#F59E0B"/>
 </svg>
