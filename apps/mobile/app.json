@@ -18,11 +18,21 @@
     "android": {
       "package": "ir.nirookar.app",
       "versionCode": 7,
-      "softwareKeyboardLayoutMode": "pan"
+      "softwareKeyboardLayoutMode": "pan",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0F2A43"
+      }
     },
     "plugins": [
       "expo-router",
       "./plugins/with-nirookar-release"
-    ]
+    ],
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0F2A43"
+    }
   }
 }

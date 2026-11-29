@@ -1,6 +1,17 @@
 # نیروکار | NirooKar
 
-بازارگاه چندخدمتی خدمات فنی، نصب و فروشگاه‌های مرتبط — **فاز ۲ گام ۱** (`0.1.1`، بیلد `002`).
+بازارگاه چندخدمتی خدمات فنی، نصب و فروشگاه‌های مرتبط — **فاز ۲ گام ۳** (`0.1.3`، بیلد `009`).
+
+## دانلود اپ اندروید — همیشه جدیدترین نسخه
+
+> این دو لینک **ثابت** هستند؛ هر بیلد جدید منتشر شود، همان لینک جدیدترین نسخه را می‌دهد:
+
+| گزینه | لینک |
+|---|---|
+| **دانلود مستقیم جدیدترین APK** | [nirookar-mobile-latest.apk](https://github.com/wizardtcman-design/nirookar/releases/latest/download/nirookar-mobile-latest.apk) |
+| **صفحه آخرین نسخه (Releases)** | [github.com/wizardtcman-design/nirookar/releases/latest](https://github.com/wizardtcman-design/nirookar/releases/latest) |
+
+نصب: فایل APK را دانلود و اجرا کنید (اجازه «منابع ناشناس») — نسخه‌های جدید روی نسخه قبلی به‌صورت به‌روزرسانی نصب می‌شوند (امضای ثابت از بیلد 007).
 
 > **وضعیت فعلی:** ورود و ثبت‌نام واقعی با OTP آزمایشی (Sandbox — کد `12345`)، پنل مدیریت
 > متصل به دیتابیس با کنترل دسترسی سمت سرور، تنظیمات پویای کامل (قانون «صفر درصد هاردکد»).
@@ -91,19 +102,18 @@ cd apps/mobile && npm install && npx expo start
 
 ## ۷) نسخه‌بندی
 
-- **نسخه محصول:** جاری `0.1.1` (پیش‌انتشار) — نسخه رسمی `1.0.0` فقط برای اولین انتشار
+- **نسخه محصول:** جاری `0.1.3` (پیش‌انتشار) — نسخه رسمی `1.0.0` فقط برای اولین انتشار
   عمومی نهایی رزروشده است (`packages/shared/src/version-core.ts`).
-- **شماره Build:** مستقل از نسخه؛ جاری `002`؛ در CI برابر `github.run_number` و افزایشی.
+- **شماره Build:** مستقل از نسخه؛ جاری `009`؛ در CI برابر `github.run_number` و افزایشی.
 - جزئیات کامل: `docs/VERSIONING.md`.
 
 ## ۸) GitHub Actions
 
 | Workflow | محرک | جاب‌ها |
 |---|---|---|
-| `ci.yml` | push/PR | کیفیت وب (lint + tsc + build) · تایپ موبایل · **ساخت APK + Artifact** |
+| `ci.yml` | push/PR | کیفیت وب (lint + tsc + build) · تایپ موبایل · **ساخت APK + انتشار در Releases** |
 
-**دریافت APK موبایل:** مخزن → تب Actions → اجرای موفق «CI» → Artifacts →
-`nirookar-mobile-apk-build-<N>`.
+**دریافت APK موبایل (ساده‌ترین راه):** لینک ثابت «دانلود مستقیم جدیدترین APK» در بالای همین فایل، یا مخزن → تب **Releases** → آخرین نسخه (`apk-build-N`) → فایل `nirookar-mobile-build-N.apk` (و نسخه با نام ثابت `nirookar-mobile-latest.apk`).
 
 ## ۹) امنیت
 

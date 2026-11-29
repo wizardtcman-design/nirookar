@@ -102,6 +102,14 @@ jobs:
           EXPO_NO_TELEMETRY: 1
         run: npm ci
 
+      # بیلد 009+: آیکون‌های اپ از نشان برداری مخزن رندر می‌شوند (منبع واحد لوگو در assets/icon-src)
+      - name: رندر آیکون‌های اپ از نشان برداری (لوگوی بیلد 009)
+        working-directory: apps/mobile
+        run: |
+          npm i --no-save --no-package-lock sharp --no-audit --no-fund
+          node icon-build/gen-icons.cjs
+          file assets/icon.png assets/adaptive-icon.png assets/splash-icon.png
+
       - name: Prebuild اندروید
         working-directory: apps/mobile
         env:
@@ -125,6 +133,10 @@ jobs:
           mkdir -p dist
           cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk \
              dist/nirookar-mobile-build-${{ github.run_number }}.apk
+          # لینک همیشگی «آخرین نسخه» (بیلد 009+): هر انتشار یک کپی با نام ثابت دارد تا
+          # آدرس  /releases/latest/download/nirookar-mobile-latest.apk  همیشه معتبر بماند
+          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk \
+             dist/nirookar-mobile-latest.apk
           ls -lh dist/
 
       - name: بارگذاری Artifact
@@ -146,6 +158,10 @@ jobs:
 
             **نصب:** فایل `nirookar-mobile-build-*.apk` را دانلود و روی دستگاه اندروید نصب کنید
             (برای نصب، اجازه «منابع ناشناس» را فعال کنید).
+
+            **لینک‌های همیشگی (از بیلد 009) — همیشه جدیدترین نسخه:**
+            - دانلود مستقیم آخرین APK: https://github.com/wizardtcman-design/nirookar/releases/latest/download/nirookar-mobile-latest.apk
+            - صفحه آخرین نسخه: https://github.com/wizardtcman-design/nirookar/releases/latest
 
             **امضای ثابت (از بیلد 007):** همه APKها با یک گواهی واحد امضا می‌شوند؛ نسخه‌های جدید بدون حذف نسخه قبلی به‌صورت به‌روزرسانی نصب می‌شوند.
             ⚠️ اگر نسخه 006 یا قدیمی‌تر نصب دارید، یک بار باید آن را حذف و بیلد 007 را نصب کنید.
