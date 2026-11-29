@@ -4,12 +4,12 @@
 
 ## دانلود اپ اندروید — همیشه جدیدترین نسخه
 
-> این دو لینک **ثابت** هستند؛ هر بیلد جدید منتشر شود، همان لینک جدیدترین نسخه را می‌دهد:
-
 | گزینه | لینک |
 |---|---|
-| **دانلود مستقیم جدیدترین APK** | [nirookar-mobile-latest.apk](https://github.com/wizardtcman-design/nirookar/releases/latest/download/nirookar-mobile-latest.apk) |
-| **صفحه آخرین نسخه (Releases)** | [github.com/wizardtcman-design/nirookar/releases/latest](https://github.com/wizardtcman-design/nirookar/releases/latest) |
+| **صفحه جدیدترین نسخه (لینک ثابت — همیشه آخرین بیلد)** | [github.com/wizardtcman-design/nirookar/releases/latest](https://github.com/wizardtcman-design/nirookar/releases/latest) |
+| **دانلود مستقیم آخرین APK** | از صفحه بالا — فایل `nirookar-mobile-build-N.apk` (N = شماره آخرین بیلد) |
+
+> لینک دانلود مستقیم با نام ثابت (`nirookar-mobile-latest.apk`) پس از به‌روزرسانی گام انتشار CI فعال می‌شود؛ تا آن زمان از صفحه بالا استفاده کنید.
 
 نصب: فایل APK را دانلود و اجرا کنید (اجازه «منابع ناشناس») — نسخه‌های جدید روی نسخه قبلی به‌صورت به‌روزرسانی نصب می‌شوند (امضای ثابت از بیلد 007).
 
@@ -113,7 +113,7 @@ cd apps/mobile && npm install && npx expo start
 |---|---|---|
 | `ci.yml` | push/PR | کیفیت وب (lint + tsc + build) · تایپ موبایل · **ساخت APK + انتشار در Releases** |
 
-**دریافت APK موبایل (ساده‌ترین راه):** لینک ثابت «دانلود مستقیم جدیدترین APK» در بالای همین فایل، یا مخزن → تب **Releases** → آخرین نسخه (`apk-build-N`) → فایل `nirookar-mobile-build-N.apk` (و نسخه با نام ثابت `nirookar-mobile-latest.apk`).
+**دریافت APK موبایل (ساده‌ترین راه):** لینک ثابت «صفحه جدیدترین نسخه» در بالای همین فایل، یا مخزن → تب **Releases** → آخرین نسخه (`apk-build-N`) → فایل `nirookar-mobile-build-N.apk`.
 
 ## ۹) امنیت
 
