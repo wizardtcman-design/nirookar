@@ -17,6 +17,7 @@ const UPCOMING_CATEGORIES = [
 /**
  * صفحه راهنما — توضیح صادقانه وضعیت فعلی و مسیر توسعه.
  * بیلد 005: نوار درون‌کارتی تکراری حذف شد؛ تنها نوار ناوبری، نوار ثابت پایین است.
+ * بیلد 010: نام مسیرها از زبان کاربر (entryLabel هسته مشترک).
  */
 export function GuideView() {
   return (
@@ -38,7 +39,7 @@ export function GuideView() {
             <li key={role.id} className="flex items-center gap-2 text-[13px] text-slate-600">
               <BadgeCheck className="size-4 shrink-0 text-brand-teal" aria-hidden="true" />
               <span>
-                <span className="font-bold text-brand-navy">{role.title}</span> — {role.subtitle}
+                <span className="font-bold text-brand-navy">{role.entryLabel}</span> — {role.subtitle}
               </span>
             </li>
           ))}

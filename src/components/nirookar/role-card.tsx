@@ -12,6 +12,8 @@ interface RoleCardProps {
 /**
  * کارت انتخاب نقش در صفحه خانه.
  * در RTL: متن سمت راست (شروع)، آیکون سمت چپ (پایان) — مطابق طرح مرجع.
+ * بیلد 010: برچسب کارت از زبان کاربر (entryLabel هسته مشترک) —
+ * «مشتری هستم» / «نصاب هستم» / «فروشگاه دارم».
  */
 export function RoleCard({ role, onClick }: RoleCardProps) {
   const theme = ROLE_THEME_STYLES[role.theme];
@@ -21,7 +23,7 @@ export function RoleCard({ role, onClick }: RoleCardProps) {
     <button
       type="button"
       onClick={onClick}
-      aria-label={`${role.title} — ${role.subtitle}`}
+      aria-label={`${role.entryLabel} — ${role.subtitle}`}
       className={cn(
         "group flex w-full items-center gap-4 rounded-2xl border border-slate-200/80 bg-white p-4 text-right shadow-sm transition-all duration-200",
         "hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2",
@@ -29,7 +31,7 @@ export function RoleCard({ role, onClick }: RoleCardProps) {
       )}
     >
       <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
-        <span className={cn("text-lg font-extrabold", theme.cardTitle)}>{role.title}</span>
+        <span className={cn("text-lg font-extrabold", theme.cardTitle)}>{role.entryLabel}</span>
         <span className="text-[13px] text-slate-500">{role.subtitle}</span>
         <span
           aria-hidden="true"
