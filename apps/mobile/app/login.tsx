@@ -6,8 +6,6 @@ import { useCallback, useEffect, useState } from "react";
 import { AppShell, AppTextField, PrimaryButton, ROLE_APPEARANCE, SegmentedTabs } from "../src/ui";
 import { COLORS, RADII, SPACING } from "../src/theme";
 import {
-  MAIN_ROLE_LABELS,
-  MAIN_ROLES,
   isAdminRole,
   useSession,
   type SessionUser,
@@ -16,17 +14,17 @@ import { useAuthForm, type AuthTab } from "../src/use-auth-form";
 import { SPECIALTIES } from "@shared/specialties";
 
 /**
- * صفحه احراز هویت — بیلد 008 (دستور مالک).
+ * صفحه احراز هویت — بیلد 010 (دستور مالک).
  *
- * ⚠️ بیلد 008:
- *   ۱) استقلال کامل ورودی‌ها به‌ازای هر نقش — هر تب (مشتری/نصاب/فروشگاه)
- *      وضعیت فرم مخصوص خودش را دارد و تایپ در یک تب هرگز در تب دیگر
- *      ظاهر نمی‌شود.
- *   ۲) حذف کامل بخش «ورود سریع Sandbox» و حساب‌های نمونه از این صفحه —
- *      فرم فقط ورودی واقعی کاربر را می‌پذیرد.
+ * ⚠️ بیلد 010:
+ *   ۱) حذف کامل تب‌های انتخاب نقش (حالت سریع سه‌تایی) از بالای صفحه ورود —
+ *      هر ورودی از خانه فقط فرم همان نقش را باز می‌کند و هیچ سوییچر نقش
+ *      دیگری روی این صفحه وجود ندارد.
+ *   ۲) نام‌گذاری کارت‌های ورود از زبان کاربر: «مشتری هستم» / «نصاب هستم» /
+ *      «فروشگاه دارم» (برچسب مشترک وب و موبایل از هسته مشترک).
  *
- * رفع باگ قبلی (بیلد 006): فقط و فقط فرم نقش انتخاب‌شده رندر می‌شود و
- * نقش با تب‌های بالای فرم قابل تغییر است.
+ * بیلد 008:
+ *   استقلال کامل ورودی‌ها به‌ازای هر نقش و حذف کامل بخش «ورود سریع Sandbox».
  *
  * دو تب «ورود» و «ثبت‌نام مستقیم (بدون پیامک)» — دقیقاً مثل وب:
  *   ثبت‌نام = موبایل + کد ملی ۱۰ رقمی (ریاضی + یکتا به‌ازای هر نقش) +
@@ -34,7 +32,6 @@ import { SPECIALTIES } from "@shared/specialties";
  * پس از ورود، کاربر بلافاصله به پنل اختصاصی نقش هدایت می‌شود.
  */
 
-const ROLE_TABS = MAIN_ROLES.map((role) => ({ id: role, label: MAIN_ROLE_LABELS[role] }));
 const FLOW_TABS = [
   { id: "login" as const, label: "ورود" },
   { id: "register" as const, label: "ثبت‌نام مستقیم (بدون پیامک)" },
@@ -111,10 +108,7 @@ export default function LoginScreen() {
 
   return (
     <AppShell active="auth" title="ورود / ثبت‌نام" keyboardAvoid>
-      {/* تب‌های انتخاب نقش — فقط یک فرم برای نقش انتخابی رندر می‌شود */}
-      <SegmentedTabs options={ROLE_TABS} value={selectedRole} onChange={setSelectedRole} accentColor={appearance.color} />
-
-      {/* نشان نقش انتخابی */}
+      {/* نشان نقش انتخابی — نقش فقط از کارت‌های خانه تعیین می‌شود (بیلد 010) */}
       <View style={styles.roleBadge}>
         <View style={[styles.roleBadgeIcon, { backgroundColor: appearance.soft }]}>
           <Ionicons name={appearance.icon} size={22} color={appearance.color} />
