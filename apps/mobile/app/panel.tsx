@@ -1,18 +1,31 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useMemo, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useMemo, useState, type ComponentProps } from "react";
 
 import { AppShell, AppTextField, HonestNotice, PrimaryButton, ROLE_APPEARANCE, StatusChip, type ProfileStatus } from "../src/ui";
 import { COLORS, RADII, SPACING } from "../src/theme";
-import { getRoleTitle, isAdminRole, useSession } from "../src/session";
+import { getRoleTitle, isAdminRole, useSession, type RegisteredUser } from "../src/session";
+import {
+  InstallerCard,
+  InstallerStarRow,
+  MOBILE_PROMO_BANNER,
+  filterInstallersByCategoryKey,
+  installerSpecialtiesLine,
+  useShowcase,
+} from "../src/showcase";
 import { specialtyLabels } from "../src/use-auth-form";
 import { validatePostalCode, validateRequiredText, validateSheba, type FieldValidation } from "@shared/validation";
+import { CITY_FALLBACK_LABEL, DECOR_SERVICE_CATEGORIES, toPersianDigits } from "@shared/installer-catalog";
+import { DEFAULT_PLATFORM_SETTINGS } from "@shared/platform-settings";
 
 /**
- * پنل اختصاصی نقش — بیلد 006 همگام با گام ۳ وب.
+ * پنل اختصاصی نقش — بیلد 009 (دستور مالک): ویترین داخل پنل مشتری.
  *
- *  - مشتری: کارت هویت + بخش‌های آینده خدمات (برچسب صادقانه «فازهای بعدی»)
+ *  - مشتری (بیلد 009): پنل تب‌بندی‌شده — تب «ویترین نصاب‌ها» (جدول رقابت
+ *    ستاره‌ای + فیلتر تخصص‌ها + بنر اقساط/گارانتی که از خانه به اینجا منتقل شد)،
+ *    «منتخب‌های من»، «سفارش‌ها و کیف پول» و «پروفایل من». همه داده‌ها با
+ *    برچسب صادقانه «نمایشی» تا اتصال API موبایل.
  *  - نصاب/فروشگاه: کارت مرحله‌ای «تکمیل احراز هویت و مدارک» با همان ماشین وضعیت وب:
  *      INCOMPLETE → (ارسال مدارک) → PENDING_VERIFICATION → (تأیید مدیر در Sandbox) → ACTIVE
  *      کد پستی ۱۰ رقمی + آدرس محرمانه محل سکونت + شبا Mod-97 + پیوست مدارک + وضعیت سفته حضوری
@@ -86,6 +99,260 @@ function UpcomingSection({ title, items }: { title: string; items: readonly stri
       </View>
       <Text style={styles.upcomingNote}>فعال‌سازی این بخش‌ها پس از اتصال بک‌اند در فازهای بعدی انجام می‌شود.</Text>
     </View>
+  );
+}
+
+/* ─────────── قالب‌بندی مبلغ تومان با ارقام و جداکننده فارسی ─────────── */
+
+function formatToman(value: number): string {
+  return `${toPersianDigits(value.toString().replace(/\B(?=(\d{3})+(?!\d))/g, "٬"))} تومان`;
+}
+
+/* ─────────── داشبورد کامل مشتری — بیلد 009: تب‌بندی و ویترین داخل پنل ─────────── */
+
+/** موجودی کیف پول — مقدار نمایشی ثابت؛ پس از اتصال API از سرور خوانده می‌شود */
+const DEMO_WALLET_BALANCE_TOMAN = 2_500_000;
+
+/** تب‌های پنل مشتری — هم‌تراز با نسخه وب (دستور مالک بیلد 009) */
+type CustomerPanelTab = "showcase" | "favorites" | "orders" | "profile";
+type IoniconName = ComponentProps<typeof Ionicons>["name"];
+
+const CUSTOMER_TABS: readonly { key: CustomerPanelTab; label: string; icon: IoniconName }[] = [
+  { key: "showcase", label: "ویترین نصاب‌ها", icon: "grid-outline" },
+  { key: "favorites", label: "منتخب‌های من", icon: "star" },
+  { key: "orders", label: "سفارش‌ها و کیف پول", icon: "receipt-outline" },
+  { key: "profile", label: "پروفایل من", icon: "person-outline" },
+] as const;
+
+function CustomerDashboard({ user }: { user: RegisteredUser }) {
+  const router = useRouter();
+  const { favoriteList, toggleFavorite } = useShowcase();
+  const [activeTab, setActiveTab] = useState<CustomerPanelTab>("showcase");
+
+  // ویترین — همان جدول رقابت ستاره‌ای که قبلاً در صفحه خانه بود؛ حالا داخل پنل مشتری
+  const [categoryKey, setCategoryKey] = useState<string>("all");
+  const filteredInstallers = useMemo(() => filterInstallersByCategoryKey(categoryKey), [categoryKey]);
+
+  // وضعیت اعتبار اقساطی — کاملاً پویا از تنظیمات پلتفرم (صفر هاردکد)
+  const bnplEnabled = DEFAULT_PLATFORM_SETTINGS.bnplEnabled;
+
+  return (
+    <>
+      {/* برچسب شفافیت کل بخش مشتری — فقط یک خط */}
+      <Text style={styles.customerDemoTag}>
+        (داده‌های این بخش نمایشی است تا اتصال API موبایل در گام‌های بعدی)
+      </Text>
+
+      {/* نوار تب‌های پنل مشتری */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.customerTabBar}
+      >
+        {CUSTOMER_TABS.map((tab) => {
+          const active = activeTab === tab.key;
+          return (
+            <Pressable
+              key={tab.key}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              onPress={() => setActiveTab(tab.key)}
+              style={({ pressed }) => [
+                styles.customerTabPill,
+                active && styles.customerTabPillActive,
+                pressed && { opacity: 0.9 },
+              ]}
+            >
+              <Ionicons name={tab.icon} size={14} color={active ? "#ffffff" : COLORS.textSecondary} />
+              <Text style={[styles.customerTabText, active && styles.customerTabTextActive]}>{tab.label}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      {/* ── تب ۱: ویترین نصاب‌ها (منتقل‌شده از صفحه خانه — بیلد 009) ── */}
+      {activeTab === "showcase" ? (
+        <>
+          {/* بنر شرایط ویژه مشتری — متن پویا از تنظیمات ادمین (صفر هاردکد) */}
+          {MOBILE_PROMO_BANNER.visible ? (
+            <View style={styles.promoBanner}>
+              <Ionicons name="sparkles" size={20} color={COLORS.tealDark} />
+              <Text style={styles.promoBannerText}>{MOBILE_PROMO_BANNER.text}</Text>
+            </View>
+          ) : null}
+
+          <View style={styles.showcaseCard}>
+            <Text style={styles.showcaseTitle}>جدول رقابت ستاره‌ای نصاب‌های {CITY_FALLBACK_LABEL}</Text>
+            <Text style={styles.showcaseSubtitle}>
+              مرتب‌شده بر اساس امتیاز و تعداد نصب موفق؛ برای دیدن پروفایل عمومی روی کارت بزنید
+            </Text>
+
+            {/* نوار دسته‌بندی خدمات — اسکرول افقی، «همه خدمات» همیشه اول */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.categoryBar}
+            >
+              {DECOR_SERVICE_CATEGORIES.map((category) => {
+                const isActive = category.key === categoryKey;
+                return (
+                  <Pressable
+                    key={category.key}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isActive }}
+                    onPress={() => setCategoryKey(category.key)}
+                    style={({ pressed }) => [
+                      styles.categoryPill,
+                      isActive && styles.categoryPillActive,
+                      pressed && { opacity: 0.85 },
+                    ]}
+                  >
+                    <Text style={[styles.categoryPillText, isActive && styles.categoryPillTextActive]}>
+                      {category.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+
+            <View style={styles.leaderboardList}>
+              {filteredInstallers.length > 0 ? (
+                filteredInstallers.map((installer, index) => (
+                  <InstallerCard key={installer.showcaseId} installer={installer} rank={index + 1} />
+                ))
+              ) : (
+                <View style={styles.emptyCard}>
+                  <Ionicons name="search-outline" size={22} color={COLORS.textMuted} />
+                  <Text style={styles.emptyText}>نصابی برای این دسته در ویترین نیست</Text>
+                </View>
+              )}
+            </View>
+
+            <Text style={styles.showcaseDemoNote}>داده‌های ویترین در این نسخه نمایشی است (Seed مشترک).</Text>
+          </View>
+        </>
+      ) : null}
+
+      {/* ── تب ۲: نصاب‌های منتخب من — از ShowcaseProvider (درون‌نشست، نمایشی) ── */}
+      {activeTab === "favorites" ? (
+        <View style={styles.sectionCard}>
+          <View style={styles.sectionHeaderRow}>
+            <Ionicons name="star" size={16} color="#f59e0b" />
+            <Text style={styles.sectionCardTitle}>نصاب‌های منتخب من</Text>
+          </View>
+          {favoriteList.length > 0 ? (
+            <View style={styles.favoriteList}>
+              {favoriteList.map((installer) => (
+                <View key={installer.showcaseId} style={styles.favoriteRow}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`پروفایل نصاب ${installer.fullName}`}
+                    onPress={() => router.push({ pathname: "/installer", params: { id: installer.showcaseId } })}
+                    style={styles.favoriteMain}
+                  >
+                    <Text style={styles.favoriteName}>{installer.fullName}</Text>
+                    <InstallerStarRow rating={installer.rating} ratingCount={installer.ratingCount} small />
+                    <Text style={styles.favoriteSpecialties} numberOfLines={1}>
+                      {installerSpecialtiesLine(installer)}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`حذف ${installer.fullName} از منتخب‌ها`}
+                    onPress={() => toggleFavorite(installer.showcaseId)}
+                    hitSlop={8}
+                    style={styles.favoriteDelete}
+                  >
+                    <Ionicons name="trash-outline" size={16} color={COLORS.danger} />
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <Text style={styles.favoriteEmpty}>
+              هنوز نصابی انتخاب نکرده‌اید — از تب «ویترین نصاب‌ها» پروفایل نصاب را باز کنید و «⭐ افزودن به نصاب‌های
+              منتخب من» را بزنید
+            </Text>
+          )}
+        </View>
+      ) : null}
+
+      {/* ── تب ۳: سفارش‌های من و کیف پول / اعتبار اقساطی ── */}
+      {activeTab === "orders" ? (
+        <>
+          <View style={styles.sectionCard}>
+            <View style={styles.sectionHeaderRow}>
+              <Ionicons name="receipt-outline" size={16} color={COLORS.navy} />
+              <Text style={styles.sectionCardTitle}>سفارش‌های من</Text>
+            </View>
+            <Text style={styles.ordersEmpty}>سفارشی ثبت نشده است</Text>
+            <Text style={styles.ordersNote}>ثبت درخواست نصب در گام ۵ فعال می‌شود.</Text>
+            <PrimaryButton
+              label="انتخاب نصاب از ویترین"
+              color={COLORS.teal}
+              onPress={() => setActiveTab("showcase")}
+            />
+          </View>
+
+          <View style={styles.sectionCard}>
+            <View style={styles.sectionHeaderRow}>
+              <Ionicons name="wallet-outline" size={16} color={COLORS.navy} />
+              <Text style={styles.sectionCardTitle}>کیف پول و اعتبار اقساطی</Text>
+            </View>
+            <View style={styles.walletRow}>
+              <Text style={styles.walletBalance}>{formatToman(DEMO_WALLET_BALANCE_TOMAN)}</Text>
+              <View style={styles.walletDemoChip}>
+                <Text style={styles.walletDemoChipText}>موجودی نمایشی</Text>
+              </View>
+            </View>
+            <MiniChip
+              tone={bnplEnabled ? "green" : "slate"}
+              label={
+                bnplEnabled
+                  ? `اعتبار اقساطی فعال — پرداخت در ${toPersianDigits(DEFAULT_PLATFORM_SETTINGS.bnplInstallments)} قسط بدون ضامن`
+                  : "اعتبار اقساطی غیرفعال"
+              }
+            />
+            {MOBILE_PROMO_BANNER.visible ? (
+              <Text style={styles.walletPromoNote}>{MOBILE_PROMO_BANNER.text}</Text>
+            ) : null}
+          </View>
+        </>
+      ) : null}
+
+      {/* ── تب ۴: پروفایل من ── */}
+      {activeTab === "profile" ? (
+        <View style={styles.sectionCard}>
+          <View style={styles.sectionHeaderRow}>
+            <Ionicons name="person-outline" size={16} color={COLORS.navy} />
+            <Text style={styles.sectionCardTitle}>پروفایل مشتری</Text>
+          </View>
+          <View style={styles.customerInfoList}>
+            <View style={styles.customerInfoRow}>
+              <Text style={styles.customerInfoLabel}>نام و نام خانوادگی</Text>
+              <Text style={styles.customerInfoValue}>{user.displayName}</Text>
+            </View>
+            <View style={styles.customerInfoRow}>
+              <Text style={styles.customerInfoLabel}>شماره موبایل</Text>
+              <Text style={styles.customerInfoValue}>{user.phone}</Text>
+            </View>
+            {user.nationalId ? (
+              <View style={styles.customerInfoRow}>
+                <Text style={styles.customerInfoLabel}>کد ملی</Text>
+                <Text style={styles.customerInfoValue}>{user.nationalId}</Text>
+              </View>
+            ) : null}
+            <View style={styles.customerInfoRow}>
+              <Text style={styles.customerInfoLabel}>شهر</Text>
+              <Text style={styles.customerInfoValue}>{CITY_FALLBACK_LABEL}</Text>
+            </View>
+          </View>
+          <Text style={styles.customerAvatarNote}>
+            عکس پروفایل اختیاری است — در این نسخه نمایشی است و بارگذاری تصویر ندارد.
+          </Text>
+        </View>
+      ) : null}
+    </>
   );
 }
 
@@ -391,7 +658,9 @@ export default function PanelScreen() {
     ? `تخصص‌ها: ${user.specialtyKeys?.length ? specialtyLabels(user.specialtyKeys) : "—"}\nسابقه: ${user.experience ?? "—"}`
     : isShop
       ? `نام فروشگاه: ${user.shopName ?? user.displayName}`
-      : undefined;
+      : user.nationalId
+        ? `کد ملی: ${user.nationalId}`
+        : undefined;
 
   return (
     <AppShell active="auth" title={`پنل ${roleLabel}`}>
@@ -411,20 +680,7 @@ export default function PanelScreen() {
           onSimulateApproval={() => setDocStatus("ACTIVE")}
         />
       ) : (
-        <>
-          <UpcomingSection
-            title="خدمات و سفارش‌ها"
-            items={[
-              "ثبت درخواست نصب و خدمات فنی",
-              "پیگیری زنده سفارش‌ها با تایم‌لاین",
-              "تاریخچه و امتیازدهی به مجری‌ها",
-            ]}
-          />
-          <UpcomingSection
-            title="کیف پول و پرداخت"
-            items={["پرداخت امن سفارش‌ها", "کد تخفیف و بسته‌های خدماتی", "فاکتور و رسید دیجیتال"]}
-          />
-        </>
+        <CustomerDashboard user={user} />
       )}
 
       {isInstaller ? (
@@ -502,6 +758,133 @@ const styles = StyleSheet.create({
   upcomingList: { gap: 6 },
   upcomingItem: { fontSize: 12, lineHeight: 20, color: COLORS.textSecondary },
   upcomingNote: { fontSize: 10, color: COLORS.textMuted, lineHeight: 17 },
+
+  /* داشبورد مشتری — بیلد 009: تب‌بندی و ویترین داخل پنل */
+  customerDemoTag: {
+    marginTop: SPACING.md,
+    textAlign: "center",
+    fontSize: 10,
+    lineHeight: 17,
+    color: COLORS.textMuted,
+  },
+  customerTabBar: { flexDirection: "row-reverse", gap: SPACING.sm + 2, paddingVertical: SPACING.md },
+  customerTabPill: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: COLORS.white,
+    borderColor: COLORS.border,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 9,
+    minWidth: 44,
+  },
+  customerTabPillActive: { backgroundColor: COLORS.teal, borderColor: COLORS.teal },
+  customerTabText: { fontSize: 12, fontWeight: "800", color: COLORS.textSecondary },
+  customerTabTextActive: { color: COLORS.white },
+
+  /* ویترین داخل پنل مشتری — منتقل‌شده از خانه */
+  promoBanner: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    gap: SPACING.sm + 2,
+    backgroundColor: COLORS.tealLight,
+    borderColor: COLORS.teal,
+    borderWidth: 1,
+    borderRadius: RADII.lg,
+    padding: SPACING.md,
+  },
+  promoBannerText: { flex: 1, fontSize: 13, fontWeight: "800", lineHeight: 21, color: COLORS.tealDark },
+  showcaseCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: RADII.xl,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: SPACING.lg,
+    gap: SPACING.md,
+  },
+  showcaseTitle: { fontSize: 17, fontWeight: "900", color: COLORS.navy, textAlign: "right" },
+  showcaseSubtitle: { fontSize: 12, lineHeight: 20, color: COLORS.textSecondary, textAlign: "right" },
+  showcaseDemoNote: { fontSize: 10, color: COLORS.textMuted, textAlign: "right" },
+  categoryBar: { flexDirection: "row-reverse", gap: SPACING.sm + 2, paddingVertical: 2 },
+  categoryPill: {
+    backgroundColor: COLORS.slateLight,
+    borderColor: COLORS.border,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: SPACING.md + 2,
+    paddingVertical: 9,
+  },
+  categoryPillActive: { backgroundColor: COLORS.teal, borderColor: COLORS.teal },
+  categoryPillText: { fontSize: 12, fontWeight: "800", color: COLORS.textSecondary },
+  categoryPillTextActive: { color: COLORS.white },
+  leaderboardList: { gap: SPACING.md },
+  emptyCard: {
+    backgroundColor: COLORS.slateLight,
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: SPACING.xl,
+    alignItems: "center",
+    gap: SPACING.sm,
+  },
+  emptyText: { fontSize: 13, fontWeight: "700", color: COLORS.textSecondary, textAlign: "center" },
+
+  customerInfoList: { gap: SPACING.sm + 2 },
+  customerInfoRow: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: SPACING.md,
+    backgroundColor: COLORS.slateLight,
+    borderRadius: RADII.md,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 10,
+  },
+  customerInfoLabel: { fontSize: 11, fontWeight: "700", color: COLORS.textSecondary },
+  customerInfoValue: { flexShrink: 1, fontSize: 12, fontWeight: "800", color: COLORS.navy, textAlign: "right" },
+  customerAvatarNote: { fontSize: 10, lineHeight: 17, color: COLORS.textMuted, textAlign: "right" },
+  favoriteList: { gap: SPACING.sm + 2 },
+  favoriteRow: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    gap: SPACING.sm,
+    backgroundColor: COLORS.slateLight,
+    borderRadius: RADII.md,
+    padding: SPACING.md,
+  },
+  favoriteMain: { flex: 1, minWidth: 0, gap: 3 },
+  favoriteName: { fontSize: 13, fontWeight: "800", color: COLORS.navy, textAlign: "right" },
+  favoriteSpecialties: { fontSize: 10, color: COLORS.textMuted, textAlign: "right" },
+  favoriteDelete: {
+    width: 34,
+    height: 34,
+    borderRadius: RADII.md,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#fef2f2",
+  },
+  favoriteEmpty: { fontSize: 12, lineHeight: 20, color: COLORS.textSecondary, textAlign: "right" },
+  ordersEmpty: { fontSize: 13, fontWeight: "800", color: COLORS.navy, textAlign: "right" },
+  ordersNote: { fontSize: 11, lineHeight: 18, color: COLORS.textMuted, textAlign: "right" },
+  walletRow: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: SPACING.md,
+  },
+  walletBalance: { fontSize: 18, fontWeight: "900", color: COLORS.navy, fontVariant: ["tabular-nums"] },
+  walletDemoChip: {
+    backgroundColor: COLORS.amberBg,
+    borderColor: COLORS.amberBorder,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  walletDemoChipText: { fontSize: 10, fontWeight: "800", color: COLORS.amberText },
+  walletPromoNote: { fontSize: 11, lineHeight: 18, color: COLORS.tealDark, textAlign: "right" },
 
   /* مدارک */
   docIntro: { fontSize: 12, lineHeight: 20, color: COLORS.textSecondary, textAlign: "right" },
