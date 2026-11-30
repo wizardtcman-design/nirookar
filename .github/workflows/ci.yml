@@ -96,6 +96,16 @@ jobs:
             echo "APK_VERSION_CODE=$CURRENT" >> "$GITHUB_ENV"
           fi
 
+      # بیلد 009+: نسخه محصول از هسته مشترک (packages/shared/src/version-core.ts) خوانده می‌شود
+      # تا متن انتشار در Releases همیشه با کد همگام باشد و هرگز نسخه هاردکد نشود
+      - name: خواندن نسخه محصول از هسته مشترک
+        run: |
+          APPV=$(grep -oP 'APP_VERSION\s*=\s*"\K[^"]+' packages/shared/src/version-core.ts | head -1)
+          APPB=$(grep -oP 'APP_BUILD\s*=\s*"\K[^"]+' packages/shared/src/version-core.ts | head -1)
+          echo "APP_VERSION=$APPV" >> "$GITHUB_ENV"
+          echo "APP_BUILD=$APPB" >> "$GITHUB_ENV"
+          echo "نسخه محصول: $APPV — بیلد $APPB"
+
       - name: نصب وابستگی‌ها
         working-directory: apps/mobile
         env:
@@ -154,7 +164,7 @@ jobs:
           body: |
             <!-- versionCode: ${{ env.APK_VERSION_CODE }} -->
             فایل نصبی اندروید (APK) اپلیکیشن نیروکار — بیلد ${{ github.run_number }}.
-            نسخه 0.1.3 — versionCode: ${{ env.APK_VERSION_CODE }}
+            نسخه ${{ env.APP_VERSION }} (بیلد ${{ env.APP_BUILD }}) — versionCode: ${{ env.APK_VERSION_CODE }}
 
             **نصب:** فایل `nirookar-mobile-build-*.apk` را دانلود و روی دستگاه اندروید نصب کنید
             (برای نصب، اجازه «منابع ناشناس» را فعال کنید).
