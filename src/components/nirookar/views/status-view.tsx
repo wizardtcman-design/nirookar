@@ -3,7 +3,7 @@
 import { CircleCheck, CircleMinus, CircleX, Database } from "lucide-react";
 
 import type { BuildStatus, MatrixPhase } from "@shared/feature-matrix";
-import { FEATURE_MATRIX, PHASE1_DONE, PHASE1_EXCLUDED, PHASE2_STEP1_DONE, PHASE2_STEP2_DONE, PHASE2_STEP3_DONE, BUILD007_INFRA_DONE, BUILD008_UI_FIXES, BUILD009_BRANDING_DONE, BUILD010_LOGIN_FLOW_FIXES } from "@shared/feature-matrix";
+import { FEATURE_MATRIX, PHASE1_DONE, PHASE1_EXCLUDED, PHASE2_STEP1_DONE, PHASE2_STEP2_DONE, PHASE2_STEP3_DONE, BUILD007_INFRA_DONE, BUILD008_UI_FIXES, BUILD009_BRANDING_DONE, BUILD010_LOGIN_FLOW_FIXES, PHASE2_STEP4_CUSTOMER_DONE, PHASE2_STEP4_LAYOUT_FIX_DONE } from "@shared/feature-matrix";
 
 import { SubPageHeader } from "@/components/nirookar/sub-page-header";
 import { HonestNotice } from "@/components/nirookar/honest-notice";
@@ -36,12 +36,9 @@ export function StatusView() {
       <section className="rounded-2xl border border-slate-200/80 bg-white p-5">
         <h2 className="text-base font-extrabold text-brand-navy">وضعیت فعلی محصول</h2>
         <p className="mt-2 text-[13px] leading-7 text-slate-600">
-          نیروکار در <span className="font-bold">فاز ۲ (گام ۳)</span> است: فونت سراسری وزیرمتن، تجربه کامل موبایل بدون هیچ دکمه مخفی،
-        یکتایی کد ملی به‌ازای هر نقش (پشتیبانی چندنقشی)، پنل شخصی سه نقش با کارت «تکمیل احراز هویت و مدارک»، پنل مدیریت متصل به دیتابیس و تنظیمات پویا (قانون صفر درصد هاردکد).
-          اپ موبایل Expo همگام با وب است (بیلد 006)، بیلد 007 زیرساخت انتشار (حجم و امضای APK) را بهینه کرده است،
-          بیلد 008 فرم ورود و صفحه خانه موبایل را مطابق بازخورد مالک اصلاح کرده است،
-          بیلد 009 هویت بصری اختصاصی (لوگوی جدید نیروکار) را به وب و اپ موبایل اضافه کرده است
-          و بیلد 010 طبق بازخورد مالک تب‌های سریع نقش را از صفحه ورود اپ حذف و کارت‌های ورود را نام‌گذاری کرده است.
+          نیروکار در <span className="font-bold">فاز ۲ (گام ۴)</span> است: صفحه اصلی (خانه) اکنون فقط دروازه انتخاب نقش‌ها و اتاق فرمان است و همه امکانات ویترین و انتخاب نصاب (جدول رقابت ستاره‌ای، فیلتر تخصص‌ها، بنر اقساط/گارانتی، پروفایل عمومی با قفل ضد تبانی) داخل پنل مشتری و به‌صورت تب‌بندی‌شده قرار دارد.
+          در گام‌های قبل: فونت وزیرمتن، یکتایی نقش‌محور، پنل مدیریت متصل به دیتابیس، لوگوی اختصاصی (بیلد 009 هویت بصری)
+          و رفع باگ ورود موبایل (بیلد 010) انجام شده است.
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px]">
           <span className="rounded-full bg-brand-slate-light px-3 py-1 font-bold text-brand-navy">
@@ -54,6 +51,30 @@ export function StatusView() {
             نسخه رسمی 1.0.0 — رزروشده برای اولین انتشار عمومی
           </span>
         </div>
+      </section>
+
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-5">
+        <h2 className="text-base font-extrabold text-brand-navy">بیلد 009 (نقشه راه 0.1.4) — اصلاح چیدمان: خانه خلوت و ویترین داخل پنل مشتری</h2>
+        <ul className="mt-3 space-y-2">
+          {PHASE2_STEP4_LAYOUT_FIX_DONE.map((item) => (
+            <li key={item} className="flex items-start gap-2 text-[13px] leading-6 text-slate-600">
+              <CircleCheck className="mt-1 size-4 shrink-0 text-emerald-600" aria-hidden="true" />
+              {item}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-5">
+        <h2 className="text-base font-extrabold text-brand-navy">بیلد 011 — گام ۴ بخش اول: ویترین مشتری و پنل مشتری</h2>
+        <ul className="mt-3 space-y-2">
+          {PHASE2_STEP4_CUSTOMER_DONE.map((item) => (
+            <li key={item} className="flex items-start gap-2 text-[13px] leading-6 text-slate-600">
+              <CircleCheck className="mt-1 size-4 shrink-0 text-emerald-600" aria-hidden="true" />
+              {item}
+            </li>
+          ))}
+        </ul>
       </section>
 
       <section className="rounded-2xl border border-slate-200/80 bg-white p-5">
