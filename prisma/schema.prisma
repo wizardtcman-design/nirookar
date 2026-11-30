@@ -19,15 +19,13 @@ datasource db {
 /**
  * کاربر پلتفرم — نقش‌ها: مشتری/نصاب/فروشگاه + ۵ نقش مدیریتی.
  * نقش‌های مدیریتی فقط با seed سیستم ایجاد می‌شوند و از طریق ثبت‌نام عمومی ساخته نمی‌شوند.
- *
  * فاز ۲ گام ۲ (0.1.2):
  * - passwordHash برای حالت ورود با رمز عبور (سوئیچ otpEnabled خاموش) — scrypt با salt.
- *
  * فاز ۲ گام ۳ (0.1.3) — قانون یکتایی به‌ازای هر نقش (دستور مالک):
  * - یک کد ملی یا شماره موبایل در «هر نقش» فقط یک حساب می‌تواند داشته باشد
- *   (مثلاً دو اکانت نصاب با یک کد ملی ممنوع).
+ * (مثلاً دو اکانت نصاب با یک کد ملی ممنوع).
  * - اما همان شخص با همان کد ملی/موبایل می‌تواند در نقش‌های دیگر هم حساب
- *   جداگانه داشته باشد (نصاب + مشتری + فروشگاه = حداکثر ۳ حساب با کد ملی واحد).
+ * جداگانه داشته باشد (نصاب + مشتری + فروشگاه = حداکثر ۳ حساب با کد ملی واحد).
  * - قفل یکتایی: ترکیب (phone, role) و (nationalId, role) — نه سراسری.
  * - هشدار ادمین (Audit Log) فقط برای تکرار در «همان نقش» صادر می‌شود.
  * - حساب‌های قدیمی OTP و حساب‌های مدیریتی Sandbox رمز پیش‌فرض 123456 دارند.
@@ -46,6 +44,8 @@ model User {
   installerProfile InstallerProfile?
   shopProfile      ShopProfile?
   sessions         Session[]
+  favorites        FavoriteInstaller[]
+  wallet           CustomerWallet?
 
   @@unique([phone, role])
   @@unique([nationalId, role])
@@ -53,7 +53,9 @@ model User {
   @@index([nationalId])
 }
 
-/** پروفایل مشتری — حداقل داده؛ عکس اختیاری طبق قانون */
+/**
+ * پروفایل مشتری — حداقل داده؛ عکس اختیاری طبق قانون
+ */
 model CustomerProfile {
   id           String  @id @default(cuid())
   userId       String  @unique
@@ -66,39 +68,82 @@ model CustomerProfile {
 /**
  * پرونده کامل نصاب.
  * آدرس محل سکونت «محرمانه» است و فقط در پنل ادمین (با کنترل دسترسی سمت سرور) نمایش داده می‌شود.
- *
  * فاز ۲ گام ۲ (0.1.2): ثبت‌نام اولیه فقط هویت (نام + کد ملی + تخصص + سابقه) است و
  * وضعیت اولیه INCOMPLETE می‌شود؛ مدارک (کد پستی، آدرس، شبا، عکس‌ها) از کارت
  * «تکمیل احراز هویت و مدارک» در پنل شخصی نصاب ارسال و وضعیت به PENDING_VERIFICATION
  * تغییر می‌کند؛ سپس با تأیید حضوری قرارداد و سفته توسط ادمین: ACTIVE.
  * فیلدهای nullable یعنی «هنوز از پنل شخصی ارسال نشده».
- *
  * فاز ۲ گام ۳ (0.1.3): جدول‌های پروفایل به‌ازای هر نقش‌اند؛ nationalId یونیک در
  * همین جدول یعنی «حداکثر یک پرونده نصاب به‌ازای هر کد ملی» — همان شخص می‌تواند
  * در جدول پروفایل نقش‌های دیگر (مشتری/فروشگاه) هم پرونده داشته باشد.
+ * فاز ۲ گام ۴ بخش اول (0.1.4): فیلدهای ویترین عمومی — امتیاز ستاره‌ای، تعداد
+ * کار موفق، بیوگرافی، سابقه، نشان سفته و نام فروشگاه وابسته. این فیلدها فقط
+ * از مسیرهای عمومی ویترین (بدون شماره/آدرس) خارج می‌شوند (قانون ضد تبانی).
+ * isShowcase = «در ویترین عمومی نمایش داده شود» (فقط پرونده‌های ACTIVE).
  */
 model InstallerProfile {
-  id                String    @id @default(cuid())
-  userId            String    @unique
-  fullName          String
-  nationalId        String    @unique
-  city              String
-  postalCode        String?
-  residenceAddress  String?
-  workHistory       String
-  specialties       String
-  sheba             String?
-  photoUrl          String?
-  nationalCardUrl   String?
-  status            String    @default("INCOMPLETE")
-  contractSignedAt  DateTime?
-  verifiedByUserId  String?
-  verifiedByName    String?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
-  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id               String    @id @default(cuid())
+  userId           String    @unique
+  fullName         String
+  nationalId       String    @unique
+  city             String
+  postalCode       String?
+  residenceAddress String?
+  workHistory      String
+  specialties      String
+  sheba            String?
+  photoUrl         String?
+  nationalCardUrl  String?
+  status           String    @default("INCOMPLETE")
+  contractSignedAt DateTime?
+  verifiedByUserId String?
+  verifiedByName   String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /**
+   * ── ویترین عمومی (گام ۴) — بدون هیچ داده تماسی ──
+   */
+  /**
+   * /** بیوگرافی کوتاه برای پروفایل عمومی
+   */
+  bio                String?
+  /**
+   * سابقه کار به سال
+   */
+  experienceYears    Int?
+  /**
+   * امتیاز ستاره‌ای ۰ تا ۵
+   */
+  rating             Float?
+  /**
+   * تعداد نظر ثبت‌شده
+   */
+  ratingCount        Int?
+  /**
+   * تعداد نصب موفق
+   */
+  completedJobs      Int?
+  /**
+   * تأیید قرارداد و سفته حضوری — نشان طلایی «دارای ضمانت سفته در انبار»
+   */
+  collateralVerified Boolean @default(false)
+  /**
+   * نام فروشگاه وابسته (مثلاً انبار مرکزی دکوراسیون)
+   */
+  affiliatedShopName String?
+  /**
+   * نمایش در ویترین عمومی (جدول رقابت ستاره‌ای)
+   */
+  isShowcase         Boolean @default(false)
+
+  portfolioItems PortfolioItem[]
+  reviews        InstallerReview[]
+  favoritedBy    FavoriteInstaller[]
 
   @@index([status])
+  @@index([isShowcase, status])
 }
 
 /**
@@ -132,7 +177,9 @@ model ShopProfile {
   @@index([status])
 }
 
-/** نشست ورود — توکن تصادفی در کوکی httpOnly؛ بدون ذخیره هیچ رمزی */
+/**
+ * نشست ورود — توکن تصادفی در کوکی httpOnly؛ بدون ذخیره هیچ رمزی
+ */
 model Session {
   id        String   @id @default(cuid())
   token     String   @unique
@@ -143,6 +190,73 @@ model Session {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([token])
+}
+
+/**
+ * نمونه‌کار نصاب در پروفایل عمومی — عنوان + توضیح (تصویر در گام‌های بعد با آپلود واقعی).
+ */
+model PortfolioItem {
+  id                 String           @id @default(cuid())
+  installerProfileId String
+  title              String
+  description        String
+  sortOrder          Int              @default(0)
+  createdAt          DateTime         @default(now())
+  installerProfile   InstallerProfile @relation(fields: [installerProfileId], references: [id], onDelete: Cascade)
+
+  @@index([installerProfileId, sortOrder])
+}
+
+/**
+ * نظر مشتری قبلی درباره نصاب — فقط متن و امتیاز؛ بدون داده تماسی.
+ * ثبت نظر واقعی در گام امتیازدهی (فاز ۳) فعال می‌شود؛ الان فقط Seed ویترین.
+ */
+model InstallerReview {
+  id                 String           @id @default(cuid())
+  installerProfileId String
+  authorName         String
+  rating             Int
+  text               String
+  createdAt          DateTime         @default(now())
+  installerProfile   InstallerProfile @relation(fields: [installerProfileId], references: [id], onDelete: Cascade)
+
+  @@index([installerProfileId, createdAt])
+}
+
+/**
+ * نصاب‌های منتخب مشتری (Bookmark) — از صفحه خانه یا پروفایل عمومی.
+ * یکتایی (کاربر، نصاب) — هر نصاب فقط یک بار در لیست هر مشتری.
+ */
+model FavoriteInstaller {
+  id                 String           @id @default(cuid())
+  userId             String
+  installerProfileId String
+  createdAt          DateTime         @default(now())
+  user               User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  installerProfile   InstallerProfile @relation(fields: [installerProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, installerProfileId])
+  @@index([userId])
+}
+
+/**
+ * کیف پول مشتری + وضعیت اعتبار خرید اقساطی (BNPL).
+ * موجودی به تومان؛ وضعیت BNPL از تنظیمات پویا خوانده می‌شود و اینجا فقط
+ * «مصوب بودن» اعتبار مشتری ذخیره می‌شود (گام‌های بعدی با پرداخت واقعی).
+ */
+model CustomerWallet {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  /**
+   * موجودی به تومان
+   */
+  balance      Int      @default(0)
+  /**
+   * اعتبار خرید اقساطی مصوب (نمایشی در این گام)
+   */
+  bnplApproved Boolean  @default(false)
+  updatedAt    DateTime @updatedAt
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 /**

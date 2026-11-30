@@ -1,6 +1,11 @@
 import { db } from "@/lib/db";
 import { ADMIN_ROLE_FA, type AdminRole } from "@shared/admin-rbac";
 import { DEFAULT_PLATFORM_SETTINGS } from "@shared/platform-settings";
+import {
+  SEED_SHOWCASE_INSTALLERS,
+  SEED_SHOWCASE_SHOPS,
+  type ShowcaseInstaller,
+} from "@shared/installer-catalog";
 import { hashPassword } from "@/server/password";
 
 /**
@@ -14,6 +19,9 @@ import { hashPassword } from "@/server/password";
  *   تغییر تنظیمات مستقیماً با موبایل + رمز 123456 قابل ورود و تست باشند.
  * - شماره‌های مدیریتی فقط برای محیط آزمایشی این فاز هستند؛ در استقرار عملیاتی
  *   باید سرویس پیامک واقعی و رمزهای اختصاصی جایگزین شود (ثبت‌شده در ROADMAP).
+ *
+ * گام ۴ بخش اول (0.1.4): ویترین نصاب‌های نمونه + فروشگاه‌های دکوراسیون +
+ * حساب مشتری Sandbox (همگام با اپ موبایل) با کیف پول نمایشی.
  */
 
 /** رمز پیش‌فرض حساب‌های آزمایشی/Seed (دستور مالک — نسخه 0.1.3) */
@@ -79,6 +87,190 @@ async function runSeed(): Promise<void> {
     where: { passwordHash: null },
     data: { passwordHash: seedPasswordHash },
   });
+
+  // ۴) ویترین نصاب‌های نمونه + فروشگاه‌های دکوراسیون (گام ۴ بخش اول — 0.1.4)
+  //    غیرتکراری: با شماره موبایل اختصاصی Seed چک می‌شود.
+  //    ⚠️ شهر هیچ‌گاه روی شهر خاصی هاردکد نمی‌شود — برچسب پویا «شهر شما».
+  await seedShowcaseShowshops(seedPasswordHash);
+  await seedShowcaseInstallers(seedPasswordHash);
+
+  // ۵) حساب مشتری Sandbox همگام با اپ موبایل + کیف پول نمایشی
+  //    (شماره/رمز همان حساب آزمایشی موبایل — برای تست یکپارچه وب و اپ)
+  const sandboxCustomer = await db.user.findFirst({
+    where: { phone: "09120000010", role: "customer" },
+  });
+  let sandboxCustomerId: string | null = sandboxCustomer?.id ?? null;
+  if (!sandboxCustomer) {
+    try {
+      const created = await db.user.create({
+        data: {
+          phone: "09120000010",
+          role: "customer",
+          displayName: "سارا محمدی",
+          nationalId: "0012345679",
+          passwordHash: seedPasswordHash,
+        },
+      });
+      sandboxCustomerId = created.id;
+      await db.customerProfile.create({
+        data: { userId: created.id, city: "شهر شما" },
+      });
+    } catch {
+      // تداخل احتمالی کد ملی با حساب واقعی مالک — seed نباید کل سیستم را بشکند
+      const fallback = await db.user.findFirst({ where: { phone: "09120000010", role: "customer" } });
+      sandboxCustomerId = fallback?.id ?? null;
+    }
+  } else if (sandboxCustomer.passwordHash === null) {
+    await db.user.update({
+      where: { id: sandboxCustomer.id },
+      data: { passwordHash: seedPasswordHash },
+    });
+  }
+
+  const existingCustomerProfile = sandboxCustomerId
+    ? await db.customerProfile.findUnique({ where: { userId: sandboxCustomerId } })
+    : null;
+  if (sandboxCustomerId && !existingCustomerProfile) {
+    await db.customerProfile.create({ data: { userId: sandboxCustomerId, city: "شهر شما" } });
+  }
+
+  // ۶) کیف پول نمونه مشتری Sandbox — موجودی نمایشی برای پیش‌نمایش پنل مشتری
+  if (sandboxCustomerId) {
+    const existingWallet = await db.customerWallet.findUnique({ where: { userId: sandboxCustomerId } });
+    if (!existingWallet) {
+      await db.customerWallet.create({
+        data: { userId: sandboxCustomerId, balance: 2_500_000, bnplApproved: true },
+      });
+    }
+  }
+}
+
+/** شماره موبایل ثابت حساب‌های Seed ویترین نصاب — هرگز در ویترین عمومی نمایش داده نمی‌شود */
+const SHOWCASE_INSTALLER_PHONE_START = 9120000101;
+const SHOWCASE_SHOP_PHONE_START = 9120000201;
+
+/** کد ملی‌های نمونه Seed — یونیک در جدول؛ فقط برای داده نمایشی ویترین */
+const SHOWCASE_NATIONAL_IDS = [
+  "1010000011", "1010000012", "1010000013", "1010000014", "1010000015",
+  "1010000016", "1010000017", "1010000018", "1010000019", "1010000020",
+];
+
+async function seedShowcaseShowshops(seedPasswordHash: string): Promise<void> {
+  for (let index = 0; index < SEED_SHOWCASE_SHOPS.length; index += 1) {
+    const shop = SEED_SHOWCASE_SHOPS[index];
+    const phone = `0${SHOWCASE_SHOP_PHONE_START + index}`;
+    const nationalId = `20100000${index + 1}`;
+    const displayName = shop.shopName;
+
+    let user = await db.user.findFirst({ where: { phone, role: "shop" } });
+    if (!user) {
+      try {
+        user = await db.user.create({
+          data: { phone, role: "shop", displayName, nationalId, passwordHash: seedPasswordHash },
+        });
+      } catch {
+        // تداخل احتمالی کد ملی — این ردیف نمایشی رد می‌شود، بقیه seed ادامه می‌یابد
+        continue;
+      }
+    }
+
+    const existingProfile = await db.shopProfile.findUnique({ where: { userId: user.id } });
+    if (!existingProfile) {
+      await db.shopProfile.create({
+        data: {
+          userId: user.id,
+          shopName: shop.shopName,
+          ownerName: "مدیر فروشگاه (نمونه)",
+          nationalId,
+          contactPhone: phone,
+          status: "ACTIVE",
+          contractSignedAt: new Date(),
+          verifiedByName: "مدیریت نیروکار",
+        },
+      });
+    }
+  }
+}
+
+async function seedShowcaseInstallers(seedPasswordHash: string): Promise<void> {
+  for (let index = 0; index < SEED_SHOWCASE_INSTALLERS.length; index += 1) {
+    const installer: ShowcaseInstaller = SEED_SHOWCASE_INSTALLERS[index];
+    const phone = `0${SHOWCASE_INSTALLER_PHONE_START + index}`;
+    const nationalId = SHOWCASE_NATIONAL_IDS[index] ?? `10100001${index}`;
+
+    let user = await db.user.findFirst({ where: { phone, role: "installer" } });
+    if (!user) {
+      try {
+        user = await db.user.create({
+          data: {
+            phone,
+            role: "installer",
+            displayName: installer.fullName,
+            nationalId,
+            passwordHash: seedPasswordHash,
+          },
+        });
+      } catch {
+        // تداخل احتمالی کد ملی — این ردیف نمایشی رد می‌شود، بقیه seed ادامه می‌یابد
+        continue;
+      }
+    }
+
+    let profile = await db.installerProfile.findUnique({ where: { userId: user.id } });
+    if (!profile) {
+      profile = await db.installerProfile.create({
+        data: {
+          userId: user.id,
+          fullName: installer.fullName,
+          nationalId,
+          city: "شهر شما",
+          workHistory: installer.bio,
+          specialties: JSON.stringify(installer.specialties),
+          status: "ACTIVE",
+          contractSignedAt: installer.collateralVerified ? new Date() : null,
+          verifiedByName: installer.collateralVerified ? "مدیریت نیروکار" : null,
+          bio: installer.bio,
+          experienceYears: installer.experienceYears,
+          rating: installer.rating,
+          ratingCount: installer.ratingCount,
+          completedJobs: installer.completedJobs,
+          collateralVerified: installer.collateralVerified,
+          affiliatedShopName: installer.affiliatedShopName,
+          isShowcase: true,
+        },
+      });
+    }
+
+    // نمونه‌کارها و نظرات — فقط بار اول (غیرتکراری)
+    const itemCount = await db.portfolioItem.count({ where: { installerProfileId: profile.id } });
+    if (itemCount === 0) {
+      for (let itemIndex = 0; itemIndex < installer.portfolio.length; itemIndex += 1) {
+        const item = installer.portfolio[itemIndex];
+        await db.portfolioItem.create({
+          data: {
+            installerProfileId: profile.id,
+            title: item.title,
+            description: item.description,
+            sortOrder: itemIndex,
+          },
+        });
+      }
+    }
+
+    const reviewCount = await db.installerReview.count({ where: { installerProfileId: profile.id } });
+    if (reviewCount === 0) {
+      for (const review of installer.reviews) {
+        await db.installerReview.create({
+          data: {
+            installerProfileId: profile.id,
+            authorName: review.authorName,
+            rating: review.rating,
+            text: review.text,
+          },
+        });
+      }
+    }
+  }
 }
 
 /** تضمین یک‌باره seed در طول عمر فرآیند — همه مسیرهای API آن را فراخوانی می‌کنند */
