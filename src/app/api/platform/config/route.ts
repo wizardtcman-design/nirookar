@@ -24,6 +24,11 @@ export async function GET() {
     bnplLabel: settings.bnplLabel,
     pricingMethodsEnabled: settings.pricingMethodsEnabled,
     videoMaxSeconds: settings.videoMaxSeconds,
+    // گارانتی نصب — پویا برای بنر شرایط ویژه مشتری و پروفایل عمومی نصاب
+    warrantyEnabled: settings.warrantyEnabled,
+    warrantyMaxMonths: settings.warrantyCategories.length
+      ? Math.max(...settings.warrantyCategories.map((category) => category.months))
+      : null,
     // سوئیچ جریان احراز هویت: false → ورود/ثبت‌نام با رمز عبور، true → کد تأیید
     otpEnabled: settings.otpEnabled,
   });

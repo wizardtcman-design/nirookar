@@ -38,6 +38,8 @@ export interface AuthRepository {
   submitInstallerDocuments(documents: InstallerDocuments): Promise<{ status: string }>;
   /** ارسال/ویرایش مدارک احراز هویت فروشگاه از پنل شخصی */
   submitShopDocuments(documents: ShopDocuments): Promise<{ status: string }>;
+  /** به‌روزرسانی عکس پروفایل مشتری (اختیاری) — گام ۴ بخش اول */
+  updateCustomerPhoto(photoUrl: string | null): Promise<{ photoUrl: string | null }>;
   /** کاربر لاگین‌شده فعلی (یا null) */
   me(): Promise<AuthUser | null>;
   /** خروج از حساب */

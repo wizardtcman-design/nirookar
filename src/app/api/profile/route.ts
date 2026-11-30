@@ -9,6 +9,8 @@ import { getSessionUser } from "@/server/session";
  * کارت «تکمیل احراز هویت و مدارک» در پنل شخصی.
  * مشتری: داده‌های سبک حساب.
  * داده دیگر کاربران هرگز از این مسیر برنمی‌گردد.
+ *
+ * PATCH (0.1.4) — به‌روزرسانی عکس پروفایل مشتری (اختیاری): body { photoUrl }
  */
 export async function GET() {
   const session = await getSessionUser();
@@ -89,6 +91,7 @@ export async function GET() {
       profile: {
         displayName: user.displayName,
         phone: user.phone,
+        nationalId: user.nationalId,
         city: p.city,
         neighborhood: p.neighborhood,
         photoUrl: p.photoUrl,
@@ -103,4 +106,48 @@ export async function GET() {
     status: "ACTIVE",
     profile: { displayName: user.displayName, phone: user.phone },
   });
+}
+
+/** حداکثر طول dataURL عکس پروفایل — فشرده‌سازی سمت کلاینت قبلاً انجام می‌شود */
+const MAX_PHOTO_DATA_URL_LENGTH = 1_500_000;
+
+export async function PATCH(request: Request) {
+  const session = await getSessionUser();
+  if (!session) {
+    return NextResponse.json({ ok: false, error: "برای این عملیات باید وارد شوید." }, { status: 401 });
+  }
+  if (session.role !== "customer") {
+    return NextResponse.json(
+      { ok: false, error: "ویرایش عکس پروفایل در این گام فقط برای مشتری فعال است." },
+      { status: 403 },
+    );
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ ok: false, error: "درخواست نامعتبر است." }, { status: 400 });
+  }
+
+  const rawPhoto = body.photoUrl;
+  let photoUrl: string | null = null;
+  if (typeof rawPhoto === "string" && rawPhoto.length > 0) {
+    if (!rawPhoto.startsWith("data:image/")) {
+      return NextResponse.json({ ok: false, error: "قالب تصویر معتبر نیست." }, { status: 400 });
+    }
+    if (rawPhoto.length > MAX_PHOTO_DATA_URL_LENGTH) {
+      return NextResponse.json({ ok: false, error: "حجم تصویر زیاد است؛ تصویر کوچکتری انتخاب کنید." }, { status: 413 });
+    }
+    photoUrl = rawPhoto;
+  }
+
+  const customerProfile = await db.customerProfile.findUnique({ where: { userId: session.id } });
+  if (!customerProfile) {
+    return NextResponse.json({ ok: false, error: "پروفایل مشتری یافت نشد." }, { status: 404 });
+  }
+
+  await db.customerProfile.update({ where: { id: customerProfile.id }, data: { photoUrl } });
+
+  return NextResponse.json({ ok: true, photoUrl });
 }
