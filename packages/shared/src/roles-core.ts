@@ -17,6 +17,9 @@ export type IdentifierTypeCore = "email-or-phone" | "phone";
 
 export interface RoleCoreData {
   id: CoreRole;
+  /** برچسب کارت ورود در صفحه خانه — از زبان کاربر (دستور مالک، بیلد 010) */
+  entryLabel: string;
+  /** عنوان فرم ورود همان نقش */
   title: string;
   subtitle: string;
   identifierLabel: string;
@@ -31,6 +34,7 @@ export interface RoleCoreData {
 export const ROLE_CORE_REGISTRY: readonly RoleCoreData[] = [
   {
     id: "customer",
+    entryLabel: "مشتری هستم",
     title: "ورود مشتری",
     subtitle: "دسترسی به خدمات و سفارش‌ها",
     identifierLabel: "ایمیل یا شماره موبایل",
@@ -41,6 +45,7 @@ export const ROLE_CORE_REGISTRY: readonly RoleCoreData[] = [
   },
   {
     id: "installer",
+    entryLabel: "نصاب هستم",
     title: "ورود نصاب",
     subtitle: "برای متخصصان و نصابان",
     identifierLabel: "شماره موبایل",
@@ -51,6 +56,7 @@ export const ROLE_CORE_REGISTRY: readonly RoleCoreData[] = [
   },
   {
     id: "shop",
+    entryLabel: "فروشگاه دارم",
     title: "ورود فروشگاه",
     subtitle: "مدیریت فروشگاه و محصولات",
     identifierLabel: "شماره موبایل",
