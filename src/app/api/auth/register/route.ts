@@ -80,15 +80,22 @@ function isUniqueViolation(error: unknown): boolean {
 }
 
 /**
- * بیلد 011 (دستور مالک): حذف امن حساب آزمایشی قدیمی هنگام ثبت‌نام دوباره.
- * فقط حساب‌هایی که خودشان «آزمایشی» (isTest=true) هستند جایگزین می‌شوند؛
- * حساب‌های واقعی هرگز به‌صورت خودکار حذف نمی‌شوند (حتی اگر درخواست آزمایشی باشد).
+ * بیلد 011/012 (دستور مالک): حذف امن حساب قبلی هنگام ثبت‌نام دوباره در محیط آزمایشی.
+ * دو مسیر مجاز:
+ *  ۱) حساب موجود خودش «آزمایشی» (isTest=true) باشد؛
+ *  ۲) اثبات هویت (بیلد 012): حساب موجود دقیقاً همان شماره موبایل + همان کد ملی +
+ *     همان نقش باشد — حتی اگر قبل از وجود سوئیچ آزمایشی ثبت شده باشد (isTest=false).
+ *     دانستن «هم شماره و هم کد ملی» همان شخص را ثابت می‌کند؛ حساب دیگران هرگز
+ *     به‌صورت خودکار حذف نمی‌شود.
  */
-async function deleteReplacedTestAccount(
-  existing: { id: string; isTest: boolean; displayName: string },
-  reason: "SAME_PHONE" | "SAME_NATIONAL_ID",
+async function deleteReplacedAccount(
+  existing: { id: string; isTest: boolean; phone: string; nationalId: string | null; displayName: string },
+  phone: string,
+  nationalId: string,
+  role: string,
 ): Promise<boolean> {
-  if (!existing.isTest) return false;
+  const ownershipProof = existing.phone === phone && existing.nationalId === nationalId;
+  if (!existing.isTest && !ownershipProof) return false;
   await db.user.delete({ where: { id: existing.id } });
   await writeAudit({
     action: "TEST_ACCOUNT_REPLACED",
@@ -96,8 +103,11 @@ async function deleteReplacedTestAccount(
     entityId: existing.id,
     details: {
       displayName: existing.displayName,
-      reason,
-      note: "ثبت‌نام آزمایشی دوباره — حساب آزمایشی قبلی پاک شد",
+      role,
+      reason: existing.isTest ? "TEST_ACCOUNT" : "OWNERSHIP_PROOF_SAME_PHONE_AND_NID",
+      note: existing.isTest
+        ? "ثبت‌نام آزمایشی دوباره — حساب آزمایشی قبلی پاک شد"
+        : "ثبت‌نام آزمایشی دوباره با همان شماره و کد ملی — حساب قبلی (بدون نشان آزمایشی) با اثبات هویت پاک شد",
     },
   });
   return true;
@@ -125,29 +135,40 @@ export async function POST(request: Request) {
   // ── بیلد 011: سوئیچ «حالت آزمایشی» — فقط وقتی حالت نمایشی سرور فعال باشد معتبر است ──
   const isTest = isDemoModeEnabled() && body.isTest === true;
 
-  // ── قفل موبایل به‌ازای هر نقش: تکرار در «همان نقش» ممنوع؛ نقش‌های دیگر آزاد ──
-  //    بیلد 011: در حالت آزمایشی، حساب آزمایشی قبلیِ همان موبایل خودکار حذف و جایگزین می‌شود.
-  const existingPhoneSameRole = await db.user.findFirst({ where: { phone, role: registerRole } });
-  if (existingPhoneSameRole) {
-    const replaced = await deleteReplacedTestAccount(existingPhoneSameRole, "SAME_PHONE");
-    if (!replaced) {
-      return bad("این شماره قبلاً برای همین نقش ثبت شده است؛ لطفاً وارد شوید.", 409);
-    }
-  }
-
   // ── کد ملی: الزامی و یکتا به‌ازای هر نقش (ترکیب nationalId + role) ──
+  //    بیلد 012: اعتبارسنجی کد ملی قبل از بررسی تکراری‌ها منتقل شد تا بتوان
+  //    «اثبات هویت» (همان شماره + همان کد ملی) را در جایگزینی آزمایشی بررسی کرد.
   const nationalId = normalizeNationalId(body.nationalId);
   if (typeof body.nationalId === "string" && normalizeDigits(body.nationalId).replace(/\D/g, "") && !nationalId) {
     return bad("کد ملی معتبر نیست (الگوریتم صحت‌سنجی ایران رد شد).");
   }
   if (!nationalId) return bad("کد ملی الزامی است و باید معتبر باشد.");
 
+  // ── قفل موبایل/کد ملی به‌ازای هر نقش + محیط آزمایشی (بیلد 012) ──
+  //    جایگزینی فقط برای حساب آزمایشی یا حساب با «اثبات هویت» (همان شماره +
+  //    همان کد ملی در همان نقش) مجاز است؛ بقیه با پیام راهنما رد می‌شوند.
+  const existingPhoneSameRole = await db.user.findFirst({ where: { phone, role: registerRole } });
   const duplicateUser = await db.user.findFirst({ where: { nationalId, role: registerRole } });
+
+  const replaceable = (existing: { id: string; isTest: boolean; phone: string; nationalId: string | null }) =>
+    existing.isTest || (existing.phone === phone && existing.nationalId === nationalId);
+
+  const victims = new Map<string, { isTest: boolean; phone: string; nationalId: string | null; displayName: string }>();
+  if (existingPhoneSameRole) {
+    if (replaceable(existingPhoneSameRole)) {
+      victims.set(existingPhoneSameRole.id, existingPhoneSameRole);
+    } else {
+      return bad(
+        "این شماره قبلاً برای همین نقش ثبت شده است. اگر حساب خودتان است: سوئیچ «حالت آزمایشی» را روشن کنید و همان شماره و کد ملیِ همان حساب را وارد کنید تا حساب قبلی جایگزین شود؛ یا با «فراموشی رمز عبور» وارد شوید.",
+        409,
+      );
+    }
+  }
   if (duplicateUser) {
-    // بیلد 011: در حالت آزمایشی، حساب «آزمایشی» قبلیِ همان کد ملی جایگزین می‌شود
-    const replaced = await deleteReplacedTestAccount(duplicateUser, "SAME_NATIONAL_ID");
-    if (!replaced) {
-      // حساب واقعی — هشدار ادمین فقط برای تکرار در «همان نقش» (دستور مالک — نسخه 0.1.3)
+    if (replaceable(duplicateUser)) {
+      victims.set(duplicateUser.id, duplicateUser);
+    } else {
+      // حساب واقعی دیگری — هشدار ادمین فقط برای تکرار در «همان نقش» (دستور مالک — نسخه 0.1.3)
       await writeAudit({
         action: "DUPLICATE_NATIONAL_ID_ATTEMPT",
         entityType: "User",
@@ -159,9 +180,17 @@ export async function POST(request: Request) {
           scope: "SAME_ROLE",
         },
       });
-      return bad("این کد ملی قبلاً در همین نقش ثبت شده است (هر نقش فقط یک حساب).", 409);
+      return bad(
+        "این کد ملی قبلاً در همین نقش ثبت شده است. اگر حساب خودتان است: سوئیچ «حالت آزمایشی» را روشن کنید و همان شماره موبایل و کد ملیِ همان حساب را وارد کنید تا حساب قبلی جایگزین شود؛ یا با «فراموشی رمز عبور» وارد شوید.",
+        409,
+      );
     }
   }
+  // بیلد 012 — حذف حساب‌های جایگزین‌شونده (حساب آزمایشی یا با اثبات هویت)؛ فقط یک‌بار
+  for (const [victimId, victim] of victims) {
+    await deleteReplacedAccount({ id: victimId, ...victim }, phone, nationalId, registerRole);
+  }
+
   // پرونده‌های قدیمی همان نقش که کد ملی‌شان فقط در جدول پروفایل است
   if (registerRole === "installer") {
     const legacyInstaller = await db.installerProfile.findUnique({ where: { nationalId } });

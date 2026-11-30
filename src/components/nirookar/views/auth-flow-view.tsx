@@ -824,8 +824,9 @@ function TestModeToggle({
         <Switch id={id} checked={value} onCheckedChange={onChange} aria-label="حالت آزمایشی" />
       </div>
       <p className="mt-1.5 text-[11px] leading-5 text-amber-700">
-        با فعال بودن این سوئیچ، اگر همین شماره یا کد ملی قبلاً به‌عنوان «حساب آزمایشی» ثبت شده باشد، حساب قبلی خودکار پاک
-        و جایگزین می‌شود تا بتوانید بارها ثبت‌نام و تست کنید. حساب‌های واقعی هرگز حذف نمی‌شوند.
+        با فعال بودن این سوئیچ، اگر همین شماره یا کد ملی قبلاً ثبت شده باشد — حتی بدون این سوئیچ — با وارد کردن «همان
+        شماره و همان کد ملی» همان حساب، حساب قبلی خودکار پاک و جایگزین می‌شود تا بتوانید بارها ثبت‌نام و تست کنید.
+        حساب دیگران هرگز حذف نمی‌شود.
       </p>
     </div>
   );
@@ -863,6 +864,40 @@ function PasswordField({
   );
 }
 
+/**
+ * فیلد «تکرار رمز عبور» فرم ثبت‌نام — بیلد 012 (دستور مالک):
+ * دو کادر رمز تا رمز اشتباه زده نشود؛ با دکمه نمایش/مخفی مستقل.
+ */
+function ConfirmPasswordField({
+  id,
+  value,
+  onChange,
+  error,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  error?: string;
+}) {
+  const [revealed, setRevealed] = useState(false);
+  return (
+    <AppTextField
+      id={`${id}-confirm`}
+      name={`${id}-confirm`}
+      label="تکرار رمز عبور"
+      type="password"
+      placeholder="همان رمز عبور را دوباره وارد کنید"
+      icon={KeyRound}
+      autoComplete="new-password"
+      value={value}
+      onChange={onChange}
+      onToggleReveal={() => setRevealed((v) => !v)}
+      revealed={revealed}
+      error={error}
+    />
+  );
+}
+
 /* ── فرم مشتری ── */
 function CustomerRegisterForm({
   phone,
@@ -882,6 +917,8 @@ function CustomerRegisterForm({
   const [lastName, setLastName] = useState("");
   const [nationalId, setNationalId] = useState("");
   const [password, setPassword] = useState("");
+  // بیلد 012 — تکرار رمز عبور تا رمز اشتباه زده نشود
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [city, setCity] = useState(cities[0] ?? "");
   const [neighborhood, setNeighborhood] = useState("");
   const [photo, setPhoto] = useState<string | null>(null);
@@ -899,6 +936,8 @@ function CustomerRegisterForm({
       lastName: check(validateRequiredText(lastName, 2)),
       nationalId: check(validateNationalId(nationalId)),
       password: passwordMode ? check(validatePassword(password)) : undefined,
+      confirmPassword:
+        passwordMode && confirmPassword !== password ? "تکرار رمز عبور با رمز عبور یکسان نیست" : undefined,
       city: city ? undefined : "شهر را انتخاب کنید",
     };
     setErrors(nextErrors);
@@ -949,7 +988,10 @@ function CustomerRegisterForm({
         hint="در هر نقش فقط یک حساب؛ با همان کد ملی می‌توانید در نقش‌های دیگر هم حساب داشته باشید"
       />
       {passwordMode ? (
-        <PasswordField id="c-password" value={password} onChange={(v) => { setPassword(v); setErrors((p) => ({ ...p, password: undefined })); }} error={errors.password} />
+        <>
+          <PasswordField id="c-password" value={password} onChange={(v) => { setPassword(v); setErrors((p) => ({ ...p, password: undefined, confirmPassword: undefined })); }} error={errors.password} />
+          <ConfirmPasswordField id="c-password" value={confirmPassword} onChange={(v) => { setConfirmPassword(v); setErrors((p) => ({ ...p, confirmPassword: undefined })); }} error={errors.confirmPassword} />
+        </>
       ) : null}
       <CitySelect id="c-city" cities={cities} value={city} onChange={setCity} error={errors.city} />
       <AppTextField id="c-neighborhood" name="neighborhood" label="محله (اختیاری)" placeholder="مثلاً سعادت‌آباد" value={neighborhood} onChange={(v) => setNeighborhood(v)} />
@@ -981,6 +1023,8 @@ function InstallerRegisterForm({
   const [lastName, setLastName] = useState("");
   const [nationalId, setNationalId] = useState("");
   const [password, setPassword] = useState("");
+  // بیلد 012 — تکرار رمز عبور تا رمز اشتباه زده نشود
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [city, setCity] = useState(cities[0] ?? "");
   const [workHistory, setWorkHistory] = useState("");
   const [specialties, setSpecialties] = useState<string[]>([]);
@@ -1002,6 +1046,8 @@ function InstallerRegisterForm({
       lastName: check(validateRequiredText(lastName, 2)),
       nationalId: check(validateNationalId(nationalId)),
       password: passwordMode ? check(validatePassword(password)) : undefined,
+      confirmPassword:
+        passwordMode && confirmPassword !== password ? "تکرار رمز عبور با رمز عبور یکسان نیست" : undefined,
       city: city ? undefined : "شهر را انتخاب کنید",
       workHistory: workHistory.trim().length >= 10 ? undefined : "سابقه کار و فروشگاه‌های قبلی را کامل بنویسید",
       specialties: specialties.length ? undefined : "حداقل یک تخصص انتخاب کنید",
@@ -1051,7 +1097,10 @@ function InstallerRegisterForm({
         <CitySelect id="i-city" cities={cities} value={city} onChange={setCity} error={errors.city} />
       </div>
       {passwordMode ? (
-        <PasswordField id="i-password" value={password} onChange={(v) => { setPassword(v); setErrors((p) => ({ ...p, password: undefined })); }} error={errors.password} />
+        <>
+          <PasswordField id="i-password" value={password} onChange={(v) => { setPassword(v); setErrors((p) => ({ ...p, password: undefined, confirmPassword: undefined })); }} error={errors.password} />
+          <ConfirmPasswordField id="i-password" value={confirmPassword} onChange={(v) => { setConfirmPassword(v); setErrors((p) => ({ ...p, confirmPassword: undefined })); }} error={errors.confirmPassword} />
+        </>
       ) : null}
 
       <div className="w-full">
@@ -1129,6 +1178,8 @@ function ShopRegisterForm({
   const [lastName, setLastName] = useState("");
   const [nationalId, setNationalId] = useState("");
   const [password, setPassword] = useState("");
+  // بیلد 012 — تکرار رمز عبور تا رمز اشتباه زده نشود
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [city, setCity] = useState(cities[0] ?? "");
   const [shopName, setShopName] = useState("");
   const [errors, setErrors] = useState<FormErrors>({});
@@ -1145,6 +1196,8 @@ function ShopRegisterForm({
       lastName: check(validateRequiredText(lastName, 2)),
       nationalId: check(validateNationalId(nationalId)),
       password: passwordMode ? check(validatePassword(password)) : undefined,
+      confirmPassword:
+        passwordMode && confirmPassword !== password ? "تکرار رمز عبور با رمز عبور یکسان نیست" : undefined,
       city: city ? undefined : "شهر را انتخاب کنید",
       shopName: check(validateRequiredText(shopName, 3)),
     };
@@ -1193,7 +1246,10 @@ function ShopRegisterForm({
         <CitySelect id="s-city" cities={cities} value={city} onChange={setCity} error={errors.city} />
       </div>
       {passwordMode ? (
-        <PasswordField id="s-password" value={password} onChange={(v) => { setPassword(v); setErrors((p) => ({ ...p, password: undefined })); }} error={errors.password} />
+        <>
+          <PasswordField id="s-password" value={password} onChange={(v) => { setPassword(v); setErrors((p) => ({ ...p, password: undefined, confirmPassword: undefined })); }} error={errors.password} />
+          <ConfirmPasswordField id="s-password" value={confirmPassword} onChange={(v) => { setConfirmPassword(v); setErrors((p) => ({ ...p, confirmPassword: undefined })); }} error={errors.confirmPassword} />
+        </>
       ) : null}
 
       {demoMode ? <TestModeToggle id="s-test-mode" value={testMode} onChange={setTestMode} /> : null}

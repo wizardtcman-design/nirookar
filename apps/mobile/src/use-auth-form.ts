@@ -33,6 +33,8 @@ export type AuthTab = "login" | "register";
 export interface AuthFormErrors {
   phone?: string;
   password?: string;
+  /** بیلد 012 — خطای فیلد تکرار رمز عبور ثبت‌نام */
+  confirmPassword?: string;
   nationalId?: string;
   firstName?: string;
   lastName?: string;
@@ -53,6 +55,8 @@ interface RoleFormState {
   shopName: string;
   experience: string;
   regPassword: string;
+  /** بیلد 012 — تکرار رمز عبور (دستور مالک: دو کادر رمز تا رمز اشتباه زده نشود) */
+  regConfirmPassword: string;
   specialtyKeys: string[];
   /**
    * بیلد 011 — حالت آزمایشی: حساب ثبت‌نام‌شده قبلیِ همان کدملی/شماره در همین
@@ -74,6 +78,7 @@ function createEmptyRoleState(): RoleFormState {
     shopName: "",
     experience: "",
     regPassword: "",
+    regConfirmPassword: "",
     specialtyKeys: [],
     testMode: true,
     errors: {},
@@ -144,6 +149,8 @@ export interface AuthFormApi {
   shopName: string;
   experience: string;
   regPassword: string;
+  /** بیلد 012 — تکرار رمز عبور */
+  regConfirmPassword: string;
   specialtyKeys: string[];
   setFirstName: (value: string) => void;
   setLastName: (value: string) => void;
@@ -151,6 +158,7 @@ export interface AuthFormApi {
   setShopName: (value: string) => void;
   setExperience: (value: string) => void;
   setRegPassword: (value: string) => void;
+  setRegConfirmPassword: (value: string) => void;
   toggleSpecialty: (key: string) => void;
   handleRegister: () => void;
 
@@ -334,7 +342,18 @@ export function useAuthForm(
       updateRole(role, (cur) => ({
         ...cur,
         regPassword: value,
-        errors: { ...cur.errors, password: undefined },
+        errors: { ...cur.errors, password: undefined, confirmPassword: undefined },
+      })),
+    [role, updateRole],
+  );
+
+  /** بیلد 012 — تکرار رمز عبور */
+  const setRegConfirmPassword = useCallback(
+    (value: string) =>
+      updateRole(role, (cur) => ({
+        ...cur,
+        regConfirmPassword: value,
+        errors: { ...cur.errors, confirmPassword: undefined },
       })),
     [role, updateRole],
   );
@@ -376,6 +395,12 @@ export function useAuthForm(
     const passwordCheck: FieldValidation = validatePassword(s.regPassword);
     if (!passwordCheck.ok) {
       fail({ password: passwordCheck.message });
+      return;
+    }
+
+    // بیلد 012 — تکرار رمز عبور باید با رمز عبور یکسان باشد تا رمز اشتباه ثبت نشود
+    if (s.regConfirmPassword !== s.regPassword) {
+      fail({ confirmPassword: "تکرار رمز عبور با رمز عبور یکسان نیست" });
       return;
     }
 
@@ -484,6 +509,7 @@ export function useAuthForm(
     shopName: state.shopName,
     experience: state.experience,
     regPassword: state.regPassword,
+    regConfirmPassword: state.regConfirmPassword,
     specialtyKeys: state.specialtyKeys,
     setFirstName,
     setLastName,
@@ -491,6 +517,7 @@ export function useAuthForm(
     setShopName,
     setExperience,
     setRegPassword,
+    setRegConfirmPassword,
     toggleSpecialty,
     handleRegister,
     testMode: state.testMode,

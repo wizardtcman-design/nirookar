@@ -3,7 +3,7 @@ import { useRouter, useLocalSearchParams } from "expo-router";
 import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { useCallback, useEffect, useState } from "react";
 
-import { AppShell, AppTextField, PrimaryButton, ROLE_APPEARANCE, SegmentedTabs } from "../src/ui";
+import { AppSecureTextField, AppShell, AppTextField, PrimaryButton, ROLE_APPEARANCE, SegmentedTabs } from "../src/ui";
 import { COLORS, RADII, SPACING } from "../src/theme";
 import {
   isAdminRole,
@@ -251,20 +251,18 @@ export default function LoginScreen() {
                     هویت تأیید شد: حساب {forgotVerifiedName} پیدا شد — رمز جدید را تعیین کنید.
                   </Text>
                 </View>
-                <AppTextField
+                <AppSecureTextField
                   label="رمز عبور جدید"
                   placeholder="حداقل ۶ کاراکتر"
-                  secureTextEntry
                   value={forgotPass}
                   onChangeText={(value) => {
                     setForgotPass(value);
                     setForgotError(null);
                   }}
                 />
-                <AppTextField
+                <AppSecureTextField
                   label="تکرار رمز عبور جدید"
-                  placeholder="••••••••"
-                  secureTextEntry
+                  placeholder="همان رمز جدید را دوباره وارد کنید"
                   value={forgotConfirm}
                   onChangeText={(value) => {
                     setForgotConfirm(value);
@@ -304,10 +302,9 @@ export default function LoginScreen() {
               onChangeText={form.setPhone}
               error={form.errors.phone}
             />
-            <AppTextField
+            <AppSecureTextField
               label="رمز عبور"
               placeholder="رمز عبور خود را وارد کنید"
-              secureTextEntry
               value={form.password}
               onChangeText={form.setPassword}
               error={form.errors.password}
@@ -425,22 +422,31 @@ export default function LoginScreen() {
             </>
           ) : null}
 
-          <AppTextField
+          <AppSecureTextField
             label="رمز عبور"
             placeholder="حداقل ۶ کاراکتر"
-            secureTextEntry
             value={form.regPassword}
             onChangeText={form.setRegPassword}
             error={form.errors.password}
           />
 
-          {/* بیلد 011 — سوئیچ حالت آزمایشی: جایگزینی حساب قبلی همان کدملی/شماره در همین نشست */}
+          {/* بیلد 012 (دستور مالک): دو کادر رمز — تکرار رمز تا رمز اشتباه زده نشود */}
+          <AppSecureTextField
+            label="تکرار رمز عبور"
+            placeholder="همان رمز عبور را دوباره وارد کنید"
+            value={form.regConfirmPassword}
+            onChangeText={form.setRegConfirmPassword}
+            error={form.errors.confirmPassword}
+          />
+
+          {/* بیلد 011/012 — سوئیچ حالت آزمایشی: جایگزینی حساب قبلی همان کدملی/شماره (حتی حساب‌های ثبت‌شده بدون سوئیچ، با اثبات هویت) */}
           <View style={styles.testModeRow}>
             <View style={styles.testModeTextWrap}>
               <Text style={styles.testModeTitle}>حالت آزمایشی (محیط تست)</Text>
               <Text style={styles.testModeHint}>
-                اگر همین شماره یا کد ملی قبلاً در همین نشست ثبت شده باشد، حساب قبلی پاک و جایگزین می‌شود تا بتوانید بارها
-                ثبت‌نام و تست کنید.
+                اگر همین شماره یا کد ملی قبلاً ثبت شده باشد — حتی بدون این سوئیچ — با وارد کردن «همان شماره و همان کد
+                ملی» همان حساب، حساب قبلی پاک و جایگزین می‌شود تا بتوانید بارها ثبت‌نام و تست کنید. حساب دیگران هرگز حذف
+                نمی‌شود.
               </Text>
             </View>
             <Switch

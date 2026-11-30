@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter, type Router } from "expo-router";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -81,6 +81,46 @@ export function AppTextField({ label, error, onDark = false, style, ...props }: 
         style={[styles.input, onDark && styles.inputOnDark, error ? styles.inputError : null, style]}
         {...props}
       />
+      {error ? <Text style={styles.fieldError}>{error}</Text> : null}
+    </View>
+  );
+}
+
+/* ─────────── فیلد رمز عبور با دکمه نمایش/مخفی (بیلد 012) ─────────── */
+
+interface AppSecureTextFieldProps extends Omit<TextInputProps, "secureTextEntry"> {
+  label: string;
+  error?: string;
+  onDark?: boolean;
+}
+
+/**
+ * بیلد 012 (دستور مالک): فیلد رمز عبور با دکمه «نمایش/مخفی کردن» که واقعاً کار می‌کند —
+ * ضربه روی آیکون چشم، محتوای رمز را نشان می‌دهد و دوباره مخفی می‌کند.
+ */
+export function AppSecureTextField({ label, error, onDark = false, style, ...props }: AppSecureTextFieldProps) {
+  const [revealed, setRevealed] = useState(false);
+  return (
+    <View style={styles.fieldWrap}>
+      <Text style={[styles.fieldLabel, onDark && { color: COLORS.white }]}>{label}</Text>
+      <View>
+        <TextInput
+          placeholderTextColor={COLORS.textMuted}
+          secureTextEntry={!revealed}
+          style={[styles.input, onDark && styles.inputOnDark, error ? styles.inputError : null, styles.inputWithEye, style]}
+          {...props}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={revealed ? "مخفی کردن رمز عبور" : "نمایش رمز عبور"}
+          accessibilityState={{ selected: revealed }}
+          onPress={() => setRevealed((v) => !v)}
+          hitSlop={6}
+          style={({ pressed }) => [styles.eyeButton, pressed && { opacity: 0.6 }]}
+        >
+          <Ionicons name={revealed ? "eye-off-outline" : "eye-outline"} size={20} color={COLORS.textSecondary} />
+        </Pressable>
+      </View>
       {error ? <Text style={styles.fieldError}>{error}</Text> : null}
     </View>
   );
@@ -433,6 +473,16 @@ const styles = StyleSheet.create({
     color: COLORS.white,
   },
   inputError: { borderColor: COLORS.danger },
+  inputWithEye: { paddingRight: 46 },
+  eyeButton: {
+    position: "absolute",
+    right: 4,
+    top: 0,
+    width: 42,
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   fieldError: { marginTop: 6, fontSize: 12, color: COLORS.danger },
   primaryButton: {
     height: 50,

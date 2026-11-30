@@ -72,3 +72,9 @@ flutter_app/.metadata
 flutter_app/.flutter-plugins*
 flutter_app/pubspec.lock
 tool-results/
+
+# ---- پایگاه داده محلی — هرگز در مخزن عمومی (حفاظت از داده شخصی) ----
+db/*.db
+db/*.db-journal
+prisma/dev.db
+*.sqlite
