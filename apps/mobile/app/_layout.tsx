@@ -5,9 +5,14 @@ import { useEffect } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { SessionProvider } from "../src/session";
+import { ShowcaseProvider } from "../src/showcase";
 
 /**
  * چیدمان ریشه اپ — فارسی و راست‌به‌چپ.
+ *
+ * بیلد 011 — گام ۴ بخش اول: ShowcaseProvider سراسری منتخب‌های مشتری اضافه شد
+ * (State درون‌نشست نمایشی؛ بدون AsyncStorage) تا صفحه خانه، پروفایل عمومی نصاب
+ * و پنل مشتری یک فهرست منتخب یکپارچه داشته باشند.
  *
  * بیلد 006 — SessionProvider سراسری اضافه شد تا ورود/ثبت‌نام و پنل‌های نقش‌محور
  * (هماهنگ با گام ۳ وب) در کل اپ یک نشست یکپارچه داشته باشند.
@@ -24,15 +29,18 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <SessionProvider>
-        <Stack screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="index" />
-          <Stack.Screen name="login" />
-          <Stack.Screen name="sandbox" />
-          <Stack.Screen name="panel" />
-          <Stack.Screen name="status" />
-          <Stack.Screen name="guide" />
-          <Stack.Screen name="about" />
-        </Stack>
+        <ShowcaseProvider>
+          <Stack screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="index" />
+            <Stack.Screen name="login" />
+            <Stack.Screen name="sandbox" />
+            <Stack.Screen name="panel" />
+            <Stack.Screen name="status" />
+            <Stack.Screen name="guide" />
+            <Stack.Screen name="about" />
+            <Stack.Screen name="installer" />
+          </Stack>
+        </ShowcaseProvider>
       </SessionProvider>
     </SafeAreaProvider>
   );
