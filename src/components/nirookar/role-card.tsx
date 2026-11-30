@@ -12,8 +12,6 @@ interface RoleCardProps {
 /**
  * کارت انتخاب نقش در صفحه خانه.
  * در RTL: متن سمت راست (شروع)، آیکون سمت چپ (پایان) — مطابق طرح مرجع.
- * بیلد 010: برچسب کارت از زبان کاربر (entryLabel هسته مشترک) —
- * «مشتری هستم» / «نصاب هستم» / «فروشگاه دارم».
  */
 export function RoleCard({ role, onClick }: RoleCardProps) {
   const theme = ROLE_THEME_STYLES[role.theme];
