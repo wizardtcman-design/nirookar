@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { AppShell, ROLE_APPEARANCE, RoleCard } from "../src/ui";
 import { COLORS, RADII, SPACING } from "../src/theme";
@@ -9,19 +9,33 @@ import { ROLE_CORE_REGISTRY } from "@shared/roles-core";
 import { APP_BUILD, APP_BUILD_NOTE, APP_VERSION } from "@shared/version-core";
 
 /**
- * صفحه خانه — بیلد 010 (دستور مالک).
+ * صفحه خانه — بیلد 009 (دستور مالک): خانه فقط دروازه انتخاب نقش‌ها.
  *
- * ⚠️ بیلد 010: نام‌گذاری کارت‌های ورود از زبان کاربر — «مشتری هستم»،
+ * طبق دستور صریح مالک، صفحه خانه «فقط و فقط» شامل کارت‌ها/دکمه‌های انتخاب
+ * نقش است:
+ *   ۱) مشتری هستم   ۲) نصاب هستم   ۳) فروشگاه دارم   ۴) پنل مدیریت (اتاق فرمان)
+ *
+ * ⚠️ بیلد 009: جدول رقابت ستاره‌ای، نوار فیلتر تخصص‌ها، بنر اقساط/گارانتی و
+ *    لیست نصاب‌ها که در بیلد 011 به خانه اضافه شده بودند، به‌طور کامل حذف و به
+ *    «پنل مشتری» منتقل شدند تا صفحه اول کاملاً خلوت بماند.
+ *
+ * بیلد 010: نام‌گذاری کارت‌های ورود از زبان کاربر — «مشتری هستم»،
  * «نصاب هستم» و «فروشگاه دارم» (برچسب مشترک وب و موبایل از هسته مشترک
  * roles-core). هر کارت فقط فرم همان نقش را باز می‌کند.
- *
- * بیلد 008: بخش «ورود سریع Sandbox» و حساب‌های نمونه کاملاً از خانه حذف
- * شد؛ صفحه خانه فقط کارت‌های نقش واقعی (مشتری/نصاب/فروشگاه) را نشان می‌دهد.
  */
 
 export default function HomeScreen() {
   const router = useRouter();
   const { user } = useSession();
+
+  function openAdminNotice() {
+    // معماری تأییدشده: پنل مدیریت مستقل و فقط روی نسخه وب است؛ در اپ عمومی جایی ندارد.
+    Alert.alert(
+      "پنل مدیریت (اتاق فرمان)",
+      "اتاق فرمان نیروکار فقط در نسخه وب در دسترس است. برای مدیریت پلتفرم (کاربران، تنظیمات پویا و ماتریس امکانات) از نسخه وب استفاده کنید.",
+      [{ text: "متوجه شدم" }],
+    );
+  }
 
   return (
     <AppShell active="home">
@@ -37,6 +51,7 @@ export default function HomeScreen() {
         نیروکار بازارگاه چندخدمتی خدمات فنی، نصب و فروشگاه‌های مرتبط است. با ورود، پنل اختصاصی نقش شما باز می‌شود.
       </Text>
 
+      {/* کارت‌های نقش — تنها محتوای صفحه خانه (دستور مالک بیلد 009) */}
       <View style={styles.cards}>
         {ROLE_CORE_REGISTRY.map((role) => {
           const appearance = ROLE_APPEARANCE[role.id];
@@ -54,16 +69,25 @@ export default function HomeScreen() {
         })}
       </View>
 
-      <View style={styles.links}>
-        <Pressable accessibilityRole="button" onPress={() => router.push("/guide")} style={styles.linkButton}>
-          <Ionicons name="help-circle-outline" size={18} color={COLORS.teal} />
-          <Text style={styles.linkText}>راهنما</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => router.push("/about")} style={styles.linkButton}>
-          <Ionicons name="information-circle-outline" size={18} color={COLORS.teal} />
-          <Text style={styles.linkText}>درباره ما</Text>
-        </Pressable>
-      </View>
+      {/* دروازه اتاق فرمان — با اعلام صادقانه «مدیریت فقط در نسخه وب» */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="پنل مدیریت (اتاق فرمان)"
+        onPress={openAdminNotice}
+        android_ripple={{ color: "rgba(0,0,0,0.06)" }}
+        style={({ pressed }) => [styles.adminCard, pressed && { opacity: 0.93 }]}
+      >
+        <View style={styles.adminIconWrap}>
+          <Ionicons name="shield-checkmark-outline" size={24} color={COLORS.navy} />
+        </View>
+        <View style={styles.adminTextWrap}>
+          <Text style={styles.adminTitle}>پنل مدیریت (اتاق فرمان)</Text>
+          <Text style={styles.adminSubtitle}>
+            داشبورد، کاربران، تنظیمات پویا و ماتریس امکانات — فقط در نسخه وب
+          </Text>
+        </View>
+        <Ionicons name="chevron-back" size={18} color={COLORS.textMuted} />
+      </Pressable>
 
       <Text style={styles.versionNote}>
         نسخه پیش‌انتشار {APP_VERSION} — بیلد {APP_BUILD} ({APP_BUILD_NOTE})
@@ -84,18 +108,35 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.xs,
   },
   cards: { marginTop: SPACING.lg, gap: SPACING.md },
-  links: { marginTop: SPACING.lg + 4, flexDirection: "row-reverse", justifyContent: "center", gap: SPACING.sm + 4 },
-  linkButton: {
+
+  /* دروازه اتاق فرمان */
+  adminCard: {
+    marginTop: SPACING.md,
     flexDirection: "row-reverse",
     alignItems: "center",
-    gap: 6,
+    gap: SPACING.md,
     backgroundColor: COLORS.white,
-    borderColor: COLORS.border,
+    borderRadius: RADII.xl,
     borderWidth: 1,
-    borderRadius: RADII.md,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 10,
+    borderColor: COLORS.border,
+    padding: SPACING.lg,
+    shadowColor: "#0f172a",
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
   },
-  linkText: { fontSize: 12, fontWeight: "700", color: COLORS.navy },
+  adminIconWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: RADII.lg,
+    backgroundColor: "#fffbeb",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  adminTextWrap: { flex: 1, minWidth: 0, gap: 3 },
+  adminTitle: { fontSize: 14, fontWeight: "900", color: COLORS.navy, textAlign: "right" },
+  adminSubtitle: { fontSize: 11, lineHeight: 18, color: COLORS.textMuted, textAlign: "right" },
+
   versionNote: { marginTop: SPACING.lg, textAlign: "center", fontSize: 10, color: COLORS.textMuted, lineHeight: 16 },
 });
