@@ -51,11 +51,31 @@ let seedPromise: Promise<void> | null = null;
 
 async function runSeed(): Promise<void> {
   // ۱) تنظیمات پویا — اگر وجود نداشت با پیش‌فرض ساخته می‌شود
-  const settings = await db.platformSettings.findUnique({ where: { id: "singleton" } });
-  if (!settings) {
-    await db.platformSettings.create({
+  let settingsRow = await db.platformSettings.findUnique({ where: { id: "singleton" } });
+  if (!settingsRow) {
+    settingsRow = await db.platformSettings.create({
       data: { id: "singleton", dataJson: JSON.stringify(DEFAULT_PLATFORM_SETTINGS) },
     });
+  }
+
+  // ۱-ب) بیلد 010 (دستور مالک): مهاجرت یک‌باره شهر پیش‌فرض — اگر مقدار ذخیره‌شده
+  // هنوز همان مقدار اولیه قدیمی [تهران] باشد به [بم] ارتقا می‌یابد؛ هر تنظیم
+  // شخصی‌سازی‌شده ادمین (هر آرایه دیگری) دست‌نخورده می‌ماند.
+  try {
+    const parsed = JSON.parse(settingsRow.dataJson) as { cities?: unknown };
+    const legacyCities = ["تهران"];
+    if (
+      Array.isArray(parsed.cities) &&
+      parsed.cities.length === legacyCities.length &&
+      parsed.cities.every((city, index) => city === legacyCities[index])
+    ) {
+      await db.platformSettings.update({
+        where: { id: "singleton" },
+        data: { dataJson: JSON.stringify({ ...parsed, cities: DEFAULT_PLATFORM_SETTINGS.cities }) },
+      });
+    }
+  } catch {
+    // داده خراب — دست نمی‌زنیم؛ ادمین از پنل اصلاح می‌کند
   }
 
   const seedPasswordHash = hashPassword(SEED_DEFAULT_PASSWORD);

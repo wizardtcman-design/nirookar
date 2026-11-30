@@ -85,6 +85,16 @@ export type OtpVerifyResult =
   | { ok: true; isNew: false; user: AuthUser }
   | { ok: true; isNew: true; phone: string };
 
+/**
+ * بازیابی رمز عبور — بیلد 010 (دستور مالک):
+ * تأیید هویت با «موبایل + کد ملی» سپس تعیین رمز جدید.
+ * displayName ماسک‌شده است (نام + حرف اول نام خانوادگی) تا هویت کامل افشا نشود.
+ */
+export type PasswordResetVerifyResult = {
+  ok: true;
+  displayName: string;
+};
+
 export type ApiError = { ok: false; error: string };
 
 /* ── پروفایل شخصی (پنل کاربر) ── */

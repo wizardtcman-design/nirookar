@@ -3,7 +3,7 @@
 import { CircleCheck, CircleMinus, CircleX, Database } from "lucide-react";
 
 import type { BuildStatus, MatrixPhase } from "@shared/feature-matrix";
-import { FEATURE_MATRIX, PHASE1_DONE, PHASE1_EXCLUDED, PHASE2_STEP1_DONE, PHASE2_STEP2_DONE, PHASE2_STEP3_DONE, BUILD007_INFRA_DONE, BUILD008_UI_FIXES, BUILD009_BRANDING_DONE, BUILD010_LOGIN_FLOW_FIXES, PHASE2_STEP4_CUSTOMER_DONE, PHASE2_STEP4_LAYOUT_FIX_DONE } from "@shared/feature-matrix";
+import { FEATURE_MATRIX, PHASE1_DONE, PHASE1_EXCLUDED, PHASE2_STEP1_DONE, PHASE2_STEP2_DONE, PHASE2_STEP3_DONE, BUILD007_INFRA_DONE, BUILD008_UI_FIXES, BUILD009_BRANDING_DONE, BUILD010_LOGIN_FLOW_FIXES, BUILD010_ACCOUNT_RECOVERY_DONE, PHASE2_STEP4_CUSTOMER_DONE, PHASE2_STEP4_LAYOUT_FIX_DONE } from "@shared/feature-matrix";
 
 import { SubPageHeader } from "@/components/nirookar/sub-page-header";
 import { HonestNotice } from "@/components/nirookar/honest-notice";
@@ -36,9 +36,9 @@ export function StatusView() {
       <section className="rounded-2xl border border-slate-200/80 bg-white p-5">
         <h2 className="text-base font-extrabold text-brand-navy">وضعیت فعلی محصول</h2>
         <p className="mt-2 text-[13px] leading-7 text-slate-600">
-          نیروکار در <span className="font-bold">فاز ۲ (گام ۴)</span> است: صفحه اصلی (خانه) اکنون فقط دروازه انتخاب نقش‌ها و اتاق فرمان است و همه امکانات ویترین و انتخاب نصاب (جدول رقابت ستاره‌ای، فیلتر تخصص‌ها، بنر اقساط/گارانتی، پروفایل عمومی با قفل ضد تبانی) داخل پنل مشتری و به‌صورت تب‌بندی‌شده قرار دارد.
+          نیروکار در <span className="font-bold">فاز ۲ (گام ۴)</span> است: صفحه اصلی (خانه) اکنون فقط دروازه انتخاب نقش‌ها و اتاق فرمان است و همه امکانات ویترین و انتخاب نصاب (جدول رقابت ستاره‌ای، فیلتر تخصص‌ها، بنر اقساط/گارانتی، پروفایل عمومی با قفل ضد تبانی) داخل پنل مشتری و به‌صورت تب‌بندی‌شده قرار دارد. شهر پیش‌فرض ثبت‌نام بم است و افزودن شهرهای جدید از پنل مدیریت انجام می‌شود.
           در گام‌های قبل: فونت وزیرمتن، یکتایی نقش‌محور، پنل مدیریت متصل به دیتابیس، لوگوی اختصاصی (بیلد 009 هویت بصری)
-          و رفع باگ ورود موبایل (بیلد 010) انجام شده است.
+          و رفع باگ ورود موبایل + بازیابی رمز عبور (بیلد 010) انجام شده است.
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px]">
           <span className="rounded-full bg-brand-slate-light px-3 py-1 font-bold text-brand-navy">
@@ -69,6 +69,18 @@ export function StatusView() {
         <h2 className="text-base font-extrabold text-brand-navy">بیلد 011 — گام ۴ بخش اول: ویترین مشتری و پنل مشتری</h2>
         <ul className="mt-3 space-y-2">
           {PHASE2_STEP4_CUSTOMER_DONE.map((item) => (
+            <li key={item} className="flex items-start gap-2 text-[13px] leading-6 text-slate-600">
+              <CircleCheck className="mt-1 size-4 shrink-0 text-emerald-600" aria-hidden="true" />
+              {item}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-5">
+        <h2 className="text-base font-extrabold text-brand-navy">بیلد 010 — بازیابی حساب: شهر پیش‌فرض بم و فراموشی رمز عبور</h2>
+        <ul className="mt-3 space-y-2">
+          {BUILD010_ACCOUNT_RECOVERY_DONE.map((item) => (
             <li key={item} className="flex items-start gap-2 text-[13px] leading-6 text-slate-600">
               <CircleCheck className="mt-1 size-4 shrink-0 text-emerald-600" aria-hidden="true" />
               {item}

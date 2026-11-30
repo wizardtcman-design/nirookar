@@ -38,7 +38,7 @@ import type { AuthUser } from "@/types/auth";
 import { cn } from "@/lib/utils";
 
 type UserRole = "customer" | "installer" | "shop";
-type FlowStep = "login" | "phone" | "otp" | "register";
+type FlowStep = "login" | "phone" | "otp" | "register" | "forgot";
 
 interface PlatformConfig {
   cities: string[];
@@ -77,7 +77,7 @@ export function AuthFlowView({ role }: { role: UserRole }) {
       .then((data: { ok: boolean; cities?: string[]; otpEnabled?: boolean }) => {
         if (data.ok) {
           setConfig({
-            cities: Array.isArray(data.cities) ? data.cities : ["تهران"],
+            cities: Array.isArray(data.cities) ? data.cities : ["بم"],
             otpEnabled: Boolean(data.otpEnabled),
           });
         }
@@ -190,11 +190,19 @@ export function AuthFlowView({ role }: { role: UserRole }) {
     phone: definition.title,
     otp: definition.title,
     register: `ثبت‌نام ${definition.title.replace("ورود ", "")}`,
+    forgot: "بازیابی رمز عبور",
   };
+
+  const headerTitle =
+    resolvedStep === "register"
+      ? headingByStep.register
+      : resolvedStep === "forgot"
+        ? headingByStep.forgot
+        : definition.title;
 
   return (
     <section className="mx-auto w-full max-w-sm sm:max-w-md">
-      <SubPageHeader title={resolvedStep === "register" ? headingByStep.register : definition.title} />
+      <SubPageHeader title={headerTitle} />
           {/* نشان نقش */}
           <div className="flex flex-col items-center text-center">
             <span className={cn("flex size-16 items-center justify-center rounded-full", theme.iconWrap)}>
@@ -231,6 +239,10 @@ export function AuthFlowView({ role }: { role: UserRole }) {
                 onGoRegister={() => {
                   setError(null);
                   setStep("register");
+                }}
+                onGoForgot={() => {
+                  setError(null);
+                  setStep("forgot");
                 }}
                 submitting={submitting}
                 error={error}
@@ -273,9 +285,21 @@ export function AuthFlowView({ role }: { role: UserRole }) {
               <RegisterStep
                 role={role}
                 phone={phone}
-                cities={config?.cities ?? ["تهران"]}
+                cities={config?.cities ?? ["بم"]}
                 passwordMode={!otpEnabled}
                 onDone={applyLoginResult}
+              />
+            ) : null}
+
+            {resolvedStep === "forgot" ? (
+              <ForgotPasswordStep
+                initialPhone={phone}
+                onBackToLogin={(resetPhone) => {
+                  setPhone(resetPhone);
+                  setPassword("");
+                  setError(null);
+                  setStep("login");
+                }}
               />
             ) : null}
           </div>
@@ -300,6 +324,7 @@ function LoginPasswordStep({
   onToggleReveal,
   onSubmit,
   onGoRegister,
+  onGoForgot,
   submitting,
   error,
 }: {
@@ -311,6 +336,7 @@ function LoginPasswordStep({
   onToggleReveal: () => void;
   onSubmit: (event: React.FormEvent) => void;
   onGoRegister: () => void;
+  onGoForgot: () => void;
   submitting: boolean;
   error: string | null;
 }) {
@@ -348,6 +374,16 @@ function LoginPasswordStep({
         onToggleReveal={onToggleReveal}
         revealed={revealed}
       />
+      <div className="-mt-1 flex justify-end">
+        <button
+          type="button"
+          onClick={onGoForgot}
+          className="flex items-center gap-1 rounded-lg py-1 text-[12px] font-bold text-brand-teal transition-opacity hover:opacity-75"
+        >
+          <KeyRound className="size-3.5" aria-hidden="true" />
+          رمز عبور را فراموش کرده‌اید؟
+        </button>
+      </div>
       <PrimaryButton type="submit" disabled={submitting}>
         <span className="flex items-center gap-2">
           <LogIn className="size-5" aria-hidden="true" />
@@ -366,6 +402,185 @@ function LoginPasswordStep({
           ثبت‌نام کنید (موبایل + کد ملی + رمز عبور)
         </button>
       </div>
+    </form>
+  );
+}
+
+/* ──────────────────────────────────────────────── */
+
+/**
+ * گام بازیابی رمز عبور — بیلد 010 (دستور مالک).
+ * دومرحله‌ای: ۱) تأیید هویت با «موبایل + کد ملی» ۲) تعیین رمز جدید.
+ * پس از موفقیت، کاربر با رمز جدید به فرم ورود برمی‌گردد (شماره از قبل پر می‌شود).
+ */
+function ForgotPasswordStep({
+  initialPhone,
+  onBackToLogin,
+}: {
+  initialPhone: string;
+  onBackToLogin: (phone: string) => void;
+}) {
+  const [phase, setPhase] = useState<"verify" | "set">("verify");
+  const [phoneField, setPhoneField] = useState(initialPhone);
+  const [nationalId, setNationalId] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [verifiedName, setVerifiedName] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FormErrors>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleVerify(event: React.FormEvent) {
+    event.preventDefault();
+    const phoneNormalized = normalizeDigits(phoneField).replace(/[\s-]/g, "").trim();
+    const nidNormalized = normalizeDigits(nationalId).replace(/\D/g, "");
+    const nextErrors: FormErrors = {
+      phone: /^09\d{9}$/.test(phoneNormalized) ? undefined : "شماره موبایل معتبر نیست (مثال: 09123456789)",
+      nationalId: check(validateNationalId(nidNormalized)),
+    };
+    setFieldErrors(nextErrors);
+    if (Object.values(nextErrors).some(Boolean)) return;
+
+    setSubmitting(true);
+    setFormError(null);
+    try {
+      const result = await authRepository.verifyPasswordReset(phoneNormalized, nidNormalized);
+      setVerifiedName(result.displayName);
+      setPhase("set");
+    } catch (verifyError) {
+      setFormError(verifyError instanceof Error ? verifyError.message : "خطای نامشخص");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleConfirm(event: React.FormEvent) {
+    event.preventDefault();
+    const passwordCheck = validatePassword(newPassword);
+    const nextErrors: FormErrors = {
+      password: check(passwordCheck),
+      confirmPassword:
+        confirmPassword === newPassword ? undefined : "تکرار رمز جدید با رمز جدید یکسان نیست",
+    };
+    setFieldErrors(nextErrors);
+    if (Object.values(nextErrors).some(Boolean)) return;
+
+    const phoneNormalized = normalizeDigits(phoneField).replace(/[\s-]/g, "").trim();
+    const nidNormalized = normalizeDigits(nationalId).replace(/\D/g, "");
+    setSubmitting(true);
+    setFormError(null);
+    try {
+      await authRepository.confirmPasswordReset(phoneNormalized, nidNormalized, newPassword);
+      toast.success("رمز عبور شما با موفقیت تغییر کرد — حالا با رمز جدید وارد شوید");
+      onBackToLogin(phoneNormalized);
+    } catch (confirmError) {
+      setFormError(confirmError instanceof Error ? confirmError.message : "خطای نامشخص");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return phase === "verify" ? (
+    <form className="space-y-4" noValidate onSubmit={handleVerify}>
+      {formError ? (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3.5">
+          <p className="text-xs font-bold leading-6 text-rose-800">{formError}</p>
+        </div>
+      ) : null}
+      <p className="text-[13px] leading-6 text-slate-500">
+        برای بازیابی رمز، شماره موبایل و کد ملی همان حساب را وارد کنید. پس از تأیید هویت، رمز جدید تعیین می‌کنید.
+      </p>
+      <AppTextField
+        id="forgot-phone"
+        name="phone"
+        label="شماره موبایل حساب"
+        placeholder="09xxxxxxxxx"
+        icon={Smartphone}
+        inputMode="tel"
+        autoComplete="tel"
+        value={phoneField}
+        onChange={(value) => {
+          setPhoneField(value);
+          setFieldErrors((prev) => ({ ...prev, phone: undefined }));
+          setFormError(null);
+        }}
+        error={fieldErrors.phone}
+      />
+      <AppTextField
+        id="forgot-nid"
+        name="nationalId"
+        label="کد ملی (همان که در ثبت‌نام وارد کردید)"
+        placeholder="کد ملی ۱۰ رقمی"
+        icon={ShieldCheck}
+        inputMode="numeric"
+        value={nationalId}
+        onChange={(value) => {
+          setNationalId(value);
+          setFieldErrors((prev) => ({ ...prev, nationalId: undefined }));
+          setFormError(null);
+        }}
+        error={fieldErrors.nationalId}
+      />
+      <PrimaryButton type="submit" disabled={submitting}>
+        <span className="flex items-center gap-2">
+          <KeyRound className="size-5" aria-hidden="true" />
+          {submitting ? "در حال بررسی..." : "بررسی هویت و ادامه"}
+        </span>
+      </PrimaryButton>
+      <button
+        type="button"
+        onClick={() => onBackToLogin(normalizeDigits(phoneField).replace(/[\s-]/g, "").trim())}
+        className="w-full text-center text-[12px] font-semibold text-slate-500 transition-opacity hover:opacity-75"
+      >
+        بازگشت به فرم ورود
+      </button>
+    </form>
+  ) : (
+    <form className="space-y-4" noValidate onSubmit={handleConfirm}>
+      {formError ? (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3.5">
+          <p className="text-xs font-bold leading-6 text-rose-800">{formError}</p>
+        </div>
+      ) : null}
+      <div role="status" className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5">
+        <ShieldCheck className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden="true" />
+        <p className="text-xs leading-6 text-emerald-900">
+          هویت تأیید شد: حساب <span className="font-extrabold">{verifiedName}</span> پیدا شد.
+          رمز جدید را تعیین کنید؛ همه حساب‌های شما با همین هویت با رمز جدید وارد می‌شوند.
+        </p>
+      </div>
+      <PasswordField
+        id="forgot-new-password"
+        value={newPassword}
+        onChange={(value) => {
+          setNewPassword(value);
+          setFieldErrors((prev) => ({ ...prev, password: undefined, confirmPassword: undefined }));
+          setFormError(null);
+        }}
+        error={fieldErrors.password}
+      />
+      <AppTextField
+        id="forgot-confirm-password"
+        name="confirmPassword"
+        label="تکرار رمز عبور جدید"
+        type="password"
+        placeholder="••••••••"
+        icon={KeyRound}
+        autoComplete="new-password"
+        value={confirmPassword}
+        onChange={(value) => {
+          setConfirmPassword(value);
+          setFieldErrors((prev) => ({ ...prev, confirmPassword: undefined }));
+          setFormError(null);
+        }}
+        error={fieldErrors.confirmPassword}
+      />
+      <PrimaryButton type="submit" disabled={submitting}>
+        <span className="flex items-center gap-2">
+          <KeyRound className="size-5" aria-hidden="true" />
+          {submitting ? "در حال ذخیره..." : "تعیین رمز جدید"}
+        </span>
+      </PrimaryButton>
     </form>
   );
 }

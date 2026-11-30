@@ -158,7 +158,7 @@ export function useAuthForm(
   role: AppRole,
   onSuccess: (user: SessionUser) => void,
 ): AuthFormApi {
-  const { login, register, registeredUsers, isNationalIdTaken } = useSession();
+  const { login, register, registeredUsers, isNationalIdTaken, sandboxPasswordOverrides } = useSession();
 
   /* ── وضعیت مستقل هر نقش (بیلد 008) ──
    * به‌جای یک حالت مشترک، هر نقش نمونهٔ کامل فرم خودش را دارد.
@@ -217,10 +217,11 @@ export function useAuthForm(
       return;
     }
 
-    // ۱) حساب Sandbox آماده؟
+    // ۱) حساب Sandbox آماده؟ — رمزِ بازنویسی‌شده با بازیابی رمز اولویت دارد (بیلد 010)
     const sandbox = findSandboxAccount(normalized);
     if (sandbox && sandbox.role === role) {
-      if (sandbox.password !== s.password) {
+      const effectivePassword = sandboxPasswordOverrides[sandbox.phone] ?? sandbox.password;
+      if (effectivePassword !== s.password) {
         fail({ password: "رمز عبور نادرست است" });
         return;
       }
@@ -264,7 +265,7 @@ export function useAuthForm(
     fail({
       form: "حسابی با این شماره در نقش انتخابی یافت نشد. با تب «ثبت‌نام مستقیم» حساب خود را بسازید.",
     });
-  }, [role, roleStates, registeredUsers, login, onSuccess, updateRole]);
+  }, [role, roleStates, registeredUsers, sandboxPasswordOverrides, login, onSuccess, updateRole]);
 
   /* ── ثبت‌نام مستقیم ── */
   const setNationalId = useCallback(

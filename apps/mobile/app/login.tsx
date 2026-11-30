@@ -12,6 +12,7 @@ import {
 } from "../src/session";
 import { useAuthForm, type AuthTab } from "../src/use-auth-form";
 import { SPECIALTIES } from "@shared/specialties";
+import { normalizeDigits, validateNationalId, validatePassword } from "@shared/validation";
 
 /**
  * صفحه احراز هویت — بیلد 010 (دستور مالک).
@@ -22,6 +23,8 @@ import { SPECIALTIES } from "@shared/specialties";
  *      دیگری روی این صفحه وجود ندارد.
  *   ۲) نام‌گذاری کارت‌های ورود از زبان کاربر: «مشتری هستم» / «نصاب هستم» /
  *      «فروشگاه دارم» (برچسب مشترک وب و موبایل از هسته مشترک).
+ *   ۳) فراموشی رمز عبور: لینک «رمز عبور را فراموش کرده‌اید؟» در فرم ورود →
+ *      تأیید هویت با «موبایل + کد ملی» → تعیین رمز جدید (همگام با جریان وب).
  *
  * بیلد 008:
  *   استقلال کامل ورودی‌ها به‌ازای هر نقش و حذف کامل بخش «ورود سریع Sandbox».
@@ -44,7 +47,7 @@ function isMainRole(value: string | undefined): value is "customer" | "installer
 export default function LoginScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ role?: string }>();
-  const { user, logout } = useSession();
+  const { user, logout, resetPassword, verifyResetIdentity } = useSession();
 
   const [selectedRole, setSelectedRole] = useState<"customer" | "installer" | "shop">(
     isMainRole(params.role) ? params.role : "customer",
@@ -68,6 +71,82 @@ export default function LoginScreen() {
   );
 
   const form = useAuthForm(selectedRole, handleSuccess);
+
+  /* ── بیلد 010: بازیابی رمز عبور — دومرحله‌ای همگام با وب ── */
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotPhase, setForgotPhase] = useState<"verify" | "set">("verify");
+  const [forgotPhone, setForgotPhone] = useState("");
+  const [forgotNid, setForgotNid] = useState("");
+  const [forgotPass, setForgotPass] = useState("");
+  const [forgotConfirm, setForgotConfirm] = useState("");
+  const [forgotVerifiedName, setForgotVerifiedName] = useState<string | null>(null);
+  const [forgotError, setForgotError] = useState<string | null>(null);
+  const [forgotSubmitting, setForgotSubmitting] = useState(false);
+  const [resetSuccess, setResetSuccess] = useState<string | null>(null);
+
+  const closeForgot = useCallback((phone?: string) => {
+    setForgotOpen(false);
+    setForgotPhase("verify");
+    setForgotNid("");
+    setForgotPass("");
+    setForgotConfirm("");
+    setForgotVerifiedName(null);
+    setForgotError(null);
+    if (phone) {
+      form.setPhone(phone);
+    }
+  }, [form]);
+
+  const handleForgotVerify = useCallback(() => {
+    const phone = normalizeDigits(forgotPhone).replace(/[\s-]/g, "").trim();
+    const nid = normalizeDigits(forgotNid).replace(/\D/g, "");
+    const phoneOk = /^09\d{9}$/.test(phone);
+    const nidCheck = validateNationalId(nid);
+    if (!phoneOk || !nidCheck.ok) {
+      setForgotError(
+        !phoneOk ? "شماره موبایل معتبر نیست (مثال: 09123456789)" : (nidCheck.message ?? "کد ملی معتبر نیست"),
+      );
+      return;
+    }
+    setForgotSubmitting(true);
+    setForgotError(null);
+    const result = verifyResetIdentity(phone, nid);
+    setForgotSubmitting(false);
+    if (!result.ok) {
+      setForgotError(
+        "این ترکیب شماره موبایل و کد ملی با هیچ حسابی همخوانی ندارد. با ثبت‌نام، حساب خود را بسازید.",
+      );
+      return;
+    }
+    setForgotVerifiedName(result.displayName ?? "کاربر");
+    setForgotPhase("set");
+  }, [forgotPhone, forgotNid, verifyResetIdentity]);
+
+  const handleForgotConfirm = useCallback(() => {
+    const phone = normalizeDigits(forgotPhone).replace(/[\s-]/g, "").trim();
+    const nid = normalizeDigits(forgotNid).replace(/\D/g, "");
+    const passwordCheck = validatePassword(forgotPass);
+    if (!passwordCheck.ok) {
+      setForgotError(passwordCheck.message ?? "رمز عبور معتبر نیست");
+      return;
+    }
+    if (forgotConfirm !== forgotPass) {
+      setForgotError("تکرار رمز جدید با رمز جدید یکسان نیست");
+      return;
+    }
+    setForgotSubmitting(true);
+    setForgotError(null);
+    const result = resetPassword(phone, nid, forgotPass);
+    setForgotSubmitting(false);
+    if (!result.ok) {
+      setForgotError(
+        "این ترکیب شماره موبایل و کد ملی با هیچ حسابی همخوانی ندارد. با ثبت‌نام، حساب خود را بسازید.",
+      );
+      return;
+    }
+    setResetSuccess(`رمز عبور ${result.displayName ?? "شما"} با موفقیت تغییر کرد — با رمز جدید وارد شوید`);
+    closeForgot(phone);
+  }, [forgotPhone, forgotNid, forgotPass, forgotConfirm, resetPassword, closeForgot]);
 
   // کاربر واردشده — خلاصه نشست با دکمه رفتن به پنل
   if (user) {
@@ -123,32 +202,142 @@ export default function LoginScreen() {
       <SegmentedTabs options={FLOW_TABS} value={flowTab} onChange={setFlowTab} />
 
       {flowTab === "login" ? (
-        <View style={styles.card}>
-          <AppTextField
-            label="شماره موبایل"
-            placeholder="09xxxxxxxxx"
-            keyboardType="phone-pad"
-            value={form.phone}
-            onChangeText={form.setPhone}
-            error={form.errors.phone}
-          />
-          <AppTextField
-            label="رمز عبور"
-            placeholder="رمز عبور خود را وارد کنید"
-            secureTextEntry
-            value={form.password}
-            onChangeText={form.setPassword}
-            error={form.errors.password}
-          />
+        forgotOpen ? (
+          <View style={styles.card}>
+            <View style={styles.forgotHeader}>
+              <Ionicons name="key-outline" size={20} color={appearance.color} />
+              <Text style={styles.forgotTitle}>
+                {forgotPhase === "verify" ? "بازیابی رمز عبور" : "تعیین رمز جدید"}
+              </Text>
+            </View>
 
-          {form.errors.form ? <Text style={styles.formError}>{form.errors.form}</Text> : null}
+            {forgotError ? <Text style={styles.formError}>{forgotError}</Text> : null}
 
-          <PrimaryButton
-            label={submitLabel(selectedRole)}
-            color={appearance.color}
-            onPress={form.handleLogin}
-          />
-        </View>
+            {forgotPhase === "verify" ? (
+              <>
+                <Text style={styles.forgotHint}>
+                  برای بازیابی رمز، شماره موبایل و کد ملی همان حساب را وارد کنید.
+                </Text>
+                <AppTextField
+                  label="شماره موبایل حساب"
+                  placeholder="09xxxxxxxxx"
+                  keyboardType="phone-pad"
+                  value={forgotPhone}
+                  onChangeText={(value) => {
+                    setForgotPhone(value);
+                    setForgotError(null);
+                  }}
+                />
+                <AppTextField
+                  label="کد ملی (همان که در ثبت‌نام وارد کردید)"
+                  placeholder="کد ملی ۱۰ رقمی"
+                  keyboardType="number-pad"
+                  value={forgotNid}
+                  onChangeText={(value) => {
+                    setForgotNid(value);
+                    setForgotError(null);
+                  }}
+                />
+                <PrimaryButton
+                  label={forgotSubmitting ? "در حال بررسی..." : "بررسی هویت و ادامه"}
+                  color={appearance.color}
+                  onPress={handleForgotVerify}
+                />
+              </>
+            ) : (
+              <>
+                <View style={styles.forgotVerified}>
+                  <Text style={styles.forgotVerifiedText}>
+                    هویت تأیید شد: حساب {forgotVerifiedName} پیدا شد — رمز جدید را تعیین کنید.
+                  </Text>
+                </View>
+                <AppTextField
+                  label="رمز عبور جدید"
+                  placeholder="حداقل ۶ کاراکتر"
+                  secureTextEntry
+                  value={forgotPass}
+                  onChangeText={(value) => {
+                    setForgotPass(value);
+                    setForgotError(null);
+                  }}
+                />
+                <AppTextField
+                  label="تکرار رمز عبور جدید"
+                  placeholder="••••••••"
+                  secureTextEntry
+                  value={forgotConfirm}
+                  onChangeText={(value) => {
+                    setForgotConfirm(value);
+                    setForgotError(null);
+                  }}
+                />
+                <PrimaryButton
+                  label={forgotSubmitting ? "در حال ذخیره..." : "تعیین رمز جدید"}
+                  color={appearance.color}
+                  onPress={handleForgotConfirm}
+                />
+              </>
+            )}
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => closeForgot(normalizeDigits(forgotPhone).replace(/[\s-]/g, "").trim())}
+              style={({ pressed }) => [styles.backToLogin, pressed && { opacity: 0.7 }]}
+            >
+              <Ionicons name="arrow-forward" size={14} color={COLORS.textSecondary} />
+              <Text style={styles.backToLoginText}>بازگشت به فرم ورود</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={styles.card}>
+            {resetSuccess ? (
+              <View style={styles.successBox}>
+                <Ionicons name="checkmark-circle" size={16} color="#047857" />
+                <Text style={styles.successText}>{resetSuccess}</Text>
+              </View>
+            ) : null}
+            <AppTextField
+              label="شماره موبایل"
+              placeholder="09xxxxxxxxx"
+              keyboardType="phone-pad"
+              value={form.phone}
+              onChangeText={form.setPhone}
+              error={form.errors.phone}
+            />
+            <AppTextField
+              label="رمز عبور"
+              placeholder="رمز عبور خود را وارد کنید"
+              secureTextEntry
+              value={form.password}
+              onChangeText={form.setPassword}
+              error={form.errors.password}
+            />
+
+            {form.errors.form ? <Text style={styles.formError}>{form.errors.form}</Text> : null}
+
+            <PrimaryButton
+              label={submitLabel(selectedRole)}
+              color={appearance.color}
+              onPress={form.handleLogin}
+            />
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setForgotPhone(form.phone);
+                setForgotOpen(true);
+                setResetSuccess(null);
+                setForgotError(null);
+              }}
+              style={({ pressed }) => [styles.forgotLink, pressed && { opacity: 0.7 }]}
+            >
+              <Ionicons name="help-circle-outline" size={14} color={appearance.color} />
+              <Text style={[styles.forgotLinkText, { color: appearance.color }]}>
+                رمز عبور را فراموش کرده‌اید؟
+              </Text>
+            </Pressable>
+          </View>
+        )
       ) : (
         <View style={styles.card}>
           <AppTextField
@@ -343,6 +532,44 @@ const styles = StyleSheet.create({
   specialtyChipTextActive: { color: COLORS.white, fontWeight: "800" },
   fieldInlineError: { fontSize: 12, color: COLORS.danger },
   registerNote: { fontSize: 11, lineHeight: 19, color: COLORS.textMuted, textAlign: "right" },
+  forgotHeader: { flexDirection: "row-reverse", alignItems: "center", gap: 8 },
+  forgotTitle: { fontSize: 15, fontWeight: "900", color: COLORS.navy, flex: 1, textAlign: "right" },
+  forgotHint: { fontSize: 12, lineHeight: 20, color: COLORS.textSecondary, textAlign: "right" },
+  forgotVerified: {
+    backgroundColor: "#ecfdf5",
+    borderColor: "#a7f3d0",
+    borderWidth: 1,
+    borderRadius: RADII.md,
+    padding: SPACING.md,
+  },
+  forgotVerifiedText: { fontSize: 12, lineHeight: 20, color: "#047857", textAlign: "right", fontWeight: "700" },
+  forgotLink: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 8,
+  },
+  forgotLinkText: { fontSize: 12, fontWeight: "800" },
+  backToLogin: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 8,
+  },
+  backToLoginText: { fontSize: 12, fontWeight: "700", color: COLORS.textSecondary },
+  successBox: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#ecfdf5",
+    borderColor: "#a7f3d0",
+    borderWidth: 1,
+    borderRadius: RADII.md,
+    padding: SPACING.md,
+  },
+  successText: { flex: 1, fontSize: 12, lineHeight: 19, color: "#047857", fontWeight: "700", textAlign: "right" },
   sessionCard: {
     backgroundColor: COLORS.white,
     borderRadius: RADII.xl,

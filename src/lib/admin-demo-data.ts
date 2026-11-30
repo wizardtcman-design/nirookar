@@ -145,7 +145,7 @@ export const ADMIN_SETTING_GROUPS: readonly { id: string; title: string; descrip
   { id: "general", title: "تنظیمات عمومی", description: "نام پلتفرم، مناطق زمانی، اطلاعات پایه" },
   { id: "roles", title: "نقش‌ها و دسترسی‌ها", description: "مدیریت مدیران و سطوح مجوز (RBAC سمت سرور)" },
   { id: "commission", title: "تنظیمات کمیسیون", description: "درصد کمیسیون هر بخش و مدل‌های درآمدی" },
-  { id: "cities", title: "مدیریت شهرها", description: "شهرهای فعال و صف گسترش — فعلاً فقط تهران فعال است" },
+  { id: "cities", title: "مدیریت شهرها", description: "شهرهای فعال و صف گسترش — شهر فعال فعلی: بم؛ افزودن شهرهای جدید از بخش تنظیمات" },
   { id: "categories", title: "دسته‌بندی خدمات", description: "مدیریت دسته‌های خدماتی و گسترش آینده" },
   { id: "notifications", title: "اطلاع‌رسانی", description: "قالب پیامک، اعلان درون‌اپ و ایمیل" },
 ] as const;

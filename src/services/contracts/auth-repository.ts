@@ -5,6 +5,7 @@ import type {
   OtpRequestResult,
   OtpVerifyResult,
   OwnProfileResult,
+  PasswordResetVerifyResult,
   RegistrationData,
   ShopDocuments,
 } from "@/types/auth";
@@ -32,6 +33,16 @@ export interface AuthRepository {
   loginWithPassword(phone: string, password: string, role?: string): Promise<AuthUser>;
   /** ثبت‌نام اولیه متناسب با نقش + ایجاد نشست (ورود بلافاصله به پنل شخصی) */
   register(data: RegistrationData): Promise<AuthUser>;
+  /**
+   * بیلد 010 — گام اول فراموشی رمز: تأیید هویت با «موبایل + کد ملی».
+   * در صورت همخوانی، نام ماسک‌شده صاحب حساب برمی‌گردد.
+   */
+  verifyPasswordReset(phone: string, nationalId: string): Promise<PasswordResetVerifyResult>;
+  /**
+   * بیلد 010 — گام دوم فراموشی رمز: تعیین رمز جدید برای همه حساب‌های
+   * همخوان با جفت «موبایل + کد ملی» (تا ۳ نقش با یک هویت).
+   */
+  confirmPasswordReset(phone: string, nationalId: string, newPassword: string): Promise<void>;
   /** پروفایل کامل کاربر لاگین‌شده (فقط خودش) */
   getMyProfile(): Promise<OwnProfileResult>;
   /** ارسال/ویرایش مدارک احراز هویت نصاب از پنل شخصی */

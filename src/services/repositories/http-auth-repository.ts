@@ -6,6 +6,7 @@ import type {
   OtpRequestResult,
   OtpVerifyResult,
   OwnProfileResult,
+  PasswordResetVerifyResult,
   RegistrationData,
   ShopDocuments,
 } from "@/types/auth";
@@ -62,6 +63,22 @@ export class HttpAuthRepository implements AuthRepository {
       body: JSON.stringify(data),
     });
     return result.user;
+  }
+
+  /** بیلد 010 — گام اول فراموشی رمز: تأیید هویت با موبایل + کد ملی */
+  async verifyPasswordReset(phone: string, nationalId: string): Promise<PasswordResetVerifyResult> {
+    return requestJson<PasswordResetVerifyResult>("/api/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ action: "verify", phone, nationalId }),
+    });
+  }
+
+  /** بیلد 010 — گام دوم فراموشی رمز: تعیین رمز جدید */
+  async confirmPasswordReset(phone: string, nationalId: string, newPassword: string): Promise<void> {
+    await requestJson<{ ok: true }>("/api/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ action: "confirm", phone, nationalId, newPassword }),
+    });
   }
 
   async getMyProfile(): Promise<OwnProfileResult> {

@@ -134,6 +134,13 @@ const ADMIN_ROLE_TITLES: Record<AdminRole, string> = {
   auditor: "بازرس / حسابرس",
 };
 
+/** نام ماسک‌شده برای نمایش تأیید هویت در بازیابی رمز — «سارا محمدی» → «سارا م.» */
+function maskNameForReset(displayName: string): string {
+  const parts = displayName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length <= 1) return parts[0] ?? "کاربر";
+  return `${parts[0]} ${parts[parts.length - 1].slice(0, 1)}.`;
+}
+
 export function getRoleTitle(role: AppRole): string {
   if (isAdminRole(role)) return ADMIN_ROLE_TITLES[role];
   return MAIN_ROLE_LABELS[role];
@@ -153,6 +160,22 @@ interface SessionContextValue {
   login: (user: SessionUser, source?: "sandbox" | "registered") => void;
   register: (user: SessionUser) => void;
   isNationalIdTaken: (role: AppRole, nationalId: string) => boolean;
+  /** بیلد 010 — رمز بازنویسی‌شده حساب‌های Sandbox پس از بازیابی (کلید: شماره) */
+  sandboxPasswordOverrides: Record<string, string>;
+  /**
+   * بیلد 010 — بازیابی رمز با جفت «موبایل + کد ملی» (همگام با جریان وب).
+   * همه حساب‌های همخوان (Sandbox و ثبت‌نام‌شده) رمز جدید می‌گیرند.
+   */
+  resetPassword: (
+    phone: string,
+    nationalId: string,
+    newPassword: string,
+  ) => { ok: boolean; displayName?: string };
+  /**
+   * بیلد 010 — گام اول بازیابی رمز: فقط تأیید جفت «موبایل + کد ملی»
+   * (بدون تغییر رمز) — نام ماسک‌شده برای نمایش بازمی‌گردد.
+   */
+  verifyResetIdentity: (phone: string, nationalId: string) => { ok: boolean; displayName?: string };
   logout: () => void;
 }
 
@@ -161,6 +184,8 @@ const SessionContext = createContext<SessionContextValue | null>(null);
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<RegisteredUser | null>(null);
   const [registeredUsers, setRegisteredUsers] = useState<RegisteredUser[]>([]);
+  /** بیلد 010 — رمز بازنویسی‌شده حساب‌های Sandbox پس از بازیابی (کلید: شماره) */
+  const [sandboxPasswordOverrides, setSandboxPasswordOverrides] = useState<Record<string, string>>({});
   const [usedNationalIds, setUsedNationalIds] = useState<Record<string, string[]>>(() => ({
     // کدملی حساب‌های Sandbox از ابتدا اشغال است تا قانون یکتایی واقعی تست شود
     customer: ["0012345679"],
@@ -193,9 +218,83 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(() => setUser(null), []);
 
+  /** بیلد 010 — بازیابی رمز: جفت موبایل + کد ملی → رمز جدید برای همه حساب‌های همان هویت */
+  const resetPassword = useCallback(
+    (phoneRaw: string, nationalIdRaw: string, newPassword: string) => {
+      const phone = phoneRaw.replace(/\D/g, "");
+      const nid = nationalIdRaw.replace(/\D/g, "");
+      const registeredMatches = registeredUsers.filter(
+        (entry) => entry.phone === phone && (entry.nationalId ?? "") === nid,
+      );
+      const sandboxMatches = SANDBOX_ACCOUNTS.filter(
+        (account) => account.phone === phone && account.nationalId === nid,
+      );
+      if (registeredMatches.length === 0 && sandboxMatches.length === 0) {
+        return { ok: false };
+      }
+      if (registeredMatches.length > 0) {
+        setRegisteredUsers((prev) =>
+          prev.map((entry) =>
+            entry.phone === phone && (entry.nationalId ?? "") === nid
+              ? { ...entry, password: newPassword }
+              : entry,
+          ),
+        );
+      }
+      if (sandboxMatches.length > 0) {
+        setSandboxPasswordOverrides((prev) => ({ ...prev, [phone]: newPassword }));
+      }
+      const displayName = registeredMatches[0]?.displayName ?? sandboxMatches[0]?.displayName ?? "کاربر";
+      return { ok: true, displayName: maskNameForReset(displayName) };
+    },
+    [registeredUsers],
+  );
+
+  /** بیلد 010 — گام اول بازیابی: فقط تأیید جفت هویت، بدون تغییر رمز */
+  const verifyResetIdentity = useCallback(
+    (phoneRaw: string, nationalIdRaw: string) => {
+      const phone = phoneRaw.replace(/\D/g, "");
+      const nid = nationalIdRaw.replace(/\D/g, "");
+      const registeredMatch = registeredUsers.find(
+        (entry) => entry.phone === phone && (entry.nationalId ?? "") === nid,
+      );
+      const sandboxMatch = SANDBOX_ACCOUNTS.find(
+        (account) => account.phone === phone && account.nationalId === nid,
+      );
+      const displayName = registeredMatch?.displayName ?? sandboxMatch?.displayName;
+      if (!displayName) {
+        return { ok: false };
+      }
+      return { ok: true, displayName: maskNameForReset(displayName) };
+    },
+    [registeredUsers],
+  );
+
   const value = useMemo<SessionContextValue>(
-    () => ({ user, registeredUsers, usedNationalIds, login, register, isNationalIdTaken, logout }),
-    [user, registeredUsers, usedNationalIds, login, register, isNationalIdTaken, logout],
+    () => ({
+      user,
+      registeredUsers,
+      usedNationalIds,
+      sandboxPasswordOverrides,
+      login,
+      register,
+      isNationalIdTaken,
+      resetPassword,
+      verifyResetIdentity,
+      logout,
+    }),
+    [
+      user,
+      registeredUsers,
+      usedNationalIds,
+      sandboxPasswordOverrides,
+      login,
+      register,
+      isNationalIdTaken,
+      resetPassword,
+      verifyResetIdentity,
+      logout,
+    ],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
