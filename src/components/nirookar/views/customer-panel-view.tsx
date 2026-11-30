@@ -1,26 +1,96 @@
 "use client";
 
-import { House, Loader2, MapPin, PackageOpen, Smartphone, UserRound } from "lucide-react";
+import {
+  Bookmark,
+  House,
+  LayoutGrid,
+  Loader2,
+  MapPin,
+  Medal,
+  PackageOpen,
+  RefreshCw,
+  Smartphone,
+  Trash2,
+  UserRound,
+  Wallet,
+  type LucideIcon,
+} from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
 
-import { PanelHeader } from "@/components/nirookar/panel-header";
+import { cn } from "@/lib/utils";
 import { HonestNotice } from "@/components/nirookar/honest-notice";
+import { ImageUploadField } from "@/components/nirookar/image-upload-field";
+import { PanelHeader } from "@/components/nirookar/panel-header";
 import { PrimaryButton } from "@/components/nirookar/primary-button";
+import {
+  AffiliatedShopBadge,
+  CollateralBadge,
+  SpecialtyLabels,
+  StarRating,
+} from "@/components/nirookar/showcase/installer-badges";
+import { InstallerProfileModal } from "@/components/nirookar/showcase/installer-profile-modal";
+import { CategoryFilterBar } from "@/components/nirookar/showcase/category-filter-bar";
+import { InstallerCard } from "@/components/nirookar/showcase/installer-card";
+import { PromoBanner } from "@/components/nirookar/showcase/promo-banner";
 import { navigateToView } from "@/lib/navigation";
 import { authRepository } from "@/services";
+import { showcaseApi } from "@/services/showcase-api";
 import type { CustomerOwnProfile } from "@/types/auth";
+import type { CustomerWalletData, ShowcaseInstallerCard } from "@/types/showcase";
 
 /**
- * پنل شخصی مشتری — فاز ۲ گام ۲ (نسخه 0.1.2).
+ * پنل شخصی مشتری — بیلد 009 (دستور مالک): ویترین و انتخاب نصاب داخل پنل.
  *
- * مشتری پس از ثبت‌نام/ورود بلافاصله وارد همین پنل می‌شود. در این گام فقط
- * حساب کاربری واقعی نمایش داده می‌شود؛ سفارش‌ها و درخواست خدمات در گام‌های
- * بعدی به همین پنل اضافه می‌شوند (اعلام صادقانه، بدون داده جعلی).
+ * طبق دستور مالک، همه امکاناتی که قبلاً در صفحه خانه بودند (جدول رقابت
+ * ستاره‌ای، فیلتر تخصص‌ها، بنر اقساط/گارانتی و لیست نصاب‌ها) به داخل پنل
+ * مشتری منتقل شدند و پنل به چهار تب منظم تقسیم شد:
+ *   ۱) ویترین نصاب‌ها: بنر پویا + نوار فیلتر + جدول رقابت ستاره‌ای + پروفایل عمومی با قفل ضد تبانی
+ *   ۲) نصاب‌های منتخب من (علاقه‌مندی‌ها)
+ *   ۳) سفارش‌های من و کیف پول / اعتبار اقساطی (BNPL — پویا از تنظیمات ادمین)
+ *   ۴) پروفایل من (نام، موبایل، کد ملی + عکس اختیاری)
+ *
+ * منتخب‌ها و کیف پول متصل به API واقعی هستند؛ هیچ داده جعلی نمایش داده نمی‌شود.
  */
+
+type CustomerPanelTab = "showcase" | "favorites" | "orders-wallet" | "profile";
+
+interface PanelTabItem {
+  key: CustomerPanelTab;
+  label: string;
+  icon: LucideIcon;
+}
+
+const PANEL_TABS: readonly PanelTabItem[] = [
+  { key: "showcase", label: "ویترین نصاب‌ها", icon: LayoutGrid },
+  { key: "favorites", label: "منتخب‌های من", icon: Bookmark },
+  { key: "orders-wallet", label: "سفارش‌ها و کیف پول", icon: Wallet },
+  { key: "profile", label: "پروفایل من", icon: UserRound },
+] as const;
+
 export function CustomerPanelView() {
+  const [activeTab, setActiveTab] = useState<CustomerPanelTab>("showcase");
+
   const [profile, setProfile] = useState<CustomerOwnProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [favorites, setFavorites] = useState<ShowcaseInstallerCard[]>([]);
+  const [favoritesLoading, setFavoritesLoading] = useState(true);
+  const [wallet, setWallet] = useState<CustomerWalletData | null>(null);
+  const [walletLoading, setWalletLoading] = useState(true);
+
+  // ویترین — همان داده جدول رقابت ستاره‌ای که قبلاً در خانه بود؛ حالا داخل پنل مشتری
+  const [activeCategory, setActiveCategory] = useState("all");
+  const [installers, setInstallers] = useState<ShowcaseInstallerCard[]>([]);
+  const [cityLabel, setCityLabel] = useState("شهر شما");
+  const [showcaseLoading, setShowcaseLoading] = useState(true);
+  const [showcaseError, setShowcaseError] = useState<string | null>(null);
+
+  const [photoDraft, setPhotoDraft] = useState<string | null>(null);
+  const [photoSaving, setPhotoSaving] = useState(false);
+
+  const [selectedInstallerId, setSelectedInstallerId] = useState<string | null>(null);
 
   const loadProfile = useCallback(async () => {
     setLoading(true);
@@ -29,6 +99,7 @@ export function CustomerPanelView() {
       const result = await authRepository.getMyProfile();
       if (result.ok && result.role === "customer") {
         setProfile(result.profile);
+        setPhotoDraft(result.profile.photoUrl);
       } else {
         setLoadError("حساب مشتری برای این نشست یافت نشد.");
       }
@@ -39,77 +110,417 @@ export function CustomerPanelView() {
     }
   }, []);
 
+  const loadFavorites = useCallback(async () => {
+    setFavoritesLoading(true);
+    try {
+      setFavorites(await showcaseApi.listFavorites());
+    } catch {
+      setFavorites([]);
+    } finally {
+      setFavoritesLoading(false);
+    }
+  }, []);
+
+  const loadWallet = useCallback(async () => {
+    setWalletLoading(true);
+    try {
+      setWallet(await showcaseApi.getWallet());
+    } catch {
+      setWallet(null);
+    } finally {
+      setWalletLoading(false);
+    }
+  }, []);
+
+  const loadInstallers = useCallback(async (categoryKey: string) => {
+    setShowcaseLoading(true);
+    setShowcaseError(null);
+    try {
+      const result = await showcaseApi.list(categoryKey);
+      setInstallers(result.installers);
+      setCityLabel(result.cityLabel);
+    } catch (error) {
+      setShowcaseError(error instanceof Error ? error.message : "خطا در دریافت ویترین نصاب‌ها");
+    } finally {
+      setShowcaseLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadProfile();
-  }, [loadProfile]);
+    void loadFavorites();
+    void loadWallet();
+  }, [loadProfile, loadFavorites, loadWallet]);
+
+  useEffect(() => {
+    void loadInstallers(activeCategory);
+  }, [loadInstallers, activeCategory]);
+
+  async function handleSavePhoto() {
+    setPhotoSaving(true);
+    try {
+      await authRepository.updateCustomerPhoto(photoDraft);
+      setProfile((previous) => (previous ? { ...previous, photoUrl: photoDraft } : previous));
+      toast.success(photoDraft ? "عکس پروفایل ذخیره شد" : "عکس پروفایل حذف شد");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطا در ذخیره عکس پروفایل");
+    } finally {
+      setPhotoSaving(false);
+    }
+  }
+
+  async function handleRemoveFavorite(installerId: string, fullName: string) {
+    try {
+      await showcaseApi.toggleFavorite(installerId);
+      setFavorites((previous) => previous.filter((favorite) => favorite.id !== installerId));
+      toast.info(`«${fullName}» از نصاب‌های منتخب شما حذف شد`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطا در حذف منتخب");
+    }
+  }
+
+  const favoriteIds = new Set(favorites.map((favorite) => favorite.id));
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-5">
       <PanelHeader title="پنل مشتری" />
-          {/* حساب کاربری — نسخه 0.1.3: چیپ وضعیت در موبایل زیر اطلاعات می‌رود (بدون فشردگی) */}
-          <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
-              <div className="flex min-w-0 flex-1 items-center gap-4">
-                <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-brand-teal-light text-brand-teal">
-                  {profile?.photoUrl ? (
-                    
-                    <img src={profile.photoUrl} alt={`عکس ${profile.displayName}`} className="size-14 rounded-2xl object-cover" />
-                  ) : (
-                    <UserRound className="size-7" aria-hidden="true" />
-                  )}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-base font-black text-brand-navy">{profile?.displayName ?? "—"}</p>
-                  <p dir="ltr" className="mt-0.5 flex items-center gap-1 text-right text-[12px] text-slate-500">
-                    <Smartphone className="size-3.5 shrink-0" aria-hidden="true" />
-                    {profile?.phone ?? "—"}
-                  </p>
-                  {profile ? (
-                    <p className="mt-0.5 flex items-center gap-1 text-[12px] text-slate-500">
-                      <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
-                      {profile.city}
-                      {profile.neighborhood ? ` — ${profile.neighborhood}` : ""}
-                    </p>
+
+      {/* ── نوار تب‌های پنل مشتری ── */}
+      <div
+        role="tablist"
+        aria-label="بخش‌های پنل مشتری"
+        className="scrollbar-thin -mx-1 flex gap-2 overflow-x-auto px-1 pb-1"
+      >
+        {PANEL_TABS.map((tab) => {
+          const active = activeTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveTab(tab.key)}
+              className={cn(
+                "flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-full border px-4 text-[12.5px] font-extrabold transition-colors",
+                active
+                  ? "border-brand-teal bg-brand-teal text-white shadow-sm"
+                  : "border-slate-200 bg-white text-slate-500 hover:border-brand-teal/40 hover:text-brand-teal-dark",
+              )}
+            >
+              <tab.icon className="size-4 shrink-0" aria-hidden="true" />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* ── تب ۱: ویترین نصاب‌ها (منتقل‌شده از صفحه خانه — بیلد 009) ── */}
+      {activeTab === "showcase" ? (
+        <section aria-label="ویترین و انتخاب نصاب" className="space-y-4">
+          <PromoBanner />
+
+          <div className="space-y-3 rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span aria-hidden="true" className="h-6 w-1.5 rounded-full bg-brand-teal" />
+                <h2 className="text-lg font-black text-brand-navy">جدول رقابت ستاره‌ای نصاب‌های {cityLabel}</h2>
+              </div>
+              <span className="flex items-center gap-1 rounded-full border border-slate-200 bg-brand-slate-light/60 px-2.5 py-1 text-[11px] font-bold text-slate-500">
+                <MapPin className="size-3.5 text-brand-teal" aria-hidden="true" />
+                {cityLabel}
+              </span>
+            </div>
+            <p className="flex items-center gap-1.5 text-[12px] text-slate-500">
+              <Medal className="size-4 text-amber-500" aria-hidden="true" />
+              مرتب‌شده بر اساس امتیاز و تعداد نصب موفق؛ برای دیدن پروفایل عمومی روی کارت بزنید
+            </p>
+
+            <CategoryFilterBar value={activeCategory} onChange={setActiveCategory} />
+
+            {showcaseLoading ? (
+              <div
+                aria-busy="true"
+                aria-label="در حال دریافت ویترین نصاب‌ها"
+                className="flex h-48 items-center justify-center rounded-2xl border border-slate-200/80 bg-white"
+              >
+                <Loader2 className="size-6 animate-spin text-brand-teal" aria-hidden="true" />
+              </div>
+            ) : showcaseError ? (
+              <div
+                role="alert"
+                className="flex flex-col items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-5"
+              >
+                <p className="text-sm font-bold text-rose-800">{showcaseError}</p>
+                <button
+                  type="button"
+                  onClick={() => void loadInstallers(activeCategory)}
+                  className="flex min-h-[44px] items-center gap-2 rounded-xl border border-rose-300 bg-white px-4 py-2 text-[12.5px] font-extrabold text-rose-700 hover:bg-rose-100"
+                >
+                  <RefreshCw className="size-4" aria-hidden="true" />
+                  تلاش دوباره
+                </button>
+              </div>
+            ) : installers.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-200 bg-brand-slate-light/50 p-6 text-center">
+                <p className="text-sm font-black text-brand-navy">نصابی برای این دسته در ویترین نیست</p>
+                <p className="mt-1.5 text-[12px] text-slate-500">دسته دیگری را انتخاب کنید یا «همه خدمات» را ببینید.</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {installers.map((installer, index) => (
+                  <InstallerCard
+                    key={installer.id}
+                    installer={installer}
+                    rank={index + 1}
+                    onOpen={setSelectedInstallerId}
+                    favorited={favoriteIds.has(installer.id)}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      ) : null}
+
+      {/* ── تب ۲: نصاب‌های منتخب من ── */}
+      {activeTab === "favorites" ? (
+        <section aria-label="نصاب‌های منتخب من" className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm">
+          <div className="mb-3 flex items-center gap-2">
+            <Bookmark className="size-4 text-brand-teal" aria-hidden="true" />
+            <h2 className="text-[14px] font-black text-brand-navy">نصاب‌های منتخب من</h2>
+          </div>
+          {favoritesLoading ? (
+            <div aria-busy="true" className="flex h-20 items-center justify-center">
+              <Loader2 className="size-5 animate-spin text-brand-teal" aria-hidden="true" />
+            </div>
+          ) : favorites.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-200 bg-brand-slate-light/50 p-4 text-center">
+              <p className="text-[12.5px] font-bold text-slate-600">هنوز نصابی انتخاب نکرده‌اید</p>
+              <p className="mt-1 text-[11.5px] leading-5 text-slate-500">
+                از تب «ویترین نصاب‌ها» یا پروفایل عمومی نصاب‌ها، نصاب مورد علاقه‌تان را با «افزودن به نصاب‌های منتخب
+                من» ذخیره کنید.
+              </p>
+              <button
+                type="button"
+                onClick={() => setActiveTab("showcase")}
+                className="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-brand-teal/40 bg-brand-teal-light/60 px-4 text-[13px] font-extrabold text-brand-teal-dark transition-colors hover:bg-brand-teal-light"
+              >
+                <LayoutGrid className="size-4" aria-hidden="true" />
+                رفتن به ویترین نصاب‌ها
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {favorites.map((installer) => (
+                <div
+                  key={installer.id}
+                  className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm"
+                >
+                  <div className="flex items-start gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedInstallerId(installer.id)}
+                      className="min-w-0 flex-1 text-right"
+                      aria-label={`پروفایل عمومی ${installer.fullName}`}
+                    >
+                      <p className="text-[13.5px] font-black text-brand-navy">{installer.fullName}</p>
+                      <div className="mt-1">
+                        <StarRating rating={installer.rating} ratingCount={installer.ratingCount} />
+                      </div>
+                      <div className="mt-1">
+                        <SpecialtyLabels specialties={installer.specialties} />
+                      </div>
+                      {installer.affiliatedShopName ? (
+                        <div className="mt-1.5">
+                          <AffiliatedShopBadge shopName={installer.affiliatedShopName} />
+                        </div>
+                      ) : null}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleRemoveFavorite(installer.id, installer.fullName)}
+                      aria-label={`حذف ${installer.fullName} از منتخب‌ها`}
+                      className="flex size-9 shrink-0 items-center justify-center rounded-lg text-rose-500 transition-colors hover:bg-rose-50"
+                    >
+                      <Trash2 className="size-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                  {installer.collateralVerified ? (
+                    <div className="mt-2">
+                      <CollateralBadge />
+                    </div>
                   ) : null}
                 </div>
-              </div>
-              <div className="shrink-0 self-start sm:self-center">
-                <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700">
-                  حساب فعال
-                </span>
-              </div>
+              ))}
             </div>
-          </section>
+          )}
+        </section>
+      ) : null}
 
+      {/* ── تب ۳: سفارش‌های من و کیف پول / اعتبار اقساطی ── */}
+      {activeTab === "orders-wallet" ? (
+        <section aria-label="سفارش‌ها و کیف پول" className="space-y-4">
+          <div className="rounded-3xl border border-slate-200/80 bg-white p-5 text-center shadow-sm">
+            <PackageOpen className="mx-auto size-10 text-slate-300" aria-hidden="true" />
+            <h2 className="mt-3 text-sm font-black text-brand-navy">سفارش‌های من</h2>
+            <p className="mx-auto mt-1.5 max-w-md text-[12px] leading-6 text-slate-500">
+              هنوز سفارشی ثبت نشده است. ثبت درخواست نصب و پیگیری زنده سفارش‌ها در گام ۵ فعال می‌شود؛ از همین تب قابل
+              دسترسی خواهد بود.
+            </p>
+            <button
+              type="button"
+              onClick={() => setActiveTab("showcase")}
+              className="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-brand-teal/40 bg-brand-teal-light/60 px-4 text-[13px] font-extrabold text-brand-teal-dark transition-colors hover:bg-brand-teal-light"
+            >
+              <LayoutGrid className="size-4" aria-hidden="true" />
+              انتخاب نصاب از ویترین
+            </button>
+          </div>
+
+          <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm">
+            <div className="mb-3 flex items-center gap-2">
+              <Wallet className="size-4 text-brand-teal" aria-hidden="true" />
+              <h2 className="text-[14px] font-black text-brand-navy">کیف پول و اعتبار اقساطی</h2>
+            </div>
+            {walletLoading ? (
+              <div aria-busy="true" className="flex h-16 items-center justify-center">
+                <Loader2 className="size-5 animate-spin text-brand-teal" aria-hidden="true" />
+              </div>
+            ) : wallet ? (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-3 rounded-2xl bg-brand-slate-light/60 px-4 py-3">
+                  <span className="text-[12.5px] font-bold text-slate-600">موجودی کیف پول</span>
+                  <span className="text-[15px] font-black text-brand-navy">
+                    {wallet.balance.toLocaleString("fa-IR")} تومان
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 px-4 py-3">
+                  <span className="text-[12.5px] font-bold text-slate-600">اعتبار خرید اقساطی</span>
+                  {wallet.bnpl.enabled ? (
+                    <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700">
+                      فعال — پرداخت در {wallet.bnpl.installments.toLocaleString("fa-IR")} قسط بدون ضامن
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-bold text-slate-500">
+                      غیرفعال — توسط مدیریت پلتفرم
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] leading-5 text-slate-400">
+                  وضعیت اعتبار اقساطی به‌صورت زنده از تنظیمات پنل مدیریت خوانده می‌شود؛ فعال‌سازی واقعی پرداخت اقساطی در
+                  گام پرداخت انجام می‌شود.
+                </p>
+              </div>
+            ) : (
+              <p className="text-[12px] text-slate-500">برای نمایش کیف پول دوباره وارد شوید.</p>
+            )}
+          </div>
+        </section>
+      ) : null}
+
+      {/* ── تب ۴: پروفایل من ── */}
+      {activeTab === "profile" ? (
+        <section aria-label="پروفایل من">
           {loading ? (
-            <div aria-busy="true" aria-label="در حال بارگذاری حساب" className="flex h-40 items-center justify-center rounded-3xl border border-slate-200/80 bg-white">
+            <div
+              aria-busy="true"
+              aria-label="در حال بارگذاری حساب"
+              className="flex h-40 items-center justify-center rounded-3xl border border-slate-200/80 bg-white"
+            >
               <Loader2 className="size-6 animate-spin text-brand-teal" aria-hidden="true" />
             </div>
           ) : loadError ? (
             <div role="alert" className="rounded-3xl border border-rose-200 bg-rose-50 p-5 text-sm font-bold text-rose-800">
               {loadError}
             </div>
-          ) : (
-            <section className="rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-sm">
-              <PackageOpen className="mx-auto size-10 text-slate-300" aria-hidden="true" />
-              <h2 className="mt-3 text-sm font-black text-brand-navy">سفارش‌ها به‌زودی در همین پنل</h2>
-              <p className="mx-auto mt-2 max-w-md text-[12px] leading-6 text-slate-500">
-                ثبت درخواست نصب، سه روش قیمت‌گذاری و پیگیری سفارش در گام‌های بعدی (طبق نقشه راه تأییدشده مالک) به این پنل اضافه می‌شود.
-              </p>
-            </section>
-          )}
+          ) : profile ? (
+            <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm">
+              <h2 className="mb-3 text-[14px] font-black text-brand-navy">پروفایل مشتری</h2>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+                <div className="flex min-w-0 flex-1 items-center gap-4">
+                  <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-brand-teal-light text-brand-teal">
+                    {profile.photoUrl ? (
+                      <img
+                        src={profile.photoUrl}
+                        alt={`عکس ${profile.displayName}`}
+                        className="size-14 rounded-2xl object-cover"
+                      />
+                    ) : (
+                      <UserRound className="size-7" aria-hidden="true" />
+                    )}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-base font-black text-brand-navy">{profile.displayName}</p>
+                    <p dir="ltr" className="mt-0.5 flex items-center gap-1 text-right text-[12px] text-slate-500">
+                      <Smartphone className="size-3.5 shrink-0" aria-hidden="true" />
+                      {profile.phone}
+                    </p>
+                    <p className="mt-0.5 text-[12px] text-slate-500">
+                      کد ملی: {profile.nationalId ? profile.nationalId : "—"}
+                    </p>
+                    <p className="mt-0.5 flex items-center gap-1 text-[12px] text-slate-500">
+                      <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
+                      {profile.city}
+                      {profile.neighborhood ? ` — ${profile.neighborhood}` : ""}
+                    </p>
+                  </div>
+                </div>
+                <div className="shrink-0 self-start sm:self-center">
+                  <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700">
+                    حساب فعال
+                  </span>
+                </div>
+              </div>
 
-          <HonestNotice
-            title="وضعیت سامانه"
-            body="احراز هویت واقعی شما کامل است. سیستم سفارش‌گیری هنوز فعال نشده و به‌محض تأیید مالک در گام بعدی، از همین پنل در دسترس قرار می‌گیرد."
-          />
+              {/* انتخاب عکس پروفایل — اختیاری طبق قانون مشتری */}
+              <div className="mt-4 space-y-2 border-t border-slate-100 pt-4">
+                <ImageUploadField
+                  id="customer-photo"
+                  label="عکس پروفایل"
+                  value={photoDraft}
+                  onChange={setPhotoDraft}
+                  hint="اختیاری است؛ فقط شما آن را در پنل خودتان می‌بینید."
+                />
+                {photoDraft !== profile.photoUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleSavePhoto()}
+                    disabled={photoSaving}
+                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-brand-teal px-4 text-[13.5px] font-black text-white transition-colors hover:bg-brand-teal-dark disabled:opacity-60"
+                  >
+                    {photoSaving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
+                    ذخیره عکس پروفایل
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
-          <PrimaryButton type="button" className="bg-slate-100 text-brand-navy hover:bg-slate-200" onClick={() => navigateToView("home")}>
-            <span className="flex items-center gap-2">
-              <House className="size-5" aria-hidden="true" />
-              بازگشت به صفحه اصلی
-            </span>
-          </PrimaryButton>
+      <HonestNotice
+        title="وضعیت سامانه"
+        body="احراز هویت، ویترین نصاب‌ها، منتخب‌ها و کیف پول شما متصل به سرور است. سیستم سفارش‌گیری و پرداخت در گام ۵ (طبق نقشه راه تأییدشده مالک) فعال می‌شود."
+      />
+
+      <PrimaryButton
+        type="button"
+        className="bg-slate-100 text-brand-navy hover:bg-slate-200"
+        onClick={() => navigateToView("home")}
+      >
+        <span className="flex items-center gap-2">
+          <House className="size-5" aria-hidden="true" />
+          بازگشت به صفحه اصلی
+        </span>
+      </PrimaryButton>
+
+      {/* پروفایل عمومی نصاب — مودال با قفل ضد تبانی (از ویترین یا منتخب‌ها باز می‌شود) */}
+      <InstallerProfileModal
+        installerId={selectedInstallerId}
+        onClose={() => setSelectedInstallerId(null)}
+        favoriteIds={favoriteIds}
+        onFavoritesChanged={() => void loadFavorites()}
+      />
     </div>
   );
 }
