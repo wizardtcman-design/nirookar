@@ -1,6 +1,6 @@
 "use client";
 
-import { ShieldCheck } from "lucide-react";
+import { Crown } from "lucide-react";
 
 import { DemoToolbar } from "@/components/nirookar/demo-toolbar";
 import { RoleCard } from "@/components/nirookar/role-card";
@@ -9,11 +9,14 @@ import { ROLE_REGISTRY } from "@/lib/roles";
 import { APP_BUILD, APP_BUILD_NOTE, APP_VERSION } from "@/lib/version";
 
 /**
- * صفحه اول اپلیکیشن — خوش‌آمد و انتخاب نقش ورود (مشتری / نصاب / فروشگاه).
+ * صفحه اول اپلیکیشن — بیلد 009 (دستور مالک): خانه فقط دروازه انتخاب نقش‌ها.
  *
- * بیلد 005: هدر و نوار ناوبری به «پوسته اپلیکیشن» (App Shell در page.tsx)
- * منتقل شدند؛ این نما فقط محتوای صفحه است و داخل main اسکرول‌شونده رندر
- * می‌شود. نوار درون‌کارتی تکراری (InlineTabNav) طبق دستور مالک حذف شد.
+ * طبق دستور صریح مالک، صفحه خانه کاملاً خلوت است و «فقط و فقط» شامل
+ * کارت‌ها/دکمه‌های انتخاب نقش است:
+ *   ۱) مشتری هستم   ۲) نصاب هستم   ۳) فروشگاه دارم   ۴) پنل مدیریت (اتاق فرمان)
+ *
+ * ⚠️ جدول رقابت ستاره‌ای، فیلتر تخصص‌ها، بنرها و لیست نصاب‌ها که در بیلد 011
+ * به خانه اضافه شده بودند، به‌طور کامل حذف و به «پنل مشتری» منتقل شدند.
  */
 export function HomeView() {
   return (
@@ -35,12 +38,29 @@ export function HomeView() {
         ))}
       </div>
 
+      {/* دروازه اتاق فرمان — تنها ورودی غیرنقش صفحه خانه */}
+      <button
+        type="button"
+        onClick={() => navigateToView("admin")}
+        aria-label="ورود به پنل مدیریت (اتاق فرمان)"
+        className="mt-4 flex min-h-[56px] w-full items-center gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3 text-right shadow-sm transition-all hover:-translate-y-0.5 hover:border-amber-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50 lg:mt-6"
+      >
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-500">
+          <Crown className="size-5" aria-hidden="true" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[14px] font-black text-brand-navy">پنل مدیریت (اتاق فرمان)</span>
+          <span className="mt-0.5 block text-[11.5px] leading-5 text-slate-500">
+            داشبورد، کاربران، تنظیمات پویا و ماتریس امکانات — ورود مدیران
+          </span>
+        </span>
+      </button>
+
       <p className="mt-10 flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-slate-400">
-        <ShieldCheck className="size-3.5 text-brand-teal" aria-hidden="true" />
         نسخه پیش‌انتشار {APP_VERSION} — بیلد {APP_BUILD} ({APP_BUILD_NOTE})
       </p>
 
-      {/* ابزار نمایشی — سوییچر سریع پنل مدیریت (فقط برای تست مالک) */}
+      {/* ابزار نمایشی — سوییچر سریع پنل مدیریت (فقط برای تست مالک، در استقرار عملیاتی مخفی) */}
       <DemoToolbar />
     </div>
   );
