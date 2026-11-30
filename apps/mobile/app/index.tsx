@@ -5,17 +5,18 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { AppShell, ROLE_APPEARANCE, RoleCard } from "../src/ui";
 import { COLORS, RADII, SPACING } from "../src/theme";
 import { useSession } from "../src/session";
+import { ROLE_CORE_REGISTRY } from "@shared/roles-core";
 import { APP_BUILD, APP_BUILD_NOTE, APP_VERSION } from "@shared/version-core";
 
 /**
- * صفحه خانه — بیلد 008 (دستور مالک).
+ * صفحه خانه — بیلد 010 (دستور مالک).
  *
- * ⚠️ بیلد 008: بخش «ورود سریع Sandbox» و حساب‌های نمونه کاملاً از خانه حذف
+ * ⚠️ بیلد 010: نام‌گذاری کارت‌های ورود از زبان کاربر — «مشتری هستم»،
+ * «نصاب هستم» و «فروشگاه دارم» (برچسب مشترک وب و موبایل از هسته مشترک
+ * roles-core). هر کارت فقط فرم همان نقش را باز می‌کند.
+ *
+ * بیلد 008: بخش «ورود سریع Sandbox» و حساب‌های نمونه کاملاً از خانه حذف
  * شد؛ صفحه خانه فقط کارت‌های نقش واقعی (مشتری/نصاب/فروشگاه) را نشان می‌دهد.
- *
- * کارت‌های نقش به صفحه احراز هویت یکسانه می‌روند و نقش انتخابی با پارامتر
- * منتقل می‌شود؛ در صفحه ورود فقط فرم همان نقش با ورودی‌های مستقل همان نقش
- * باز می‌شود.
  */
 
 export default function HomeScreen() {
@@ -37,7 +38,7 @@ export default function HomeScreen() {
       </Text>
 
       <View style={styles.cards}>
-        {ROLE_CARDS.map((role) => {
+        {ROLE_CORE_REGISTRY.map((role) => {
           const appearance = ROLE_APPEARANCE[role.id];
           return (
             <RoleCard
@@ -45,7 +46,7 @@ export default function HomeScreen() {
               icon={appearance.icon}
               color={appearance.color}
               softColor={appearance.soft}
-              title={role.title}
+              title={role.entryLabel}
               subtitle={role.subtitle}
               onPress={() => router.push({ pathname: "/login", params: { role: role.id } })}
             />
@@ -70,12 +71,6 @@ export default function HomeScreen() {
     </AppShell>
   );
 }
-
-const ROLE_CARDS = [
-  { id: "customer", title: "ورود مشتری", subtitle: "دسترسی به خدمات و سفارش‌ها" },
-  { id: "installer", title: "ورود نصاب", subtitle: "برای متخصصان و نصابان" },
-  { id: "shop", title: "ورود فروشگاه", subtitle: "مدیریت فروشگاه و محصولات" },
-] as const;
 
 const styles = StyleSheet.create({
   welcomeTitle: { marginTop: SPACING.md, textAlign: "center", fontSize: 26, fontWeight: "900", color: COLORS.navy },
