@@ -28,6 +28,7 @@ import {
 } from "@shared/validation";
 
 import { PanelHeader, ProfileStatusChip } from "@/components/nirookar/panel-header";
+import { AccountResetCard } from "@/components/nirookar/account-reset-card";
 import { AppTextField } from "@/components/nirookar/app-text-field";
 import { HonestNotice } from "@/components/nirookar/honest-notice";
 import { ImageUploadField } from "@/components/nirookar/image-upload-field";
@@ -164,6 +165,9 @@ export function ShopPanelView() {
               />
             </>
           ) : null}
+
+          {/* بیلد 011 — حذف حساب من و ثبت‌نام مجدد (محیط آزمایشی مالک) */}
+          <AccountResetCard />
 
           <PrimaryButton
             type="button"

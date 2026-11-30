@@ -9,7 +9,7 @@ import {
   type FieldValidation,
 } from "@shared/validation";
 
-import { findSandboxAccount, useSession, type AppRole, type SessionUser } from "./session";
+import { SANDBOX_ACCOUNTS, findSandboxAccount, useSession, type AppRole, type SessionUser } from "./session";
 
 /**
  * منطق فرم‌های احراز هویت موبایل — بیلد 008.
@@ -54,6 +54,11 @@ interface RoleFormState {
   experience: string;
   regPassword: string;
   specialtyKeys: string[];
+  /**
+   * بیلد 011 — حالت آزمایشی: حساب ثبت‌نام‌شده قبلیِ همان کدملی/شماره در همین
+   * نشست پاک و جایگزین می‌شود تا مالک بتواند بارها ثبت‌نام و تست کند.
+   */
+  testMode: boolean;
   errors: AuthFormErrors;
   notice: { title: string; body: string } | null;
 }
@@ -70,6 +75,7 @@ function createEmptyRoleState(): RoleFormState {
     experience: "",
     regPassword: "",
     specialtyKeys: [],
+    testMode: true,
     errors: {},
     notice: null,
   };
@@ -148,6 +154,10 @@ export interface AuthFormApi {
   toggleSpecialty: (key: string) => void;
   handleRegister: () => void;
 
+  /* بیلد 011 — سوئیچ حالت آزمایشی فرم ثبت‌نام */
+  testMode: boolean;
+  setTestMode: (value: boolean) => void;
+
   /* مشترک */
   errors: AuthFormErrors;
   notice: { title: string; body: string } | null;
@@ -158,7 +168,7 @@ export function useAuthForm(
   role: AppRole,
   onSuccess: (user: SessionUser) => void,
 ): AuthFormApi {
-  const { login, register, registeredUsers, isNationalIdTaken, sandboxPasswordOverrides } = useSession();
+  const { login, register, replaceRegisteredUser, registeredUsers, isNationalIdTaken, sandboxPasswordOverrides } = useSession();
 
   /* ── وضعیت مستقل هر نقش (بیلد 008) ──
    * به‌جای یک حالت مشترک، هر نقش نمونهٔ کامل فرم خودش را دارد.
@@ -341,6 +351,13 @@ export function useAuthForm(
     [role, updateRole],
   );
 
+  /** بیلد 011 — سوئیچ حالت آزمایشی فقط برای همین نقش تغییر می‌کند */
+  const setTestMode = useCallback(
+    (value: boolean) =>
+      updateRole(role, (cur) => ({ ...cur, testMode: value })),
+    [role, updateRole],
+  );
+
   const isInstaller = role === "installer";
   const isShop = role === "shop";
 
@@ -384,12 +401,6 @@ export function useAuthForm(
 
     const normalizedNationalId = s.nationalId.replace(/\D/g, "");
 
-    // قانون یکتایی کد ملی به‌ازای هر نقش (دستور مالک)
-    if (isNationalIdTaken(role, normalizedNationalId)) {
-      fail({ nationalId: "این کد ملی قبلاً در سیستم ثبت شده است" });
-      return;
-    }
-
     const displayName = isShop
       ? s.shopName.trim()
       : `${s.firstName.trim()} ${s.lastName.trim()}`;
@@ -403,10 +414,57 @@ export function useAuthForm(
       ...(isShop ? { shopName: s.shopName.trim() } : {}),
     };
 
+    // ── قانون یکتایی کد ملی به‌ازای هر نقش (دستور مالک) + محیط آزمایشی بیلد 011 ──
+    if (isNationalIdTaken(role, normalizedNationalId)) {
+      // ۱) حساب ثابت Sandbox؟ — همیشه محافظت‌شده؛ هرگز جایگزین نمی‌شود
+      const sandboxNid = SANDBOX_ACCOUNTS.some(
+        (account) => account.role === role && account.nationalId === normalizedNationalId,
+      );
+      if (sandboxNid) {
+        fail({ nationalId: "این کد ملی متعلق به حساب ثابت Sandbox است؛ کد ملی دیگری وارد کنید" });
+        return;
+      }
+
+      // ۲) حساب ثبت‌نام‌شده همین نشست؟ — در حالت آزمایشی جایگزین می‌شود
+      const registeredConflict = registeredUsers.some(
+        (entry) =>
+          entry.role === role &&
+          ((entry.nationalId ?? "") === normalizedNationalId || entry.phone === normalized),
+      );
+      if (registeredConflict && !s.testMode) {
+        fail({ nationalId: "این کد ملی قبلاً در سیستم ثبت شده است" });
+        return;
+      }
+      if (registeredConflict && s.testMode) {
+        replaceRegisteredUser(created);
+        updateRole(role, (cur) => ({ ...cur, errors: {}, notice: null }));
+        onSuccess(created);
+        return;
+      }
+
+      fail({ nationalId: "این کد ملی قبلاً در سیستم ثبت شده است" });
+      return;
+    }
+
+    // شماره موبایل تکراری در همان نقش هم در حالت آزمایشی جایگزین می‌شود
+    const phoneConflict = registeredUsers.some(
+      (entry) => entry.role === role && entry.phone === normalized,
+    );
+    if (phoneConflict && !s.testMode) {
+      fail({ phone: "این شماره قبلاً برای همین نقش ثبت شده است" });
+      return;
+    }
+    if (phoneConflict && s.testMode) {
+      replaceRegisteredUser(created);
+      updateRole(role, (cur) => ({ ...cur, errors: {}, notice: null }));
+      onSuccess(created);
+      return;
+    }
+
     register(created);
     updateRole(role, (cur) => ({ ...cur, errors: {}, notice: null }));
     onSuccess(created);
-  }, [role, roleStates, isInstaller, isShop, isNationalIdTaken, register, onSuccess, updateRole]);
+  }, [role, roleStates, isInstaller, isShop, registeredUsers, isNationalIdTaken, register, replaceRegisteredUser, onSuccess, updateRole]);
 
   const clearErrors = useCallback(
     () => updateRole(role, (cur) => ({ ...cur, errors: {} })),
@@ -435,6 +493,8 @@ export function useAuthForm(
     setRegPassword,
     toggleSpecialty,
     handleRegister,
+    testMode: state.testMode,
+    setTestMode,
     errors: state.errors,
     notice: state.notice,
     clearErrors,

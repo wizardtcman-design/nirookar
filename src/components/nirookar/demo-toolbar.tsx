@@ -1,13 +1,25 @@
 "use client";
 
-import { Crown, FlaskConical, X } from "lucide-react";
+import { Crown, FlaskConical, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import type { AdminRole } from "@shared/admin-rbac";
 
 import { useAuth } from "@/hooks/use-auth";
 import { navigateToView } from "@/lib/navigation";
+import { authRepository } from "@/services";
 import { cn } from "@/lib/utils";
 
 interface DemoAccount {
@@ -27,6 +39,7 @@ export function DemoToolbar() {
   const [accounts, setAccounts] = useState<DemoAccount[] | null>(null);
   const [open, setOpen] = useState(false);
   const [busyRole, setBusyRole] = useState<AdminRole | null>(null);
+  const [purging, setPurging] = useState(false);
 
   useEffect(() => {
     fetch("/api/admin/demo")
@@ -57,6 +70,27 @@ export function DemoToolbar() {
       navigateToView("admin");
     } finally {
       setBusyRole(null);
+    }
+  }
+
+  /**
+   * بیلد 011 — پاک‌سازی همه داده‌های آزمایشی (حساب‌های isTest) با یک لمس.
+   * طبق قانون مالک: «اخر بار میگم داده ها ازمایشی رو حذف کنی» — این دکمه همان
+   * کار را بدون نیاز به دستور انجام می‌دهد؛ حساب‌های واقعی هرگز دست نمی‌خورند.
+   */
+  async function purgeTestUsers() {
+    setPurging(true);
+    try {
+      const result = await authRepository.purgeTestAccounts();
+      toast.success(
+        result.deleted > 0
+          ? `${result.deleted.toLocaleString("fa-IR")} حساب آزمایشی پاک شد — داده‌های واقعی دست‌نخورده ماندند`
+          : "حساب آزمایشی‌ای برای پاک کردن نبود",
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطا در پاک‌سازی داده‌های آزمایشی");
+    } finally {
+      setPurging(false);
     }
   }
 
@@ -94,6 +128,47 @@ export function DemoToolbar() {
                 <Crown className="size-3.5 text-amber-500" aria-hidden="true" />
               </button>
             ))}
+          </div>
+
+          {/* بیلد 011 — پاک‌سازی داده‌های آزمایشی (فقط حساب‌های isTest) */}
+          <div className="mt-3 border-t border-slate-100 pt-3">
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <button
+                  type="button"
+                  disabled={purging}
+                  className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] font-extrabold text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-60"
+                >
+                  <Trash2 className="size-3.5" aria-hidden="true" />
+                  {purging ? "در حال پاک‌سازی..." : "پاک‌سازی داده‌های آزمایشی"}
+                </button>
+              </AlertDialogTrigger>
+              <AlertDialogContent dir="rtl">
+                <AlertDialogHeader>
+                  <AlertDialogTitle className="text-right">پاک‌سازی همه حساب‌های آزمایشی؟</AlertDialogTitle>
+                  <AlertDialogDescription className="text-right">
+                    همه حساب‌هایی که با سوئیچ «حالت آزمایشی» ثبت‌نام شده‌اند کامل حذف می‌شوند. حساب‌های واقعی، حساب‌های
+                    Sandbox و داده‌های ویترین هرگز دست نمی‌خورند.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter className="flex-row-reverse gap-2">
+                  <AlertDialogAction
+                    disabled={purging}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      void purgeTestUsers();
+                    }}
+                    className="bg-rose-600 text-white hover:bg-rose-700"
+                  >
+                    {purging ? "در حال پاک‌سازی..." : "بله، پاک کن"}
+                  </AlertDialogAction>
+                  <AlertDialogCancel>انصراف</AlertDialogCancel>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+            <p className="mt-2 text-[10px] leading-4 text-slate-400">
+              فقط حساب‌های «حالت آزمایشی» حذف می‌شوند؛ داده‌های واقعی محفوظ است.
+            </p>
           </div>
         </div>
       ) : null}

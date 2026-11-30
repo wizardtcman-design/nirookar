@@ -116,4 +116,18 @@ export class HttpAuthRepository implements AuthRepository {
   async logout(): Promise<void> {
     await requestJson<{ ok: true }>("/api/auth", { method: "DELETE" });
   }
+
+  /** بیلد 011 — حذف کامل حساب خودم برای ثبت‌نام مجدد (دستور مالک) */
+  async deleteOwnAccount(): Promise<void> {
+    await requestJson<{ ok: true }>("/api/auth/account", { method: "DELETE" });
+  }
+
+  /** بیلد 011 — پاک‌سازی همه داده‌های آزمایشی (فقط حالت نمایشی سرور) */
+  async purgeTestAccounts(): Promise<{ deleted: number }> {
+    const result = await requestJson<{ ok: true; deleted: number }>("/api/admin/demo", {
+      method: "POST",
+      body: JSON.stringify({ action: "purge-test-users" }),
+    });
+    return { deleted: result.deleted };
+  }
 }

@@ -30,6 +30,7 @@ import { ImageUploadField } from "@/components/nirookar/image-upload-field";
 import { HonestNotice } from "@/components/nirookar/honest-notice";
 import { PrimaryButton } from "@/components/nirookar/primary-button";
 import { SubPageHeader } from "@/components/nirookar/sub-page-header";
+import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/hooks/use-auth";
 import { navigateToView } from "@/lib/navigation";
 import { getRole, ROLE_THEME_STYLES } from "@/lib/roles";
@@ -43,6 +44,8 @@ type FlowStep = "login" | "phone" | "otp" | "register" | "forgot";
 interface PlatformConfig {
   cities: string[];
   otpEnabled: boolean;
+  /** بیلد 011: حالت نمایشی سرور — فعال بودن آن سوئیچ «حالت آزمایشی» فرم ثبت‌نام را نشان می‌دهد */
+  demoMode: boolean;
 }
 
 /**
@@ -74,11 +77,12 @@ export function AuthFlowView({ role }: { role: UserRole }) {
   useEffect(() => {
     fetch("/api/platform/config")
       .then((response) => response.json())
-      .then((data: { ok: boolean; cities?: string[]; otpEnabled?: boolean }) => {
+      .then((data: { ok: boolean; cities?: string[]; otpEnabled?: boolean; demoMode?: boolean }) => {
         if (data.ok) {
           setConfig({
             cities: Array.isArray(data.cities) ? data.cities : ["بم"],
             otpEnabled: Boolean(data.otpEnabled),
+            demoMode: Boolean(data.demoMode),
           });
         }
       })
@@ -287,6 +291,7 @@ export function AuthFlowView({ role }: { role: UserRole }) {
                 phone={phone}
                 cities={config?.cities ?? ["بم"]}
                 passwordMode={!otpEnabled}
+                demoMode={config?.demoMode ?? false}
                 onDone={applyLoginResult}
               />
             ) : null}
@@ -705,21 +710,23 @@ function RegisterStep({
   phone,
   cities,
   passwordMode,
+  demoMode,
   onDone,
 }: {
   role: UserRole;
   phone: string;
   cities: string[];
   passwordMode: boolean;
+  demoMode: boolean;
   onDone: (user: AuthUser) => void;
 }) {
   if (role === "customer") {
-    return <CustomerRegisterForm phone={phone} cities={cities} passwordMode={passwordMode} onDone={onDone} />;
+    return <CustomerRegisterForm phone={phone} cities={cities} passwordMode={passwordMode} demoMode={demoMode} onDone={onDone} />;
   }
   if (role === "installer") {
-    return <InstallerRegisterForm phone={phone} cities={cities} passwordMode={passwordMode} onDone={onDone} />;
+    return <InstallerRegisterForm phone={phone} cities={cities} passwordMode={passwordMode} demoMode={demoMode} onDone={onDone} />;
   }
-  return <ShopRegisterForm phone={phone} cities={cities} passwordMode={passwordMode} onDone={onDone} />;
+  return <ShopRegisterForm phone={phone} cities={cities} passwordMode={passwordMode} demoMode={demoMode} onDone={onDone} />;
 }
 
 /** فیلد select سبک مشترک (شهر) */
@@ -793,6 +800,37 @@ function PhoneField({
   );
 }
 
+/**
+ * سوئیچ «حالت آزمایشی (محیط تست)» — بیلد 011 (دستور مالک).
+ * فقط وقتی حالت نمایشی سرور فعال باشد نمایش داده می‌شود؛ حساب ساخته‌شده با این
+ * سوئیچ در ثبت‌نام دوباره با همان کد ملی/موبایل خودکار حذف و جایگزین می‌شود و در
+ * «پاک‌سازی داده‌های آزمایشی» (نوار ابزار نمایشی) یک‌جا حذف می‌شود.
+ */
+function TestModeToggle({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5">
+      <div className="flex items-center justify-between gap-3">
+        <label htmlFor={id} className="text-[12.5px] font-extrabold text-amber-800">
+          حالت آزمایشی (محیط تست)
+        </label>
+        <Switch id={id} checked={value} onCheckedChange={onChange} aria-label="حالت آزمایشی" />
+      </div>
+      <p className="mt-1.5 text-[11px] leading-5 text-amber-700">
+        با فعال بودن این سوئیچ، اگر همین شماره یا کد ملی قبلاً به‌عنوان «حساب آزمایشی» ثبت شده باشد، حساب قبلی خودکار پاک
+        و جایگزین می‌شود تا بتوانید بارها ثبت‌نام و تست کنید. حساب‌های واقعی هرگز حذف نمی‌شوند.
+      </p>
+    </div>
+  );
+}
+
 /* ── فیلد رمز عبور مشترک فرم ثبت‌نام ── */
 function PasswordField({
   id,
@@ -830,11 +868,13 @@ function CustomerRegisterForm({
   phone,
   cities,
   passwordMode,
+  demoMode,
   onDone,
 }: {
   phone: string;
   cities: string[];
   passwordMode: boolean;
+  demoMode: boolean;
   onDone: (user: AuthUser) => void;
 }) {
   const [phoneField, setPhoneField] = useState(phone);
@@ -847,6 +887,8 @@ function CustomerRegisterForm({
   const [photo, setPhoto] = useState<string | null>(null);
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitting, setSubmitting] = useState(false);
+  // بیلد 011 — حالت آزمایشی: پیش‌فرض روشن در محیط تست تا ثبت‌نام مکرر ممکن باشد
+  const [testMode, setTestMode] = useState(true);
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -874,6 +916,7 @@ function CustomerRegisterForm({
         city,
         neighborhood: neighborhood.trim() || undefined,
         photoUrl: photo,
+        isTest: testMode,
       });
       onDone(user);
     } catch (error) {
@@ -911,6 +954,7 @@ function CustomerRegisterForm({
       <CitySelect id="c-city" cities={cities} value={city} onChange={setCity} error={errors.city} />
       <AppTextField id="c-neighborhood" name="neighborhood" label="محله (اختیاری)" placeholder="مثلاً سعادت‌آباد" value={neighborhood} onChange={(v) => setNeighborhood(v)} />
       <ImageUploadField id="c-photo" label="عکس پروفایل" value={photo} onChange={setPhoto} error={errors.photo} />
+      {demoMode ? <TestModeToggle id="c-test-mode" value={testMode} onChange={setTestMode} /> : null}
       <PrimaryButton type="submit" disabled={submitting}>
         {submitting ? "در حال ثبت..." : "ثبت‌نام و ورود به پنل"}
       </PrimaryButton>
@@ -923,11 +967,13 @@ function InstallerRegisterForm({
   phone,
   cities,
   passwordMode,
+  demoMode,
   onDone,
 }: {
   phone: string;
   cities: string[];
   passwordMode: boolean;
+  demoMode: boolean;
   onDone: (user: AuthUser) => void;
 }) {
   const [phoneField, setPhoneField] = useState(phone);
@@ -940,6 +986,8 @@ function InstallerRegisterForm({
   const [specialties, setSpecialties] = useState<string[]>([]);
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitting, setSubmitting] = useState(false);
+  // بیلد 011 — حالت آزمایشی: پیش‌فرض روشن در محیط تست
+  const [testMode, setTestMode] = useState(true);
 
   function toggleSpecialty(key: string) {
     setSpecialties((prev) => (prev.includes(key) ? prev.filter((entry) => entry !== key) : [...prev, key]));
@@ -973,6 +1021,7 @@ function InstallerRegisterForm({
         city,
         workHistory: workHistory.trim(),
         specialties,
+        isTest: testMode,
       });
       onDone(user);
     } catch (error) {
@@ -1052,6 +1101,8 @@ function InstallerRegisterForm({
         {errors.specialties ? <p role="alert" className="mt-1.5 text-xs font-medium text-red-600">{errors.specialties}</p> : null}
       </fieldset>
 
+      {demoMode ? <TestModeToggle id="i-test-mode" value={testMode} onChange={setTestMode} /> : null}
+
       <PrimaryButton type="submit" disabled={submitting}>
         {submitting ? "در حال ثبت..." : "ثبت‌نام و ورود به پنل نصاب"}
       </PrimaryButton>
@@ -1064,11 +1115,13 @@ function ShopRegisterForm({
   phone,
   cities,
   passwordMode,
+  demoMode,
   onDone,
 }: {
   phone: string;
   cities: string[];
   passwordMode: boolean;
+  demoMode: boolean;
   onDone: (user: AuthUser) => void;
 }) {
   const [phoneField, setPhoneField] = useState(phone);
@@ -1080,6 +1133,8 @@ function ShopRegisterForm({
   const [shopName, setShopName] = useState("");
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitting, setSubmitting] = useState(false);
+  // بیلد 011 — حالت آزمایشی: پیش‌فرض روشن در محیط تست
+  const [testMode, setTestMode] = useState(true);
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -1107,6 +1162,7 @@ function ShopRegisterForm({
         nationalId: normalizeDigits(nationalId).replace(/\D/g, ""),
         city,
         shopName: shopName.trim(),
+        isTest: testMode,
       });
       onDone(user);
     } catch (error) {
@@ -1139,6 +1195,8 @@ function ShopRegisterForm({
       {passwordMode ? (
         <PasswordField id="s-password" value={password} onChange={(v) => { setPassword(v); setErrors((p) => ({ ...p, password: undefined })); }} error={errors.password} />
       ) : null}
+
+      {demoMode ? <TestModeToggle id="s-test-mode" value={testMode} onChange={setTestMode} /> : null}
 
       <PrimaryButton type="submit" disabled={submitting}>
         {submitting ? "در حال ثبت..." : "ثبت‌نام و ورود به پنل فروشگاه"}

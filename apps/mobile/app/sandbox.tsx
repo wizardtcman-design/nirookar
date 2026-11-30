@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { AppShell, HonestNotice, ROLE_APPEARANCE, SandboxButton, StatusChip } from "../src/ui";
 import { COLORS, RADII, SPACING } from "../src/theme";
@@ -20,7 +20,7 @@ const ADMIN_ORDER = ["super_admin", "ops_manager", "finance_manager", "support_s
 
 export default function SandboxScreen() {
   const router = useRouter();
-  const { login } = useSession();
+  const { login, clearAllRegisteredUsers } = useSession();
 
   function quickLogin(account: (typeof SANDBOX_ACCOUNTS)[number]) {
     const sessionUser: SessionUser = {
@@ -96,6 +96,32 @@ export default function SandboxScreen() {
         body="اپ موبایل در این فاز سرور مستقل ندارد؛ حساب‌ها و داده‌های پنل‌ها سمت کلاینت شبیه‌سازی شده‌اند تا طراحی کامل قابل تست باشد. اتصال به API همان بک‌اند وب در فاز Backend اضافه می‌شود."
       />
 
+      {/* بیلد 011 — پاک‌سازی همه حساب‌های آزمایشی ساخته‌شده در این نشست */}
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => {
+          Alert.alert(
+            "پاک‌سازی داده‌های آزمایشی",
+            "همه حساب‌هایی که در این نشست با «ثبت‌نام مستقیم» ساخته شده‌اند پاک می‌شوند و بعد از آن می‌توانید با هر کد ملی دوباره ثبت‌نام کنید. حساب‌های ثابت Sandbox باقی می‌مانند.",
+            [
+              { text: "انصراف", style: "cancel" },
+              {
+                text: "بله، پاک کن",
+                style: "destructive",
+                onPress: () => {
+                  clearAllRegisteredUsers();
+                  router.replace("/sandbox");
+                },
+              },
+            ],
+          );
+        }}
+        style={({ pressed }) => [styles.purgeButton, pressed && { opacity: 0.85 }]}
+      >
+        <Ionicons name="trash-outline" size={16} color={COLORS.danger} />
+        <Text style={styles.purgeButtonText}>پاک‌سازی داده‌های آزمایشی این نشست</Text>
+      </Pressable>
+
       {isAdminTip()}
     </AppShell>
   );
@@ -147,4 +173,18 @@ const styles = StyleSheet.create({
   },
   tipRow: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 8 },
   tipText: { fontSize: 11, lineHeight: 19, color: COLORS.textSecondary, textAlign: "right" },
+  /* بیلد 011 — دکمه پاک‌سازی داده‌های آزمایشی */
+  purgeButton: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    marginTop: SPACING.md,
+    paddingVertical: 12,
+    borderRadius: RADII.md,
+    backgroundColor: "#fef2f2",
+    borderWidth: 1,
+    borderColor: "#fecaca",
+  },
+  purgeButtonText: { fontSize: 13, fontWeight: "800", color: COLORS.danger },
 });

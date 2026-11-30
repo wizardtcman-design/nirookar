@@ -37,6 +37,14 @@ model User {
   displayName  String
   nationalId   String?
   passwordHash String?
+  /**
+   * بیلد 011 (دستور مالک): حساب آزمایشی «محیط تست».
+   * true = حساب ساخته‌شده با سوئیچ «حالت آزمایشی» ثبت‌نام — در ثبت‌نام دوباره
+   * با همان کد ملی/موبایل در همان نقش خودکار حذف و جایگزین می‌شود و در
+   * «پاک‌سازی داده‌های آزمایشی» (نوار ابزار نمایشی) یک‌جا حذف می‌شود.
+   * false = حساب واقعی — هرگز به‌صورت خودکار حذف نمی‌شود.
+   */
+  isTest       Boolean  @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 

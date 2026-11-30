@@ -11,6 +11,7 @@ import type { AdminRole } from "@shared/admin-rbac";
  *
  * GET  /api/admin/demo : فهرست حساب‌های مدیریتی Sandbox برای سوییچر سریع
  * POST /api/admin/demo : ورود سریع نمایشی (اتوماتیک OTP Sandbox) برای تست راحت مالک
+ *                        + بیلد 011: action=purge-test-users → پاک‌سازی همه داده‌های آزمایشی
  *
  * ⚠️ این مسیرها فقط در حالت نمایشی (NIROOKAR_DEMO_MODE != "false") فعال‌اند و
  * برچسب «نمایشی» دارند؛ در استقرار عملیاتی باید غیرفعال شوند.
@@ -30,11 +31,29 @@ export async function POST(request: Request) {
   }
   await ensureSeed();
 
-  let body: { role?: string };
+  let body: { role?: string; action?: string };
   try {
-    body = (await request.json()) as { role?: string };
+    body = (await request.json()) as { role?: string; action?: string };
   } catch {
     return NextResponse.json({ ok: false, error: "درخواست نامعتبر است." }, { status: 400 });
+  }
+
+  // ── بیلد 011 (دستور مالک): پاک‌سازی همه داده‌های آزمایشی با یک لمس ──
+  // فقط حساب‌های isTest=true حذف می‌شوند؛ حساب‌های واقعی، Seed ویترین، مشتری
+  // Sandbox و حساب‌های مدیریتی هرگز دست نمی‌خورند. در استقرار عملیاتی این
+  // مسیر با خاموشی حالت نمایشی کاملاً ۴۰۴ می‌شود.
+  if (body.action === "purge-test-users") {
+    const deleted = await db.user.deleteMany({ where: { isTest: true } });
+    await writeAudit({
+      action: "TEST_DATA_PURGED",
+      entityType: "User",
+      entityId: null,
+      details: {
+        deletedCount: deleted.count,
+        note: "پاک‌سازی داده‌های آزمایشی از نوار ابزار نمایشی (بیلد 011)",
+      },
+    });
+    return NextResponse.json({ ok: true, demo: true, deleted: deleted.count });
   }
 
   const account = ADMIN_SEED_ACCOUNTS.find((entry) => entry.role === body.role);

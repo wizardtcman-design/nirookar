@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { sanitizePlatformSettings, type PlatformSettings } from "@shared/platform-settings";
 import { db } from "@/lib/db";
-import { ensureSeed } from "@/server/seed";
+import { ensureSeed, isDemoModeEnabled } from "@/server/seed";
 
 /**
  * GET /api/platform/config — پیکربندی عمومی پلتفرم (بدون نیاز به ورود).
@@ -19,6 +19,9 @@ export async function GET() {
   return NextResponse.json({
     ok: true,
     cities: settings.cities,
+    // بیلد 011: حالت نمایشی سرور — فقط در محیط تست فعال است؛ فرم ثبت‌نام با
+    // فعال بودن این پرچم، سوئیچ «حالت آزمایشی» را نمایش می‌دهد.
+    demoMode: isDemoModeEnabled(),
     bnplEnabled: settings.bnplEnabled,
     bnplInstallments: settings.bnplInstallments,
     bnplLabel: settings.bnplLabel,

@@ -55,6 +55,16 @@ export interface AuthRepository {
   me(): Promise<AuthUser | null>;
   /** خروج از حساب */
   logout(): Promise<void>;
+  /**
+   * بیلد 011 — حذف کامل حساب خودم (پروفایل + منتخب‌ها + کیف پول + نشست‌ها)
+   * برای ثبت‌نام مجدد بلافاصله با همان شماره و کد ملی (دستور مالک).
+   */
+  deleteOwnAccount(): Promise<void>;
+  /**
+   * بیلد 011 — پاک‌سازی همه داده‌های آزمایشی (فقط حساب‌های isTest).
+   * فقط در حالت نمایشی سرور کار می‌کند؛ تعداد حذف‌شده برمی‌گردد.
+   */
+  purgeTestAccounts(): Promise<{ deleted: number }>;
 }
 
 export type { ApiError };

@@ -19,6 +19,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
+import { AccountResetCard } from "@/components/nirookar/account-reset-card";
 import { HonestNotice } from "@/components/nirookar/honest-notice";
 import { ImageUploadField } from "@/components/nirookar/image-upload-field";
 import { PanelHeader } from "@/components/nirookar/panel-header";
@@ -502,6 +503,9 @@ export function CustomerPanelView() {
         title="وضعیت سامانه"
         body="احراز هویت، ویترین نصاب‌ها، منتخب‌ها و کیف پول شما متصل به سرور است. سیستم سفارش‌گیری و پرداخت در گام ۵ (طبق نقشه راه تأییدشده مالک) فعال می‌شود."
       />
+
+      {/* بیلد 011 — حذف حساب من و ثبت‌نام مجدد (محیط آزمایشی مالک) */}
+      <AccountResetCard />
 
       <PrimaryButton
         type="button"

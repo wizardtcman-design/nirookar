@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter, useLocalSearchParams } from "expo-router";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { useCallback, useEffect, useState } from "react";
 
 import { AppShell, AppTextField, PrimaryButton, ROLE_APPEARANCE, SegmentedTabs } from "../src/ui";
@@ -434,6 +434,24 @@ export default function LoginScreen() {
             error={form.errors.password}
           />
 
+          {/* بیلد 011 — سوئیچ حالت آزمایشی: جایگزینی حساب قبلی همان کدملی/شماره در همین نشست */}
+          <View style={styles.testModeRow}>
+            <View style={styles.testModeTextWrap}>
+              <Text style={styles.testModeTitle}>حالت آزمایشی (محیط تست)</Text>
+              <Text style={styles.testModeHint}>
+                اگر همین شماره یا کد ملی قبلاً در همین نشست ثبت شده باشد، حساب قبلی پاک و جایگزین می‌شود تا بتوانید بارها
+                ثبت‌نام و تست کنید.
+              </Text>
+            </View>
+            <Switch
+              value={form.testMode}
+              onValueChange={form.setTestMode}
+              accessibilityLabel="حالت آزمایشی"
+              trackColor={{ false: COLORS.border, true: COLORS.amberBorder }}
+              thumbColor={form.testMode ? COLORS.amberText : "#f4f4f5"}
+            />
+          </View>
+
           {form.errors.form ? <Text style={styles.formError}>{form.errors.form}</Text> : null}
 
           <PrimaryButton
@@ -516,6 +534,20 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     textAlign: "right",
   },
+  /* بیلد 011 — سوئیچ حالت آزمایشی فرم ثبت‌نام */
+  testModeRow: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    gap: SPACING.md,
+    backgroundColor: COLORS.amberBg,
+    borderColor: COLORS.amberBorder,
+    borderWidth: 1,
+    borderRadius: RADII.md,
+    padding: SPACING.md,
+  },
+  testModeTextWrap: { flex: 1, minWidth: 0 },
+  testModeTitle: { fontSize: 12.5, fontWeight: "800", color: COLORS.amberText },
+  testModeHint: { marginTop: 4, fontSize: 10.5, lineHeight: 17, color: COLORS.amberText, textAlign: "right" },
   specialtyBlock: { gap: 8 },
   specialtyLabel: { fontSize: 13, fontWeight: "700", color: COLORS.navy },
   specialtyWrap: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 8 },

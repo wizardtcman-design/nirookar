@@ -45,6 +45,12 @@ export interface CustomerRegistration {
   city: string;
   neighborhood?: string;
   photoUrl?: string | null;
+  /**
+   * بیلد 011 — حالت آزمایشی (محیط تست): حساب ساخته‌شده با این پرچم در ثبت‌نام
+   * دوباره با همان کد ملی/موبایل خودکار حذف و جایگزین می‌شود و در
+   * «پاک‌سازی داده‌های آزمایشی» حذف می‌شود. فقط وقتی حالت نمایشی سرور فعال است معتبر است.
+   */
+  isTest?: boolean;
 }
 
 /** داده‌های ثبت‌نام اولیه نصاب — مدارک بعداً از پنل شخصی ارسال می‌شود */
@@ -58,6 +64,8 @@ export interface InstallerRegistration {
   city: string;
   workHistory: string;
   specialties: string[];
+  /** بیلد 011 — حالت آزمایشی (توضیح در CustomerRegistration.isTest) */
+  isTest?: boolean;
 }
 
 /** داده‌های ثبت‌نام اولیه فروشگاه/همکار — مدارک بعداً از پنل شخصی ارسال می‌شود */
@@ -70,6 +78,8 @@ export interface ShopRegistration {
   nationalId: string;
   city: string;
   shopName: string;
+  /** بیلد 011 — حالت آزمایشی (توضیح در CustomerRegistration.isTest) */
+  isTest?: boolean;
 }
 
 export type RegistrationData = CustomerRegistration | InstallerRegistration | ShopRegistration;

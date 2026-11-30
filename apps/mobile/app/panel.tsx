@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useMemo, useState, type ComponentProps } from "react";
 
 import { AppShell, AppTextField, HonestNotice, PrimaryButton, ROLE_APPEARANCE, StatusChip, type ProfileStatus } from "../src/ui";
@@ -609,7 +609,7 @@ function AdminDashboard({ adminTitle }: { adminTitle: string }) {
 
 export default function PanelScreen() {
   const router = useRouter();
-  const { user, logout } = useSession();
+  const { user, logout, removeRegisteredAccount } = useSession();
   const [docStatus, setDocStatus] = useState<ProfileStatus>("INCOMPLETE");
 
   const adminTitle = useMemo(
@@ -713,6 +713,41 @@ export default function PanelScreen() {
       >
         <Ionicons name="log-out-outline" size={16} color={COLORS.danger} />
         <Text style={styles.logoutWideText}>خروج از حساب</Text>
+      </Pressable>
+
+      {/* بیلد 011 — حذف حساب آزمایشی و ثبت‌نام مجدد (محیط آزمایشی مالک) */}
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => {
+          if (user.source === "registered") {
+            Alert.alert(
+              "حذف کامل حساب",
+              "همه اطلاعات این حساب پاک می‌شود و می‌توانید بلافاصله با همان شماره و کد ملی دوباره ثبت‌نام کنید. ادامه می‌دهید؟",
+              [
+                { text: "انصراف", style: "cancel" },
+                {
+                  text: "بله، حذف کن",
+                  style: "destructive",
+                  onPress: () => {
+                    removeRegisteredAccount(user.phone, user.role);
+                    router.replace("/login");
+                  },
+                },
+              ],
+            );
+          } else {
+            Alert.alert(
+              "حساب ثابت Sandbox",
+              "این حساب آزمایشی ثابت است و حذف نمی‌شود؛ برای تست ثبت‌نام، از تب «ثبت‌نام مستقیم» حساب جدید بسازید یا دکمه «حالت آزمایشی» را روشن بگذارید تا ثبت‌نام دوباره، حساب قبلی را جایگزین کند.",
+            );
+          }
+        }}
+        style={({ pressed }) => [styles.logoutWide, styles.deleteAccountWide, pressed && { opacity: 0.85 }]}
+      >
+        <Ionicons name="trash-outline" size={16} color={COLORS.danger} />
+        <Text style={[styles.logoutWideText, styles.deleteAccountWideText]}>
+          حذف حساب من و ثبت‌نام مجدد
+        </Text>
       </Pressable>
     </AppShell>
   );
@@ -1009,4 +1044,10 @@ const styles = StyleSheet.create({
     borderColor: "#fecaca",
   },
   logoutWideText: { fontSize: 13, fontWeight: "800", color: COLORS.danger },
+  /* بیلد 011 — دکمه حذف حساب من و ثبت‌نام مجدد */
+  deleteAccountWide: {
+    marginTop: SPACING.sm,
+    borderStyle: "dashed",
+  },
+  deleteAccountWideText: { fontSize: 12 },
 });

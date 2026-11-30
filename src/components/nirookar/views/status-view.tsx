@@ -3,7 +3,7 @@
 import { CircleCheck, CircleMinus, CircleX, Database } from "lucide-react";
 
 import type { BuildStatus, MatrixPhase } from "@shared/feature-matrix";
-import { FEATURE_MATRIX, PHASE1_DONE, PHASE1_EXCLUDED, PHASE2_STEP1_DONE, PHASE2_STEP2_DONE, PHASE2_STEP3_DONE, BUILD007_INFRA_DONE, BUILD008_UI_FIXES, BUILD009_BRANDING_DONE, BUILD010_LOGIN_FLOW_FIXES, BUILD010_ACCOUNT_RECOVERY_DONE, PHASE2_STEP4_CUSTOMER_DONE, PHASE2_STEP4_LAYOUT_FIX_DONE } from "@shared/feature-matrix";
+import { FEATURE_MATRIX, PHASE1_DONE, PHASE1_EXCLUDED, PHASE2_STEP1_DONE, PHASE2_STEP2_DONE, PHASE2_STEP3_DONE, BUILD007_INFRA_DONE, BUILD008_UI_FIXES, BUILD009_BRANDING_DONE, BUILD010_LOGIN_FLOW_FIXES, BUILD010_ACCOUNT_RECOVERY_DONE, BUILD011_TEST_SANDBOX_DONE, PHASE2_STEP4_CUSTOMER_DONE, PHASE2_STEP4_LAYOUT_FIX_DONE } from "@shared/feature-matrix";
 
 import { SubPageHeader } from "@/components/nirookar/sub-page-header";
 import { HonestNotice } from "@/components/nirookar/honest-notice";
@@ -69,6 +69,18 @@ export function StatusView() {
         <h2 className="text-base font-extrabold text-brand-navy">بیلد 011 — گام ۴ بخش اول: ویترین مشتری و پنل مشتری</h2>
         <ul className="mt-3 space-y-2">
           {PHASE2_STEP4_CUSTOMER_DONE.map((item) => (
+            <li key={item} className="flex items-start gap-2 text-[13px] leading-6 text-slate-600">
+              <CircleCheck className="mt-1 size-4 shrink-0 text-emerald-600" aria-hidden="true" />
+              {item}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-5">
+        <h2 className="text-base font-extrabold text-brand-navy">بیلد 011 — محیط آزمایشی تست مکرر: حالت آزمایشی، حذف حساب و پاک‌سازی داده‌ها</h2>
+        <ul className="mt-3 space-y-2">
+          {BUILD011_TEST_SANDBOX_DONE.map((item) => (
             <li key={item} className="flex items-start gap-2 text-[13px] leading-6 text-slate-600">
               <CircleCheck className="mt-1 size-4 shrink-0 text-emerald-600" aria-hidden="true" />
               {item}

@@ -125,6 +125,16 @@ export const SANDBOX_ACCOUNTS: readonly SandboxAccount[] = [
   },
 ] as const;
 
+/**
+ * بیلد 011 — کدملی‌های ثابت حساب‌های Sandbox — محافظت‌شده؛ هرگز در ثبت‌نام
+ * آزمایشی جایگزین نمی‌شوند (همگام با حساب‌های واقعی وب که isTest=false دارند).
+ */
+export const SANDBOX_NATIONAL_IDS: Record<string, string[]> = {
+  customer: ["0012345679"],
+  installer: ["3456789122"],
+  shop: ["4567891236"],
+};
+
 /** عنوان فارسی نقش‌های مدیریتی (هماهنگ با admin-rbac) */
 const ADMIN_ROLE_TITLES: Record<AdminRole, string> = {
   super_admin: "مدیر کل",
@@ -160,6 +170,21 @@ interface SessionContextValue {
   login: (user: SessionUser, source?: "sandbox" | "registered") => void;
   register: (user: SessionUser) => void;
   isNationalIdTaken: (role: AppRole, nationalId: string) => boolean;
+  /**
+   * بیلد 011 — ثبت‌نام آزمایشی با جایگزینی: حساب ثبت‌نام‌شده قبلیِ همان نقش با
+   * همان شماره یا همان کدملی حذف و حساب جدید جایگزین می‌شود (محیط تست مالک).
+   * حساب‌های ثابت Sandbox هرگز دست نمی‌خورند.
+   */
+  replaceRegisteredUser: (user: SessionUser) => void;
+  /**
+   * بیلد 011 — حذف حساب ثبت‌نام‌شده خودم (مخصوص «حذف حساب و ثبت‌نام مجدد» پنل).
+   * حساب‌های Sandbox قابل حذف نیستند؛ خروج همزمان انجام می‌شود.
+   */
+  removeRegisteredAccount: (phone: string, role: AppRole) => void;
+  /**
+   * بیلد 011 — پاک‌سازی همه حساب‌های آزمایشی ساخته‌شده در این نشست + خروج.
+   */
+  clearAllRegisteredUsers: () => void;
   /** بیلد 010 — رمز بازنویسی‌شده حساب‌های Sandbox پس از بازیابی (کلید: شماره) */
   sandboxPasswordOverrides: Record<string, string>;
   /**
@@ -186,12 +211,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [registeredUsers, setRegisteredUsers] = useState<RegisteredUser[]>([]);
   /** بیلد 010 — رمز بازنویسی‌شده حساب‌های Sandbox پس از بازیابی (کلید: شماره) */
   const [sandboxPasswordOverrides, setSandboxPasswordOverrides] = useState<Record<string, string>>({});
-  const [usedNationalIds, setUsedNationalIds] = useState<Record<string, string[]>>(() => ({
-    // کدملی حساب‌های Sandbox از ابتدا اشغال است تا قانون یکتایی واقعی تست شود
-    customer: ["0012345679"],
-    installer: ["3456789122"],
-    shop: ["4567891236"],
-  }));
+
+  /**
+   * بیلد 011 — کدملی‌های اشغال به‌صورت مشتق‌شده محاسبه می‌شوند (کدملی‌های ثابت
+   * Sandbox + کدملی حساب‌های ثبت‌نام‌شده فعلی) تا حذف/جایگزینی همیشه همگام بماند.
+   */
+  const usedNationalIds = useMemo(() => {
+    const map: Record<string, string[]> = {
+      customer: [...SANDBOX_NATIONAL_IDS.customer],
+      installer: [...SANDBOX_NATIONAL_IDS.installer],
+      shop: [...SANDBOX_NATIONAL_IDS.shop],
+    };
+    for (const entry of registeredUsers) {
+      if (!map[entry.role]) map[entry.role] = [];
+      const nid = entry.nationalId ?? "";
+      if (nid && !map[entry.role].includes(nid)) map[entry.role].push(nid);
+    }
+    return map;
+  }, [registeredUsers]);
 
   const login = useCallback((next: SessionUser, source: "sandbox" | "registered" = "sandbox") => {
     setUser({ ...next, source });
@@ -201,11 +238,39 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const created: RegisteredUser = { ...next, source: "registered" };
     setUser(created);
     setRegisteredUsers((prev) => [...prev, created]);
-    const listKey = next.role;
-    setUsedNationalIds((prev) => ({
-      ...prev,
-      [listKey]: [...(prev[listKey] ?? []), next.nationalId ?? ""],
-    }));
+  }, []);
+
+  /** بیلد 011 — جایگزینی حساب آزمایشی قبلی (همان نقش + همان شماره یا همان کدملی) */
+  const replaceRegisteredUser = useCallback((next: SessionUser) => {
+    setRegisteredUsers((prev) => {
+      const kept = prev.filter(
+        (entry) =>
+          !(
+            entry.role === next.role &&
+            (entry.phone === next.phone || (entry.nationalId ?? "") === (next.nationalId ?? ""))
+          ),
+      );
+      return [...kept, { ...next, source: "registered" as const }];
+    });
+    setUser({ ...next, source: "registered" });
+  }, []);
+
+  /** بیلد 011 — حذف حساب ثبت‌نام‌شده خودم + خروج (محیط آزمایشی مالک) */
+  const removeRegisteredAccount = useCallback(
+    (phone: string, role: AppRole) => {
+      setRegisteredUsers((prev) =>
+        prev.filter((entry) => !(entry.phone === phone && entry.role === role)),
+      );
+      setUser(null);
+    },
+    [],
+  );
+
+  /** بیلد 011 — پاک‌سازی همه حساب‌های آزمایشی این نشست + خروج */
+  const clearAllRegisteredUsers = useCallback(() => {
+    setRegisteredUsers([]);
+    setSandboxPasswordOverrides({});
+    setUser(null);
   }, []);
 
   const isNationalIdTaken = useCallback(
@@ -278,6 +343,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       sandboxPasswordOverrides,
       login,
       register,
+      replaceRegisteredUser,
+      removeRegisteredAccount,
+      clearAllRegisteredUsers,
       isNationalIdTaken,
       resetPassword,
       verifyResetIdentity,
@@ -290,6 +358,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       sandboxPasswordOverrides,
       login,
       register,
+      replaceRegisteredUser,
+      removeRegisteredAccount,
+      clearAllRegisteredUsers,
       isNationalIdTaken,
       resetPassword,
       verifyResetIdentity,

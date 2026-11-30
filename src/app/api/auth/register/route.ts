@@ -9,7 +9,7 @@ import {
 import { db } from "@/lib/db";
 import { writeAudit } from "@/server/audit";
 import { hashPassword } from "@/server/password";
-import { ensureSeed } from "@/server/seed";
+import { ensureSeed, isDemoModeEnabled } from "@/server/seed";
 import { createSession } from "@/server/session";
 
 /**
@@ -79,6 +79,30 @@ function isUniqueViolation(error: unknown): boolean {
   );
 }
 
+/**
+ * بیلد 011 (دستور مالک): حذف امن حساب آزمایشی قدیمی هنگام ثبت‌نام دوباره.
+ * فقط حساب‌هایی که خودشان «آزمایشی» (isTest=true) هستند جایگزین می‌شوند؛
+ * حساب‌های واقعی هرگز به‌صورت خودکار حذف نمی‌شوند (حتی اگر درخواست آزمایشی باشد).
+ */
+async function deleteReplacedTestAccount(
+  existing: { id: string; isTest: boolean; displayName: string },
+  reason: "SAME_PHONE" | "SAME_NATIONAL_ID",
+): Promise<boolean> {
+  if (!existing.isTest) return false;
+  await db.user.delete({ where: { id: existing.id } });
+  await writeAudit({
+    action: "TEST_ACCOUNT_REPLACED",
+    entityType: "User",
+    entityId: existing.id,
+    details: {
+      displayName: existing.displayName,
+      reason,
+      note: "ثبت‌نام آزمایشی دوباره — حساب آزمایشی قبلی پاک شد",
+    },
+  });
+  return true;
+}
+
 export async function POST(request: Request) {
   await ensureSeed();
 
@@ -98,10 +122,17 @@ export async function POST(request: Request) {
   }
   const registerRole = role as RegisterRole;
 
+  // ── بیلد 011: سوئیچ «حالت آزمایشی» — فقط وقتی حالت نمایشی سرور فعال باشد معتبر است ──
+  const isTest = isDemoModeEnabled() && body.isTest === true;
+
   // ── قفل موبایل به‌ازای هر نقش: تکرار در «همان نقش» ممنوع؛ نقش‌های دیگر آزاد ──
+  //    بیلد 011: در حالت آزمایشی، حساب آزمایشی قبلیِ همان موبایل خودکار حذف و جایگزین می‌شود.
   const existingPhoneSameRole = await db.user.findFirst({ where: { phone, role: registerRole } });
   if (existingPhoneSameRole) {
-    return bad("این شماره قبلاً برای همین نقش ثبت شده است؛ لطفاً وارد شوید.", 409);
+    const replaced = await deleteReplacedTestAccount(existingPhoneSameRole, "SAME_PHONE");
+    if (!replaced) {
+      return bad("این شماره قبلاً برای همین نقش ثبت شده است؛ لطفاً وارد شوید.", 409);
+    }
   }
 
   // ── کد ملی: الزامی و یکتا به‌ازای هر نقش (ترکیب nationalId + role) ──
@@ -113,19 +144,23 @@ export async function POST(request: Request) {
 
   const duplicateUser = await db.user.findFirst({ where: { nationalId, role: registerRole } });
   if (duplicateUser) {
-    // هشدار ادمین فقط برای تکرار در «همان نقش» (دستور مالک — نسخه 0.1.3)
-    await writeAudit({
-      action: "DUPLICATE_NATIONAL_ID_ATTEMPT",
-      entityType: "User",
-      entityId: duplicateUser.id,
-      details: {
-        attemptedRole: registerRole,
-        existingRole: duplicateUser.role,
-        existingName: duplicateUser.displayName,
-        scope: "SAME_ROLE",
-      },
-    });
-    return bad("این کد ملی قبلاً در همین نقش ثبت شده است (هر نقش فقط یک حساب).", 409);
+    // بیلد 011: در حالت آزمایشی، حساب «آزمایشی» قبلیِ همان کد ملی جایگزین می‌شود
+    const replaced = await deleteReplacedTestAccount(duplicateUser, "SAME_NATIONAL_ID");
+    if (!replaced) {
+      // حساب واقعی — هشدار ادمین فقط برای تکرار در «همان نقش» (دستور مالک — نسخه 0.1.3)
+      await writeAudit({
+        action: "DUPLICATE_NATIONAL_ID_ATTEMPT",
+        entityType: "User",
+        entityId: duplicateUser.id,
+        details: {
+          attemptedRole: registerRole,
+          existingRole: duplicateUser.role,
+          existingName: duplicateUser.displayName,
+          scope: "SAME_ROLE",
+        },
+      });
+      return bad("این کد ملی قبلاً در همین نقش ثبت شده است (هر نقش فقط یک حساب).", 409);
+    }
   }
   // پرونده‌های قدیمی همان نقش که کد ملی‌شان فقط در جدول پروفایل است
   if (registerRole === "installer") {
@@ -200,6 +235,7 @@ export async function POST(request: Request) {
           displayName: `${firstName} ${lastName}`.trim(),
           nationalId,
           passwordHash,
+          isTest,
           customerProfile: {
             create: { city, neighborhood: neighborhood || null, photoUrl },
           },
@@ -221,7 +257,7 @@ export async function POST(request: Request) {
       action: "USER_REGISTERED",
       entityType: "CustomerProfile",
       entityId: user.customerProfile?.id ?? null,
-      details: { role: "customer", city, method: authMethod },
+      details: { role: "customer", city, method: authMethod, isTest },
     });
     await createSession(user.id, user.role);
 
@@ -255,6 +291,7 @@ export async function POST(request: Request) {
           displayName: fullName,
           nationalId,
           passwordHash,
+          isTest,
           installerProfile: {
             create: {
               fullName,
@@ -287,6 +324,7 @@ export async function POST(request: Request) {
         city,
         specialties,
         method: authMethod,
+        isTest,
         note: "ثبت‌نام اولیه — مدارک هنوز از پنل شخصی ارسال نشده (INCOMPLETE)",
       },
     });
@@ -320,6 +358,7 @@ export async function POST(request: Request) {
         displayName: shopName,
         nationalId,
         passwordHash,
+        isTest,
         shopProfile: {
           create: {
             shopName,
@@ -351,6 +390,7 @@ export async function POST(request: Request) {
       shopName,
       ownerName,
       method: authMethod,
+      isTest,
       note: "ثبت‌نام اولیه — مدارک هنوز از پنل شخصی ارسال نشده (INCOMPLETE)",
     },
   });
