@@ -119,6 +119,8 @@ export interface ShopOwnProfile {
 export interface CustomerOwnProfile {
   displayName: string;
   phone: string;
+  /** کد ملی — برای نمایش در پنل مشتری (0.1.4) */
+  nationalId: string | null;
   city: string;
   neighborhood: string | null;
   photoUrl: string | null;

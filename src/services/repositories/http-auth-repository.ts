@@ -82,6 +82,15 @@ export class HttpAuthRepository implements AuthRepository {
     });
   }
 
+  /** عکس پروفایل مشتری — PATCH /api/profile (گام ۴ بخش اول) */
+  async updateCustomerPhoto(photoUrl: string | null): Promise<{ photoUrl: string | null }> {
+    const result = await requestJson<{ ok: true; photoUrl: string | null }>("/api/profile", {
+      method: "PATCH",
+      body: JSON.stringify({ photoUrl }),
+    });
+    return { photoUrl: result.photoUrl };
+  }
+
   async me(): Promise<AuthUser | null> {
     const data = await requestJson<{ ok: true; user: AuthUser | null }>("/api/auth");
     return data.user;
