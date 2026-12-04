@@ -63,7 +63,12 @@ export interface InstallerRegistration {
   nationalId: string;
   city: string;
   workHistory: string;
-  specialties: string[];
+  /** بیلد 013 — شغل اصلی از رجیستری مشاغل ساختمانی (الزامی) */
+  mainTrade: string;
+  /** بیلد 013 — تا ۲ شغل فرعی از رجیستری (اختیاری) */
+  secondaryTrades?: string[];
+  /** تخصص‌های قدیمی — دیگر الزامی نیستند (سازگاری با جریان OTP قدیمی) */
+  specialties?: string[];
   /** بیلد 011 — حالت آزمایشی (توضیح در CustomerRegistration.isTest) */
   isTest?: boolean;
 }
@@ -109,6 +114,13 @@ export type ApiError = { ok: false; error: string };
 
 /* ── پروفایل شخصی (پنل کاربر) ── */
 
+/** روزشمار عضویت در پاسخ پروفایل — بیلد 013 */
+export interface MemberSinceData {
+  jalaliDate: string;
+  durationText: string;
+  totalDays: number;
+}
+
 export interface InstallerOwnProfile {
   fullName: string;
   phone: string;
@@ -116,6 +128,22 @@ export interface InstallerOwnProfile {
   city: string;
   workHistory: string;
   specialties: string[];
+  /** بیلد 013 — شغل اصلی از رجیستری مشاغل (null یعنی پرونده قدیمی؛ با انتخاب در پنل پر می‌شود) */
+  mainTrade: string | null;
+  /** بیلد 013 — تا ۲ شغل فرعی */
+  secondaryTrades: string[];
+  /** بیلد 013 — سه شاخص اعتبار ۰ تا ۱۰۰ (null یعنی هنوز ثبت نشده) */
+  punctualityScore: number | null;
+  satisfactionScore: number | null;
+  qualityScore: number | null;
+  /** ستاره و برچسب اعتبار محاسبه‌شده موتور مشترک */
+  trustScore: number;
+  trustLabel: string;
+  trustStars: number;
+  /** روزشمار عضویت — بیلد 013 */
+  memberSince: MemberSinceData;
+  /** تعداد نمونه‌کار ثبت‌شده */
+  portfolioCount: number;
   postalCode: string | null;
   residenceAddress: string | null;
   sheba: string | null;

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { SPECIALTY_KEYS } from "@shared/specialties";
+import { validateInstallerTrades } from "@shared/trades";
 import {
   isValidIranianNationalId,
   isValidMobile,
@@ -305,11 +306,17 @@ export async function POST(request: Request) {
     const historyCheck = validateRequiredText(workHistory, 10);
     if (!historyCheck.ok) return bad("سابقه کار و فروشگاه‌های محل فعالیت قبلی باید کامل وارد شود.");
 
+    // بیلد 013 — شغل اصلی الزامی از رجیستری مشاغل + حداکثر ۲ شغل فرعی
+    const rawMainTrade = typeof body.mainTrade === "string" ? body.mainTrade.trim() : "";
+    const rawSecondary = Array.isArray(body.secondaryTrades) ? body.secondaryTrades : [];
+    const tradesCheck = validateInstallerTrades(rawMainTrade, rawSecondary.map((key) => String(key)));
+    if (!tradesCheck.ok) return bad(tradesCheck.error);
+
+    // تخصص‌های قدیمی دیگر الزامی نیستند؛ اگر آمدند برای گارانتی دسته‌ای ذخیره می‌شوند
     const rawSpecialties = Array.isArray(body.specialties) ? body.specialties : [];
     const specialties = rawSpecialties
       .map((key) => String(key))
       .filter((key) => SPECIALTY_KEYS.includes(key));
-    if (!specialties.length) return bad("حداقل یک تخصص را انتخاب کنید.");
 
     let user;
     try {
@@ -329,6 +336,8 @@ export async function POST(request: Request) {
               workHistory,
               specialties: JSON.stringify(specialties),
               status: "INCOMPLETE",
+              mainTrade: tradesCheck.mainTrade,
+              secondaryTrades: JSON.stringify(tradesCheck.secondaryTrades),
             },
           },
         },
@@ -351,7 +360,8 @@ export async function POST(request: Request) {
       details: {
         role: "installer",
         city,
-        specialties,
+        mainTrade: tradesCheck.mainTrade,
+        secondaryTrades: tradesCheck.secondaryTrades,
         method: authMethod,
         isTest,
         note: "ثبت‌نام اولیه — مدارک هنوز از پنل شخصی ارسال نشده (INCOMPLETE)",

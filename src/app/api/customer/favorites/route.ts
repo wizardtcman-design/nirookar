@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
+import type { PlatformSettings } from "@shared/platform-settings";
 import { db } from "@/lib/db";
 import { writeAudit } from "@/server/audit";
 import { getSessionUser } from "@/server/session";
+import { loadPlatformSettings, membershipFromCreatedAt, parseSecondaryTrades, parseSpecialties, ratingForProfile } from "@/server/installer-view";
 import type { ShowcaseInstallerCard } from "@/types/showcase";
 
 /**
@@ -15,37 +17,54 @@ import type { ShowcaseInstallerCard } from "@/types/showcase";
 
 const FORBIDDEN_MESSAGE = "نصاب‌های منتخب فقط برای حساب‌های مشتری فعال است.";
 
-function toCard(profile: {
-  id: string;
-  fullName: string;
-  specialties: string;
-  bio: string | null;
-  experienceYears: number | null;
-  rating: number | null;
-  ratingCount: number | null;
-  completedJobs: number | null;
-  collateralVerified: boolean;
-  affiliatedShopName: string | null;
-}): ShowcaseInstallerCard {
-  let specialties: string[] = [];
-  try {
-    const parsed: unknown = JSON.parse(profile.specialties);
-    if (Array.isArray(parsed)) specialties = parsed.map(String);
-  } catch {
-    specialties = [];
-  }
+function toCard(
+  profile: {
+    id: string;
+    fullName: string;
+    specialties: string;
+    bio: string | null;
+    experienceYears: number | null;
+    rating: number | null;
+    ratingCount: number | null;
+    completedJobs: number | null;
+    collateralVerified: boolean;
+    affiliatedShopName: string | null;
+    mainTrade: string | null;
+    secondaryTrades: string | null;
+    punctualityScore: number | null;
+    satisfactionScore: number | null;
+    qualityScore: number | null;
+  },
+  userCreatedAt: Date,
+  settings: PlatformSettings,
+): ShowcaseInstallerCard {
+  const specialties = parseSpecialties(profile.specialties);
+  const rating = ratingForProfile(profile, settings);
+  const membership = membershipFromCreatedAt(userCreatedAt);
 
   return {
     id: profile.id,
     fullName: profile.fullName,
     specialties,
-    rating: profile.rating ?? 0,
+    mainTrade: profile.mainTrade,
+    secondaryTrades: parseSecondaryTrades(profile.secondaryTrades),
+    punctualityScore: profile.punctualityScore,
+    satisfactionScore: profile.satisfactionScore,
+    qualityScore: profile.qualityScore,
+    rating: rating.stars,
+    trustScore: rating.score,
+    trustLabel: rating.label,
     ratingCount: profile.ratingCount ?? 0,
     completedJobs: profile.completedJobs ?? 0,
     collateralVerified: profile.collateralVerified,
     affiliatedShopName: profile.affiliatedShopName,
     experienceYears: profile.experienceYears,
     bio: profile.bio,
+    memberSince: {
+      jalaliDate: membership.jalaliDate,
+      durationText: membership.durationText,
+      totalDays: membership.totalDays,
+    },
   };
 }
 
@@ -68,9 +87,11 @@ export async function GET() {
   const guard = await requireCustomer();
   if ("error" in guard) return guard.error;
 
+  const settings = await loadPlatformSettings();
+
   const favorites = await db.favoriteInstaller.findMany({
     where: { userId: guard.session.id },
-    include: { installerProfile: true },
+    include: { installerProfile: { include: { user: { select: { createdAt: true } } } } },
     orderBy: { createdAt: "desc" },
   });
 
@@ -78,7 +99,9 @@ export async function GET() {
     ok: true,
     favorites: favorites
       .filter((favorite) => favorite.installerProfile.status === "ACTIVE")
-      .map((favorite) => toCard(favorite.installerProfile)),
+      .map((favorite) =>
+        toCard(favorite.installerProfile, favorite.installerProfile.user.createdAt, settings),
+      ),
   });
 }
 

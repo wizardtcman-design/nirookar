@@ -1,22 +1,24 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useMemo, useState, type ComponentProps } from "react";
+import { useMemo, useState, type ComponentProps, type ReactNode } from "react";
+import { tradeLabels } from "../src/use-auth-form";
 
 import { AppShell, AppTextField, HonestNotice, PrimaryButton, ROLE_APPEARANCE, StatusChip, type ProfileStatus } from "../src/ui";
 import { COLORS, RADII, SPACING } from "../src/theme";
 import { getRoleTitle, isAdminRole, useSession, type RegisteredUser } from "../src/session";
+import { InstallerDashboard } from "../src/installer-panel";
 import {
   InstallerCard,
   InstallerStarRow,
   MOBILE_PROMO_BANNER,
-  filterInstallersByCategoryKey,
+  filterInstallersByTradeKey,
   installerSpecialtiesLine,
   useShowcase,
 } from "../src/showcase";
 import { specialtyLabels } from "../src/use-auth-form";
 import { validatePostalCode, validateRequiredText, validateSheba, type FieldValidation } from "@shared/validation";
-import { CITY_FALLBACK_LABEL, DECOR_SERVICE_CATEGORIES, toPersianDigits } from "@shared/installer-catalog";
+import { CITY_FALLBACK_LABEL, SHOWCASE_FILTER_CATEGORIES, toPersianDigits } from "@shared/installer-catalog";
 import { DEFAULT_PLATFORM_SETTINGS } from "@shared/platform-settings";
 
 /**
@@ -131,7 +133,7 @@ function CustomerDashboard({ user }: { user: RegisteredUser }) {
 
   // ویترین — همان جدول رقابت ستاره‌ای که قبلاً در صفحه خانه بود؛ حالا داخل پنل مشتری
   const [categoryKey, setCategoryKey] = useState<string>("all");
-  const filteredInstallers = useMemo(() => filterInstallersByCategoryKey(categoryKey), [categoryKey]);
+  const filteredInstallers = useMemo(() => filterInstallersByTradeKey(categoryKey), [categoryKey]);
 
   // وضعیت اعتبار اقساطی — کاملاً پویا از تنظیمات پلتفرم (صفر هاردکد)
   const bnplEnabled = DEFAULT_PLATFORM_SETTINGS.bnplEnabled;
@@ -193,7 +195,7 @@ function CustomerDashboard({ user }: { user: RegisteredUser }) {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.categoryBar}
             >
-              {DECOR_SERVICE_CATEGORIES.map((category) => {
+              {SHOWCASE_FILTER_CATEGORIES.map((category) => {
                 const isActive = category.key === categoryKey;
                 return (
                   <Pressable
@@ -208,7 +210,7 @@ function CustomerDashboard({ user }: { user: RegisteredUser }) {
                     ]}
                   >
                     <Text style={[styles.categoryPillText, isActive && styles.categoryPillTextActive]}>
-                      {category.label}
+                      {category.emoji ? `${category.emoji} ` : ""}{category.label}
                     </Text>
                   </Pressable>
                 );
@@ -655,7 +657,7 @@ export default function PanelScreen() {
   const roleLabel = isInstaller ? "نصاب" : isShop ? "فروشگاه" : "مشتری";
 
   const profileExtra = isInstaller
-    ? `تخصص‌ها: ${user.specialtyKeys?.length ? specialtyLabels(user.specialtyKeys) : "—"}\nسابقه: ${user.experience ?? "—"}`
+    ? `شغل‌ها: ${user.mainTrade ? tradeLabels(user.mainTrade, user.secondaryTrades) : "—"}\nسابقه: ${user.experience ?? "—"}`
     : isShop
       ? `نام فروشگاه: ${user.shopName ?? user.displayName}`
       : user.nationalId
@@ -672,7 +674,20 @@ export default function PanelScreen() {
         extra={profileExtra}
       />
 
-      {isInstaller || isShop ? (
+      {isInstaller ? (
+        <InstallerDashboard
+          user={user}
+          docStatus={docStatus}
+          documentsCard={
+            <DocumentsCard
+              roleLabel={roleLabel}
+              status={docStatus}
+              onSubmit={() => setDocStatus("PENDING_VERIFICATION")}
+              onSimulateApproval={() => setDocStatus("ACTIVE")}
+            />
+          }
+        />
+      ) : isShop ? (
         <DocumentsCard
           roleLabel={roleLabel}
           status={docStatus}
@@ -683,12 +698,6 @@ export default function PanelScreen() {
         <CustomerDashboard user={user} />
       )}
 
-      {isInstaller ? (
-        <UpcomingSection
-          title="فرصت‌های کاری نصاب"
-          items={["دریافت سفارش‌های نزدیک به محل سکونت", "تقویم کاری و پذیرش سانس", "تسویه هفتگی به شبا تأییدشده"]}
-        />
-      ) : null}
       {isShop ? (
         <UpcomingSection
           title="مدیریت غرفه فروشگاه"

@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useState } from "react";
 
 import { AppShell, HonestNotice, PrimaryButton } from "../src/ui";
@@ -10,10 +10,14 @@ import {
   InstallerBadges,
   InstallerStarRow,
   getInstallerByShowcaseId,
+  installerMembershipLine,
   installerSpecialtiesLine,
+  installerTradesLine,
   useShowcase,
 } from "../src/showcase";
 import { CITY_FALLBACK_LABEL, COLLUSION_LOCK_MESSAGE, toPersianDigits } from "@shared/installer-catalog";
+import { getTradeEmoji, getTradeLabel } from "@shared/trades";
+import { calculateInstallerRating, TRUST_SCORE_FA } from "@shared/rating";
 import { DEFAULT_PLATFORM_SETTINGS } from "@shared/platform-settings";
 
 /**
@@ -56,6 +60,21 @@ export default function InstallerScreen() {
   const isCustomer = user?.role === "customer";
   const favorite = isFavorite(installer.showcaseId);
 
+  // بیلد 013 — ستاره و شاخص‌های اعتبار با موتور مشترک و تنظیمات پلتفرم
+  const trustRating = calculateInstallerRating(
+    {
+      punctualityScore: installer.punctualityScore,
+      satisfactionScore: installer.satisfactionScore,
+      qualityScore: installer.qualityScore,
+    },
+    DEFAULT_PLATFORM_SETTINGS,
+  );
+  const trustItems = [
+    { key: TRUST_SCORE_FA.punctuality, value: installer.punctualityScore },
+    { key: TRUST_SCORE_FA.satisfaction, value: installer.satisfactionScore },
+    { key: TRUST_SCORE_FA.quality, value: installer.qualityScore },
+  ] as const;
+
   // گارانتی نصب — کاملاً پویا از تنظیمات پلتفرم؛ هیچ ماه هاردکد نشده است
   const warrantyMonths = DEFAULT_PLATFORM_SETTINGS.warrantyCategories.length
     ? Math.max(...DEFAULT_PLATFORM_SETTINGS.warrantyCategories.map((category) => category.months))
@@ -87,8 +106,12 @@ export default function InstallerScreen() {
           <Ionicons name="person" size={30} color={COLORS.navy} />
         </View>
         <Text style={styles.fullName}>{installer.fullName}</Text>
+        {/* بیلد 013 — شغل از رجیستری مشاغل */}
+        <Text style={styles.tradesLine}>{installerTradesLine(installer)}</Text>
+        {/* بیلد 013 — روزشمار عضویت */}
+        <Text style={styles.membershipLine}>{installerMembershipLine(installer)}</Text>
         <Text style={styles.specialtiesLine}>{installerSpecialtiesLine(installer)}</Text>
-        <InstallerStarRow rating={installer.rating} ratingCount={installer.ratingCount} />
+        <InstallerStarRow rating={trustRating.stars} ratingCount={installer.ratingCount} />
         <View style={styles.headerStatsRow}>
           <Text style={styles.headerStat}>📦 {toPersianDigits(installer.completedJobs)} نصب موفق</Text>
           <Text style={styles.headerStat}>🕐 سابقه {toPersianDigits(installer.experienceYears)} سال</Text>
@@ -113,6 +136,31 @@ export default function InstallerScreen() {
         </Text>
       </View>
 
+      {/* ۳-ب) شاخص‌های اعتبار — Trust Score Engine (بیلد 013) */}
+      <View style={styles.sectionCard}>
+        <View style={styles.sectionHeaderRow}>
+          <Ionicons name="star" size={16} color="#f59e0b" />
+          <Text style={styles.sectionTitle}>شاخص‌های اعتبار</Text>
+          <Text style={styles.trustScoreBadge}>
+            {trustRating.label} — {toPersianDigits(trustRating.score)} از ۱۰۰
+          </Text>
+        </View>
+        <View style={styles.trustBars}>
+          {trustItems.map((item) => (
+            <View key={item.key} style={styles.trustRow}>
+              <Text style={styles.trustLabel}>{item.key}</Text>
+              <View style={styles.trustTrack}>
+                <View style={[styles.trustFill, { width: `${Math.min(100, Math.max(0, item.value))}%` }]} />
+              </View>
+              <Text style={styles.trustValue}>{toPersianDigits(item.value)}٪</Text>
+            </View>
+          ))}
+        </View>
+        <Text style={styles.trustNote}>
+          ستاره با میانگین وزن‌دار سه شاخص بالا محاسبه می‌شود؛ وزن‌ها از تنظیمات پنل مدیریت خوانده می‌شود.
+        </Text>
+      </View>
+
       {/* ۴) کارت قفل ضد تبانی — اجباری و برجسته */}
       <View style={styles.collusionLockCard}>
         <View style={styles.collusionLockHeader}>
@@ -131,7 +179,7 @@ export default function InstallerScreen() {
         </View>
       ) : null}
 
-      {/* ۶) نمونه‌کارها */}
+      {/* ۶) نمونه‌کارها — گالری واقعی با تصاویر فشرده‌شده ۲۰۰KB (بیلد 013) */}
       <View style={styles.sectionCard}>
         <View style={styles.sectionHeaderRow}>
           <Ionicons name="images-outline" size={16} color={COLORS.navy} />
@@ -140,11 +188,22 @@ export default function InstallerScreen() {
         <View style={styles.portfolioList}>
           {installer.portfolio.map((item) => (
             <View key={item.title} style={styles.portfolioItem}>
-              <View style={styles.portfolioIconWrap}>
-                <Ionicons name="images-outline" size={14} color={COLORS.tealDark} />
-              </View>
-              <View style={styles.portfolioTextWrap}>
-                <Text style={styles.portfolioTitle}>{item.title}</Text>
+              {item.imageUrl ? (
+                <Image source={{ uri: item.imageUrl }} style={styles.portfolioImage} resizeMode="cover" />
+              ) : (
+                <View style={styles.portfolioPlaceholder}>
+                  <Text style={styles.portfolioPlaceholderEmoji}>{getTradeEmoji(item.tradeId ?? "") || "📸"}</Text>
+                </View>
+              )}
+              <View style={styles.portfolioBody}>
+                <View style={styles.portfolioHeadRow}>
+                  <Text style={styles.portfolioTitle}>{item.title}</Text>
+                  {item.tradeId ? (
+                    <Text style={styles.portfolioTrade}>
+                      {getTradeEmoji(item.tradeId)} {getTradeLabel(item.tradeId)}
+                    </Text>
+                  ) : null}
+                </View>
                 <Text style={styles.portfolioDescription}>{item.description}</Text>
               </View>
             </View>
@@ -236,7 +295,19 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   fullName: { fontSize: 18, fontWeight: "900", color: COLORS.navy, textAlign: "center" },
+  tradesLine: { fontSize: 12.5, fontWeight: "800", color: COLORS.tealDark, textAlign: "center" },
+  membershipLine: { fontSize: 11, color: COLORS.textMuted, textAlign: "center" },
   specialtiesLine: { fontSize: 12, lineHeight: 19, color: COLORS.textSecondary, textAlign: "center" },
+
+  /* شاخص‌های اعتبار */
+  trustScoreBadge: { fontSize: 11, fontWeight: "900", color: COLORS.tealDark },
+  trustBars: { gap: 8 },
+  trustRow: { flexDirection: "row-reverse", alignItems: "center", gap: 8 },
+  trustLabel: { width: 84, fontSize: 11.5, fontWeight: "700", color: COLORS.textSecondary, textAlign: "right" },
+  trustTrack: { flex: 1, height: 9, borderRadius: 999, backgroundColor: COLORS.slateLight, overflow: "hidden" },
+  trustFill: { height: "100%", borderRadius: 999, backgroundColor: COLORS.teal },
+  trustValue: { width: 44, fontSize: 11.5, fontWeight: "900", color: COLORS.navy, textAlign: "left" },
+  trustNote: { fontSize: 10.5, lineHeight: 17, color: COLORS.textMuted, textAlign: "right" },
   headerStatsRow: { flexDirection: "row-reverse", flexWrap: "wrap", justifyContent: "center", gap: SPACING.md },
   headerStat: { fontSize: 12, fontWeight: "700", color: COLORS.navy },
 
@@ -291,23 +362,30 @@ const styles = StyleSheet.create({
   /* نمونه‌کارها */
   portfolioList: { gap: SPACING.sm + 2 },
   portfolioItem: {
-    flexDirection: "row-reverse",
-    alignItems: "flex-start",
-    gap: SPACING.sm + 2,
-    backgroundColor: COLORS.slateLight,
     borderRadius: RADII.md,
-    padding: SPACING.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.white,
+    overflow: "hidden",
   },
-  portfolioIconWrap: {
-    width: 30,
-    height: 30,
-    borderRadius: RADII.md,
+  portfolioImage: { width: "100%", height: 160 },
+  portfolioPlaceholder: {
+    width: "100%",
+    height: 92,
     backgroundColor: COLORS.tealLight,
     alignItems: "center",
     justifyContent: "center",
   },
-  portfolioTextWrap: { flex: 1, minWidth: 0, gap: 3 },
-  portfolioTitle: { fontSize: 13, fontWeight: "800", color: COLORS.navy, textAlign: "right" },
+  portfolioPlaceholderEmoji: { fontSize: 26 },
+  portfolioBody: { padding: SPACING.md, gap: 4 },
+  portfolioHeadRow: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  portfolioTrade: { fontSize: 10.5, fontWeight: "800", color: COLORS.tealDark },
+  portfolioTitle: { fontSize: 13, fontWeight: "800", color: COLORS.navy, flex: 1, minWidth: 0, textAlign: "right" },
   portfolioDescription: { fontSize: 11, lineHeight: 18, color: COLORS.textSecondary, textAlign: "right" },
 
   /* نظرات */

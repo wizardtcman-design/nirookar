@@ -7,6 +7,9 @@ import {
   COLLATERAL_BADGE_LABEL,
   toPersianDigits,
 } from "@shared/installer-catalog";
+import { formatTradesLine, getTradeLabel } from "@shared/trades";
+import { TRUST_SCORE_FA, type TrustScoreKey } from "@shared/rating";
+import type { MemberSinceData } from "@/types/showcase";
 
 import { cn } from "@/lib/utils";
 import { getSpecialtyLabel } from "@shared/specialties";
@@ -81,4 +84,97 @@ export function SpecialtyLabels({ specialties }: { specialties: readonly string[
       {specialties.map((key) => getSpecialtyLabel(key)).join("، ")}
     </span>
   );
+}
+
+/* ── بیلد 013 — مشاغل ساختمانی، روزشمار عضویت و شاخص‌های اعتبار ── */
+
+/** چیپ شغل اصلی + شغل‌های فرعی از رجیستری مشاغل */
+export function TradeChip({
+  mainTrade,
+  secondaryTrades = [],
+  className,
+}: {
+  mainTrade: string | null;
+  secondaryTrades?: readonly string[];
+  className?: string;
+}) {
+  if (!mainTrade) return null;
+  const line = formatTradesLine(mainTrade, secondaryTrades);
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 rounded-full border border-brand-teal/25 bg-brand-teal-light/70 px-2.5 py-0.5 text-[11px] font-extrabold text-brand-teal-dark",
+        className,
+      )}
+    >
+      🔧 {line}
+    </span>
+  );
+}
+
+/** خط روزشمار عضویت — «⏳ عضو نیروکار از ۴۷ روز پیش» */
+export function MemberSinceLine({ memberSince }: { memberSince: MemberSinceData }) {
+  return <span className="text-[11px] font-semibold text-slate-400">{memberSince.durationText}</span>;
+}
+
+interface TrustScoresInput {
+  punctualityScore: number | null;
+  satisfactionScore: number | null;
+  qualityScore: number | null;
+}
+
+/** نوار پیشرفت سه شاخص اعتبار — خوش‌قولی / رضایت مشتری / کیفیت کار */
+export function TrustScoreBars({ scores, compact }: { scores: TrustScoresInput; compact?: boolean }) {
+  const items: { key: TrustScoreKey; value: number | null }[] = [
+    { key: "punctuality", value: scores.punctualityScore },
+    { key: "satisfaction", value: scores.satisfactionScore },
+    { key: "quality", value: scores.qualityScore },
+  ];
+  return (
+    <div className={cn("w-full space-y-2", compact && "space-y-1.5")}>
+      {items.map((item) => {
+        const value = item.value ?? 0;
+        return (
+          <div key={item.key} className="flex items-center gap-2">
+            <span className={cn("shrink-0 font-bold text-slate-600", compact ? "text-[10.5px]" : "text-[11.5px]")}>
+              {TRUST_SCORE_FA[item.key]}
+            </span>
+            <div
+              role="progressbar"
+              aria-valuenow={item.value ?? 0}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label={`${TRUST_SCORE_FA[item.key]}: ${item.value ?? "ثبت‌نشده"} از ۱۰۰`}
+              className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100"
+            >
+              <div
+                className={cn(
+                  "h-full rounded-full transition-all",
+                  item.value === null
+                    ? "bg-slate-300"
+                    : value >= 85
+                      ? "bg-emerald-500"
+                      : value >= 70
+                        ? "bg-brand-teal"
+                        : value >= 50
+                          ? "bg-amber-400"
+                          : "bg-rose-400",
+                )}
+                style={{ width: `${Math.min(100, Math.max(0, value))}%` }}
+              />
+            </div>
+            <span className={cn("shrink-0 font-black text-brand-navy", compact ? "text-[10.5px]" : "text-[11.5px]")}>
+              {item.value === null ? "—" : `${toPersianDigits(value)}٪`}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** برچسب کوتاه شغل برای کارت‌ها */
+export function TradeShortLabel({ tradeKey }: { tradeKey: string | null }) {
+  if (!tradeKey) return null;
+  return <span className="text-[11px] font-bold text-slate-500">{getTradeLabel(tradeKey)}</span>;
 }

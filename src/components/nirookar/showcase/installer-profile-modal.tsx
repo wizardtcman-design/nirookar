@@ -9,17 +9,21 @@ import {
   CITY_FALLBACK_LABEL,
   toPersianDigits,
 } from "@shared/installer-catalog";
+import { getTradeEmoji, getTradeLabel } from "@shared/trades";
 
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/hooks/use-auth";
 import { showcaseApi } from "@/services/showcase-api";
 import type { ShowcaseInstallerProfile } from "@/types/showcase";
+import { cn } from "@/lib/utils";
 
 import {
   AffiliatedShopBadge,
   CollateralBadge,
   SpecialtyLabels,
   StarRating,
+  TradeChip,
+  TrustScoreBars,
 } from "./installer-badges";
 
 interface InstallerProfileModalProps {
@@ -145,7 +149,11 @@ export function InstallerProfileModal({
                     سابقه {toPersianDigits(profile.experienceYears)} سال
                   </span>
                 ) : null}
+                {/* بیلد 013 — روزشمار عضویت */}
+                <span className="text-[11px] font-semibold text-slate-400">{profile.memberSince.durationText}</span>
               </div>
+              {/* بیلد 013 — شغل از رجیستری مشاغل */}
+              <TradeChip mainTrade={profile.mainTrade} secondaryTrades={profile.secondaryTrades} />
               <SpecialtyLabels specialties={profile.specialties} />
               {(profile.collateralVerified || profile.affiliatedShopName) && (
                 <div className="flex flex-wrap gap-1.5 pt-1">
@@ -154,6 +162,32 @@ export function InstallerProfileModal({
                 </div>
               )}
             </div>
+
+            {/* بیلد 013 — شاخص‌های اعتبار (Trust Score Engine) */}
+            <section className="space-y-2 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-[13px] font-black text-brand-navy">شاخص‌های اعتبار</h3>
+                <span
+                  className={cn(
+                    "rounded-full px-2.5 py-1 text-[11px] font-extrabold",
+                    profile.trustScore >= 85
+                      ? "bg-emerald-50 text-emerald-700"
+                      : profile.trustScore >= 70
+                        ? "bg-brand-teal-light text-brand-teal-dark"
+                        : "bg-amber-50 text-amber-700",
+                  )}
+                >
+                  {profile.trustLabel} — {toPersianDigits(profile.trustScore)} از ۱۰۰
+                </span>
+              </div>
+              <TrustScoreBars
+                scores={{
+                  punctualityScore: profile.punctualityScore,
+                  satisfactionScore: profile.satisfactionScore,
+                  qualityScore: profile.qualityScore,
+                }}
+              />
+            </section>
 
             {/* بیوگرافی و سابقه */}
             {profile.bio ? (
@@ -190,7 +224,7 @@ export function InstallerProfileModal({
               </div>
             </div>
 
-            {/* نمونه‌کارها */}
+            {/* نمونه‌کارها — گالری واقعی با تصاویر فشرده‌شده ۲۰۰KB (بیلد 013) */}
             {profile.portfolio.length > 0 ? (
               <section className="space-y-2">
                 <h3 className="text-[13px] font-black text-brand-navy">نمونه‌کارها</h3>
@@ -198,10 +232,34 @@ export function InstallerProfileModal({
                   {profile.portfolio.map((item) => (
                     <div
                       key={item.id}
-                      className="rounded-2xl border border-slate-200/80 bg-brand-slate-light/60 p-3.5"
+                      className="overflow-hidden rounded-2xl border border-slate-200/80 bg-brand-slate-light/60"
                     >
-                      <p className="text-[13px] font-extrabold text-brand-navy">{item.title}</p>
-                      <p className="mt-1 text-[12px] leading-6 text-slate-600">{item.description}</p>
+                      {item.imageUrl ? (
+                        <img
+                          src={item.imageUrl}
+                          alt={`نمونه‌کار ${item.title}`}
+                          className="h-44 w-full object-cover"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <div
+                          aria-hidden="true"
+                          className="flex h-28 w-full items-center justify-center bg-gradient-to-l from-brand-teal-light via-brand-slate-light to-slate-200"
+                        >
+                          <span className="text-3xl">{getTradeEmoji(item.tradeId ?? "") || "📸"}</span>
+                        </div>
+                      )}
+                      <div className="p-3.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-[13px] font-extrabold text-brand-navy">{item.title}</p>
+                          {item.tradeId ? (
+                            <span className="shrink-0 rounded-full border border-brand-teal/25 bg-brand-teal-light/70 px-2 py-0.5 text-[10px] font-bold text-brand-teal-dark">
+                              {getTradeEmoji(item.tradeId)} {getTradeLabel(item.tradeId)}
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="mt-1 text-[12px] leading-6 text-slate-600">{item.description}</p>
+                      </div>
                     </div>
                   ))}
                 </div>

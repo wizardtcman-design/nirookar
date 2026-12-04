@@ -34,5 +34,7 @@ export async function GET() {
       : null,
     // سوئیچ جریان احراز هویت: false → ورود/ثبت‌نام با رمز عبور، true → کد تأیید
     otpEnabled: settings.otpEnabled,
+    // بیلد 013 — حداکثر نمونه‌کار نصاب (پویا از تنظیمات ادمین؛ هیچ عدد هاردکد نیست)
+    maxPortfolioItems: settings.maxPortfolioItems,
   });
 }

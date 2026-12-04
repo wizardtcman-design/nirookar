@@ -7,8 +7,9 @@ import type { ShowcaseInstallerCard } from "@/types/showcase";
 import {
   AffiliatedShopBadge,
   CollateralBadge,
-  SpecialtyLabels,
+  MemberSinceLine,
   StarRating,
+  TradeChip,
 } from "./installer-badges";
 import { toPersianDigits } from "@shared/installer-catalog";
 import { cn } from "@/lib/utils";
@@ -30,11 +31,12 @@ const RANK_STYLES: Record<number, string> = {
 };
 
 /**
- * کارت نصاب در جدول رقابت ستاره‌ای — گام ۴ بخش اول (0.1.4).
+ * کارت نصاب در جدول رقابت ستاره‌ای — گام ۴ بخش اول (0.1.4) + بیلد 013.
  *
- * رتبه، امتیاز ستاره‌ای، تعداد نصب موفق، نشان طلایی «دارای ضمانت سفته در
- * انبار» و برچسب «نصاب منتخب فروشگاه». کلیک روی کارت، پروفایل عمومی را باز
- * می‌کند؛ هیچ داده تماسی روی کارت نیست (قانون ضد تبانی).
+ * رتبه، ستاره موتور رتبه‌بندی (میانگین وزن‌دار سه شاخص اعتبار)، شغل از
+ * رجیستری مشاغل، روزشمار عضویت، تعداد نصب موفق، نشان طلایی «دارای ضمانت
+ * سفته در انبار» و برچسب «نصاب منتخب فروشگاه». کلیک روی کارت، پروفایل عمومی
+ * را باز می‌کند؛ هیچ داده تماسی روی کارت نیست (قانون ضد تبانی).
  */
 export function InstallerCard({ installer, rank, onOpen, favorited }: InstallerCardProps) {
   return (
@@ -72,7 +74,10 @@ export function InstallerCard({ installer, rank, onOpen, favorited }: InstallerC
               </span>
             ) : null}
           </div>
-          <SpecialtyLabels specialties={installer.specialties} />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <TradeChip mainTrade={installer.mainTrade} secondaryTrades={installer.secondaryTrades} />
+            <MemberSinceLine memberSince={installer.memberSince} />
+          </div>
           <StarRating rating={installer.rating} ratingCount={installer.ratingCount} />
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-slate-500">
             <span className="flex items-center gap-1">
@@ -82,6 +87,18 @@ export function InstallerCard({ installer, rank, onOpen, favorited }: InstallerC
             {installer.experienceYears ? (
               <span>سابقه {toPersianDigits(installer.experienceYears)} سال</span>
             ) : null}
+            <span
+              className={cn(
+                "rounded-full px-2 py-0.5 text-[10.5px] font-extrabold",
+                installer.trustScore >= 85
+                  ? "bg-emerald-50 text-emerald-700"
+                  : installer.trustScore >= 70
+                    ? "bg-brand-teal-light text-brand-teal-dark"
+                    : "bg-amber-50 text-amber-700",
+              )}
+            >
+              اعتبار: {installer.trustLabel} — {toPersianDigits(installer.trustScore)} از ۱۰۰
+            </span>
           </div>
         </div>
 

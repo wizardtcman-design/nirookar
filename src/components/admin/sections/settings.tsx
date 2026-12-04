@@ -265,6 +265,81 @@ export function SettingsSection({ role }: { role: AdminRole }) {
         </div>
       </SettingsCard>
 
+      {/* ── مدل رتبه‌بندی نصاب (Trust Score Engine) — بیلد 013 ── */}
+      <SettingsCard title="مدل رتبه‌بندی نصاب (شاخص‌های اعتبار و ستاره)" live>
+        <p className="mb-4 rounded-xl bg-brand-teal-light/60 p-3 text-[11px] leading-6 text-brand-teal-dark">
+          ستاره هر نصاب با موتور مشترک از میانگین وزن‌دار سه شاخص زیر محاسبه می‌شود؛
+          وزن‌ها و آستانه‌ها ۱۰۰٪ از همین بخش مدیریت می‌شود (بدون هیچ عدد هاردکد) و تغییر وزن‌ها بلافاصله روی ستاره همه نصاب‌ها اعمال می‌گردد.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <NumberField
+            id="rating-punctuality"
+            label="وزن خوش‌قولی (۰ تا ۱)"
+            value={settings.ratingWeights.punctuality}
+            range={PLATFORM_SETTINGS_LIMITS.ratingWeight}
+            disabled={!canManage}
+            onChange={(value) => patch({ ratingWeights: { ...settings.ratingWeights, punctuality: value } })}
+          />
+          <NumberField
+            id="rating-satisfaction"
+            label="وزن رضایت مشتری (۰ تا ۱)"
+            value={settings.ratingWeights.satisfaction}
+            range={PLATFORM_SETTINGS_LIMITS.ratingWeight}
+            disabled={!canManage}
+            onChange={(value) => patch({ ratingWeights: { ...settings.ratingWeights, satisfaction: value } })}
+          />
+          <NumberField
+            id="rating-quality"
+            label="وزن کیفیت کار (۰ تا ۱)"
+            value={settings.ratingWeights.quality}
+            range={PLATFORM_SETTINGS_LIMITS.ratingWeight}
+            disabled={!canManage}
+            onChange={(value) => patch({ ratingWeights: { ...settings.ratingWeights, quality: value } })}
+          />
+          <NumberField
+            id="rating-threshold-excellent"
+            label="آستانه «عالی» (از ۱۰۰)"
+            value={settings.ratingStarThresholds.excellent}
+            range={PLATFORM_SETTINGS_LIMITS.ratingThreshold}
+            disabled={!canManage}
+            onChange={(value) => patch({ ratingStarThresholds: { ...settings.ratingStarThresholds, excellent: value } })}
+          />
+          <NumberField
+            id="rating-threshold-good"
+            label="آستانه «خوب» (از ۱۰۰)"
+            value={settings.ratingStarThresholds.good}
+            range={PLATFORM_SETTINGS_LIMITS.ratingThreshold}
+            disabled={!canManage}
+            onChange={(value) => patch({ ratingStarThresholds: { ...settings.ratingStarThresholds, good: value } })}
+          />
+          <NumberField
+            id="rating-threshold-fair"
+            label="آستانه «قابل قبول» (از ۱۰۰)"
+            value={settings.ratingStarThresholds.fair}
+            range={PLATFORM_SETTINGS_LIMITS.ratingThreshold}
+            disabled={!canManage}
+            onChange={(value) => patch({ ratingStarThresholds: { ...settings.ratingStarThresholds, fair: value } })}
+          />
+          <NumberField
+            id="rating-stars-max"
+            label="ستاره بیشینه نمایشی"
+            value={settings.ratingStarsMax}
+            range={PLATFORM_SETTINGS_LIMITS.ratingStarsMax}
+            disabled={!canManage}
+            onChange={(value) => patch({ ratingStarsMax: value })}
+          />
+          <NumberField
+            id="max-portfolio-items"
+            label="حداکثر نمونه‌کار هر نصاب"
+            value={settings.maxPortfolioItems}
+            range={PLATFORM_SETTINGS_LIMITS.maxPortfolioItems}
+            disabled={!canManage}
+            onChange={(value) => patch({ maxPortfolioItems: value })}
+            hint="سقف «نمونه‌کارهای من» در پنل نصاب از همین عدد خوانده می‌شود"
+          />
+        </div>
+      </SettingsCard>
+
       {/* ── گارانتی نصب ── */}
       <SettingsCard title="گارانتی نصب (برای هر دسته شغلی)" live>
         <ToggleRow

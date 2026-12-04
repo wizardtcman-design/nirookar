@@ -4,6 +4,7 @@ import {
   ArrowRight,
   BarChart3,
   ClipboardList,
+  Handshake,
   HardHat,
   House,
   LayoutDashboard,
@@ -30,6 +31,7 @@ import { FinanceSection } from "@/components/admin/sections/finance";
 import { ViolationsSection } from "@/components/admin/sections/violations";
 import { ReportsSection } from "@/components/admin/sections/reports";
 import { SettingsSection } from "@/components/admin/sections/settings";
+import { AffiliationsSection } from "@/components/admin/sections/affiliations";
 import { cn } from "@/lib/utils";
 
 interface AdminNavItem {
@@ -44,6 +46,7 @@ const ADMIN_NAV: readonly AdminNavItem[] = [
   { id: "users", label: "کاربران", icon: Users, permission: "users.view" },
   { id: "shops", label: "فروشگاه‌ها", icon: Store, permission: "shops.view" },
   { id: "installers", label: "نصاب‌ها", icon: HardHat, permission: "installers.view" },
+  { id: "affiliations", label: "اتصال نصاب‌ها", icon: Handshake, permission: "installers.view" },
   { id: "orders", label: "سفارش‌ها", icon: ClipboardList, permission: "orders.view" },
   { id: "finance", label: "مالی", icon: Wallet, permission: "finance.view" },
   { id: "violations", label: "شکایات و تخلفات", icon: ShieldAlert, permission: "violations.view" },
@@ -62,6 +65,7 @@ const SECTIONS: Record<string, (props: SectionProps) => React.ReactNode> = {
   users: () => <UsersSection />,
   shops: () => <ShopsSection />,
   installers: () => <InstallersSection />,
+  affiliations: () => <AffiliationsSection />,
   orders: () => <OrdersSection />,
   finance: () => <FinanceSection />,
   violations: () => <ViolationsSection />,

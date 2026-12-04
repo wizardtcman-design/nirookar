@@ -1,16 +1,21 @@
 import { NextResponse } from "next/server";
+import { validateInstallerTrades } from "@shared/trades";
 import { db } from "@/lib/db";
 import { getSessionUser } from "@/server/session";
+import { loadPlatformSettings, membershipFromCreatedAt, parseSecondaryTrades, parseSpecialties, ratingForProfile } from "@/server/installer-view";
+import { writeAudit } from "@/server/audit";
 
 /**
  * GET /api/profile — پروفایل کامل کاربر لاگین‌شده (فقط خودش).
  *
  * نصاب/فروشگاه: داده‌های پرونده خودش (از جمله مدارک ارسال‌شده) برای پر بودن
- * کارت «تکمیل احراز هویت و مدارک» در پنل شخصی.
+ * کارت «تکمیل احراز هویت و مدارک» در پنل شخصی؛ بیلد 013: شغل اصلی/فرعی،
+ * سه شاخص اعتبار با ستاره موتور مشترک، روزشمار عضویت و تعداد نمونه‌کار.
  * مشتری: داده‌های سبک حساب.
  * داده دیگر کاربران هرگز از این مسیر برنمی‌گردد.
  *
  * PATCH (0.1.4) — به‌روزرسانی عکس پروفایل مشتری (اختیاری): body { photoUrl }
+ * PATCH (0.1.4 بیلد 013) — به‌روزرسانی شغل اصلی/فرعی نصاب از رجیستری مشاغل.
  */
 export async function GET() {
   const session = await getSessionUser();
@@ -32,13 +37,10 @@ export async function GET() {
 
   if (user.role === "installer" && user.installerProfile) {
     const p = user.installerProfile;
-    let specialties: string[] = [];
-    try {
-      const parsed: unknown = JSON.parse(p.specialties);
-      if (Array.isArray(parsed)) specialties = parsed.map(String);
-    } catch {
-      specialties = [];
-    }
+    const settings = await loadPlatformSettings();
+    const rating = ratingForProfile(p, settings);
+    const membership = membershipFromCreatedAt(user.createdAt);
+    const portfolioCount = await db.portfolioItem.count({ where: { installerProfileId: p.id } });
     return NextResponse.json({
       ok: true,
       role: "installer",
@@ -49,7 +51,22 @@ export async function GET() {
         nationalId: p.nationalId,
         city: p.city,
         workHistory: p.workHistory,
-        specialties,
+        specialties: parseSpecialties(p.specialties),
+        // بیلد 013 — مشاغل ساختمانی + شاخص‌های اعتبار + روزشمار عضویت
+        mainTrade: p.mainTrade,
+        secondaryTrades: parseSecondaryTrades(p.secondaryTrades),
+        punctualityScore: p.punctualityScore,
+        satisfactionScore: p.satisfactionScore,
+        qualityScore: p.qualityScore,
+        trustScore: rating.score,
+        trustLabel: rating.label,
+        trustStars: rating.stars,
+        memberSince: {
+          jalaliDate: membership.jalaliDate,
+          durationText: membership.durationText,
+          totalDays: membership.totalDays,
+        },
+        portfolioCount,
         postalCode: p.postalCode,
         residenceAddress: p.residenceAddress,
         sheba: p.sheba,
@@ -116,18 +133,54 @@ export async function PATCH(request: Request) {
   if (!session) {
     return NextResponse.json({ ok: false, error: "برای این عملیات باید وارد شوید." }, { status: 401 });
   }
-  if (session.role !== "customer") {
-    return NextResponse.json(
-      { ok: false, error: "ویرایش عکس پروفایل در این گام فقط برای مشتری فعال است." },
-      { status: 403 },
-    );
-  }
 
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
   } catch {
     return NextResponse.json({ ok: false, error: "درخواست نامعتبر است." }, { status: 400 });
+  }
+
+  // ── بیلد 013: به‌روزرسانی شغل اصلی/فرعی نصاب از رجیستری مشاغل ──
+  if (session.role === "installer") {
+    const hasTrades = typeof body.mainTrade === "string" || Array.isArray(body.secondaryTrades);
+    if (hasTrades) {
+      const profile = await db.installerProfile.findUnique({ where: { userId: session.id } });
+      if (!profile) {
+        return NextResponse.json({ ok: false, error: "پروفایل نصاب یافت نشد." }, { status: 404 });
+      }
+      const mainTrade = typeof body.mainTrade === "string" ? body.mainTrade.trim() : (profile.mainTrade ?? "");
+      const secondaryTrades = Array.isArray(body.secondaryTrades)
+        ? body.secondaryTrades.map((key) => String(key))
+        : parseSecondaryTrades(profile.secondaryTrades);
+      const tradesCheck = validateInstallerTrades(mainTrade, secondaryTrades);
+      if (!tradesCheck.ok) {
+        return NextResponse.json({ ok: false, error: tradesCheck.error }, { status: 400 });
+      }
+      await db.installerProfile.update({
+        where: { id: profile.id },
+        data: {
+          mainTrade: tradesCheck.mainTrade,
+          secondaryTrades: JSON.stringify(tradesCheck.secondaryTrades),
+        },
+      });
+      await writeAudit({
+        actorId: session.id,
+        actorRole: "installer",
+        action: "INSTALLER_TRADES_UPDATED",
+        entityType: "InstallerProfile",
+        entityId: profile.id,
+        details: { mainTrade: tradesCheck.mainTrade, secondaryTrades: tradesCheck.secondaryTrades },
+      });
+      return NextResponse.json({ ok: true, mainTrade: tradesCheck.mainTrade, secondaryTrades: tradesCheck.secondaryTrades });
+    }
+  }
+
+  if (session.role !== "customer") {
+    return NextResponse.json(
+      { ok: false, error: "ویرایش عکس پروفایل در این گام فقط برای مشتری فعال است." },
+      { status: 403 },
+    );
   }
 
   const rawPhoto = body.photoUrl;

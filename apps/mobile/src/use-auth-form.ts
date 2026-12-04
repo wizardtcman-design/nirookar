@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 
 import { SPECIALTIES } from "@shared/specialties";
+import { MAX_SECONDARY_TRADES, getTradeLabel, isAvailableTradeKey } from "@shared/trades";
 import {
   normalizeDigits,
   validateNationalId,
@@ -41,6 +42,8 @@ export interface AuthFormErrors {
   shopName?: string;
   experience?: string;
   specialty?: string;
+  /** بیلد 013 — خطای انتخاب شغل اصلی/فرعی */
+  mainTrade?: string;
   form?: string;
 }
 
@@ -58,6 +61,9 @@ interface RoleFormState {
   /** بیلد 012 — تکرار رمز عبور (دستور مالک: دو کادر رمز تا رمز اشتباه زده نشود) */
   regConfirmPassword: string;
   specialtyKeys: string[];
+  /** بیلد 013 — شغل اصلی (الزامی) و تا ۲ شغل فرعی از رجیستری مشاغل */
+  mainTrade: string;
+  secondaryTrades: string[];
   /**
    * بیلد 011 — حالت آزمایشی: حساب ثبت‌نام‌شده قبلیِ همان کدملی/شماره در همین
    * نشست پاک و جایگزین می‌شود تا مالک بتواند بارها ثبت‌نام و تست کند.
@@ -80,6 +86,8 @@ function createEmptyRoleState(): RoleFormState {
     regPassword: "",
     regConfirmPassword: "",
     specialtyKeys: [],
+    mainTrade: "",
+    secondaryTrades: [],
     testMode: true,
     errors: {},
     notice: null,
@@ -107,6 +115,8 @@ export function validateRegisterFields(
     shopName: string;
     experience: string;
     specialtyKeys: string[];
+    /** بیلد 013 — شغل اصلی برای نقش نصاب */
+    mainTrade?: string;
   },
 ): AuthFormErrors {
   const errors: AuthFormErrors = {};
@@ -125,8 +135,11 @@ export function validateRegisterFields(
   if (role === "installer") {
     const experienceCheck: FieldValidation = validateRequiredText(fields.experience, 1);
     if (!experienceCheck.ok) errors.experience = experienceCheck.message;
-    if (fields.specialtyKeys.length === 0) {
-      errors.specialty = "حداقل یک تخصص را انتخاب کنید";
+    // بیلد 013 — شغل اصلی الزامی از رجیستری مشاغل
+    if (!fields.mainTrade) {
+      errors.mainTrade = "شغل اصلی را از رجیستری مشاغل انتخاب کنید";
+    } else if (!isAvailableTradeKey(fields.mainTrade)) {
+      errors.mainTrade = "شغل اصلی انتخاب‌شده هنوز فعال نیست";
     }
   }
 
@@ -152,6 +165,9 @@ export interface AuthFormApi {
   /** بیلد 012 — تکرار رمز عبور */
   regConfirmPassword: string;
   specialtyKeys: string[];
+  /** بیلد 013 — شغل اصلی + شغل‌های فرعی */
+  mainTrade: string;
+  secondaryTrades: string[];
   setFirstName: (value: string) => void;
   setLastName: (value: string) => void;
   setNationalId: (value: string) => void;
@@ -160,6 +176,9 @@ export interface AuthFormApi {
   setRegPassword: (value: string) => void;
   setRegConfirmPassword: (value: string) => void;
   toggleSpecialty: (key: string) => void;
+  /** بیلد 013 — انتخاب شغل اصلی و شغل‌های فرعی از رجیستری */
+  setMainTrade: (key: string) => void;
+  toggleSecondaryTrade: (key: string) => void;
   handleRegister: () => void;
 
   /* بیلد 011 — سوئیچ حالت آزمایشی فرم ثبت‌نام */
@@ -370,6 +389,38 @@ export function useAuthForm(
     [role, updateRole],
   );
 
+  /* ── بیلد 013 — انتخاب شغل اصلی + تا ۲ شغل فرعی از رجیستری مشاغل ── */
+  const setMainTrade = useCallback(
+    (key: string) =>
+      updateRole(role, (cur) => ({
+        ...cur,
+        // شغل اصلی از شغل‌های فرعی حذف می‌شود تا همخوان بماند
+        mainTrade: key,
+        secondaryTrades: cur.secondaryTrades.filter((entry) => entry !== key),
+        errors: { ...cur.errors, mainTrade: undefined },
+      })),
+    [role, updateRole],
+  );
+
+  const toggleSecondaryTrade = useCallback(
+    (key: string) =>
+      updateRole(role, (cur) => {
+        if (key === cur.mainTrade) return cur;
+        const exists = cur.secondaryTrades.includes(key);
+        const nextSecondary = exists
+          ? cur.secondaryTrades.filter((entry) => entry !== key)
+          : cur.secondaryTrades.length >= MAX_SECONDARY_TRADES
+            ? cur.secondaryTrades
+            : [...cur.secondaryTrades, key];
+        return {
+          ...cur,
+          secondaryTrades: nextSecondary,
+          errors: { ...cur.errors, mainTrade: undefined },
+        };
+      }),
+    [role, updateRole],
+  );
+
   /** بیلد 011 — سوئیچ حالت آزمایشی فقط برای همین نقش تغییر می‌کند */
   const setTestMode = useCallback(
     (value: boolean) =>
@@ -411,6 +462,7 @@ export function useAuthForm(
       shopName: s.shopName,
       experience: s.experience,
       specialtyKeys: s.specialtyKeys,
+      mainTrade: s.mainTrade,
     });
     if (Object.keys(fieldErrors).length > 0) {
       fail(fieldErrors);
@@ -435,7 +487,13 @@ export function useAuthForm(
       role,
       displayName,
       nationalId: normalizedNationalId,
-      ...(isInstaller ? { specialtyKeys: [...s.specialtyKeys], experience: s.experience.trim() } : {}),
+      ...(isInstaller
+        ? {
+            mainTrade: s.mainTrade,
+            secondaryTrades: [...s.secondaryTrades],
+            experience: s.experience.trim(),
+          }
+        : {}),
       ...(isShop ? { shopName: s.shopName.trim() } : {}),
     };
 
@@ -511,6 +569,8 @@ export function useAuthForm(
     regPassword: state.regPassword,
     regConfirmPassword: state.regConfirmPassword,
     specialtyKeys: state.specialtyKeys,
+    mainTrade: state.mainTrade,
+    secondaryTrades: state.secondaryTrades,
     setFirstName,
     setLastName,
     setNationalId,
@@ -519,6 +579,8 @@ export function useAuthForm(
     setRegPassword,
     setRegConfirmPassword,
     toggleSpecialty,
+    setMainTrade,
+    toggleSecondaryTrade,
     handleRegister,
     testMode: state.testMode,
     setTestMode,
@@ -531,4 +593,12 @@ export function useAuthForm(
 /** برچسب تخصص‌ها برای نمایش در پنل */
 export function specialtyLabels(keys: readonly string[]): string {
   return keys.map((key) => SPECIALTIES.find((entry) => entry.key === key)?.label ?? key).join("، ");
+}
+
+/** برچسب شغل‌ها برای نمایش در پنل نصاب — از رجیستری مشاغل (بیلد 013) */
+export function tradeLabels(main: string | undefined, secondary: readonly string[] | undefined): string {
+  const parts: string[] = [];
+  if (main) parts.push(getTradeLabel(main));
+  for (const key of (secondary ?? []).slice(0, MAX_SECONDARY_TRADES)) parts.push(getTradeLabel(key));
+  return parts.length > 0 ? parts.join("، ") : "—";
 }

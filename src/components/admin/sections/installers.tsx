@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { specialtyKeysToLabels } from "@shared/specialties";
+import { toPersianDigits } from "@shared/installer-catalog";
+import { formatTradesLine } from "@shared/trades";
 
 import { LiveBadge, SectionBanner, StatusChip } from "@/components/admin/parts";
 import { Button } from "@/components/ui/button";
@@ -124,6 +126,16 @@ export function InstallersSection() {
                 تخصص‌ها: {specialtyKeysToLabels(installer.specialties)}
               </p>
 
+              {/* بیلد 013 — شغل از رجیستری + اعتبار + روزشمار عضویت */}
+              {installer.mainTrade ? (
+                <p className="mt-2 text-[11px] font-bold text-brand-teal-dark">
+                  🔧 شغل: {formatTradesLine(installer.mainTrade, installer.secondaryTrades)}
+                </p>
+              ) : null}
+              <p className="mt-1 text-[11px] text-slate-500">
+                اعتبار: {installer.trustLabel} ({toPersianDigits(installer.trustScore)} از ۱۰۰) — {installer.memberSinceText}
+              </p>
+
               {installer.status === "ACTIVE" ? (
                 <p className="mt-3 flex items-center gap-1.5 text-[11px] font-bold text-emerald-600">
                   <BadgeCheck className="size-4" aria-hidden="true" />
@@ -167,7 +179,19 @@ export function InstallersSection() {
                 <DetailRow label="کد پستی" value={selected.postalCode} ltr />
                 <DetailRow label="آدرس محل سکونت (محرمانه)" value={selected.residenceAddress} />
                 <DetailRow label="سابقه کار" value={selected.workHistory} />
-                <DetailRow label="تخصص‌ها" value={specialtyKeysToLabels(selected.specialties)} />
+                <DetailRow
+                  label="شغل‌ها (رجیستری)"
+                  value={selected.mainTrade ? formatTradesLine(selected.mainTrade, selected.secondaryTrades) : "— هنوز انتخاب نشده"}
+                />
+                <DetailRow
+                  label="شاخص‌های اعتبار"
+                  value={`خوش‌قولی ${selected.punctualityScore ?? "—"} / رضایت ${selected.satisfactionScore ?? "—"} / کیفیت ${selected.qualityScore ?? "—"} — ستاره: ${selected.trustLabel} (${selected.trustScore} از ۱۰۰)`}
+                />
+                <DetailRow
+                  label="عضویت"
+                  value={`${selected.memberSinceText} (${selected.memberSinceJalali})`}
+                />
+                <DetailRow label="تخصص‌ها (قدیمی)" value={specialtyKeysToLabels(selected.specialties)} />
                 <DetailRow label="شماره شبا" value={selected.sheba} ltr />
                 <div className="flex gap-3">
                   {selected.photoUrl ? (

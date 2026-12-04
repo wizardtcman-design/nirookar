@@ -40,6 +40,11 @@ export interface SessionUser {
   specialtyKeys?: string[];
   experience?: string;
   shopName?: string;
+  /** بیلد 013 — شغل اصلی و تا ۲ شغل فرعی از رجیستری مشاغل */
+  mainTrade?: string;
+  secondaryTrades?: string[];
+  /** بیلد 013 — تاریخ عضویت (ISO) برای روزشمار عضویت */
+  createdAt?: string;
 }
 
 export interface SandboxAccount {
@@ -235,7 +240,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const register = useCallback((next: SessionUser) => {
-    const created: RegisteredUser = { ...next, source: "registered" };
+    // بیلد 013 — تاریخ عضویت برای روزشمار عضویت ثبت می‌شود
+    const created: RegisteredUser = {
+      ...next,
+      source: "registered",
+      createdAt: next.createdAt ?? new Date().toISOString(),
+    };
     setUser(created);
     setRegisteredUsers((prev) => [...prev, created]);
   }, []);
@@ -250,7 +260,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             (entry.phone === next.phone || (entry.nationalId ?? "") === (next.nationalId ?? ""))
           ),
       );
-      return [...kept, { ...next, source: "registered" as const }];
+      // بیلد 013 — تاریخ عضویت حساب قبلی حفظ می‌شود (عضویت از همان روز اول است)
+      const previous = prev.find(
+        (entry) =>
+          entry.role === next.role &&
+          (entry.phone === next.phone || (entry.nationalId ?? "") === (next.nationalId ?? "")),
+      );
+      return [
+        ...kept,
+        {
+          ...next,
+          source: "registered" as const,
+          createdAt: next.createdAt ?? previous?.createdAt ?? new Date().toISOString(),
+        },
+      ];
     });
     setUser({ ...next, source: "registered" });
   }, []);

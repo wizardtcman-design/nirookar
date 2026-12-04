@@ -1,17 +1,40 @@
 /**
- * مدل‌های ویترین عمومی نصاب‌ها (گام ۴ بخش اول — 0.1.4).
+ * مدل‌های ویترین عمومی نصاب‌ها (گام ۴ بخش اول — 0.1.4 + بیلد 013).
  *
  * ⚠️ قانون ضد تبانی: در هیچ‌کدام از این مدل‌ها شماره تماس، آدرس یا کد ملی نصاب
  * وجود ندارد؛ شماره فقط پس از ثبت سفارش و پرداخت امانی باز می‌شود.
  */
 
+/** روزشمار عضویت — بیلد 013 */
+export interface MemberSinceData {
+  /** تاریخ شمسی ثبت‌نام — «۱۲ مهر ۱۴۰۴» */
+  jalaliDate: string;
+  /** عبارت پویا — «⏳ عضو نیروکار از ۴۷ روز پیش» */
+  durationText: string;
+  /** تعداد روز کامل */
+  totalDays: number;
+}
+
 /** کارت نصاب در جدول رقابت ستاره‌ای و لیست منتخب‌ها */
 export interface ShowcaseInstallerCard {
   id: string;
   fullName: string;
-  /** کلیدهای تخصص (SPECIALTIES) */
+  /** کلیدهای تخصص قدیمی (SPECIALTIES) — برای گارانتی دسته‌ای */
   specialties: string[];
+  /** شغل اصلی از TRADES_REGISTRY — بیلد 013 */
+  mainTrade: string | null;
+  /** تا ۲ شغل فرعی — بیلد 013 */
+  secondaryTrades: string[];
+  /** ستاره محاسبه‌شده موتور رتبه‌بندی (۰ تا ۵) */
   rating: number;
+  /** امتیاز نهایی اعتبار ۰ تا ۱۰۰ */
+  trustScore: number;
+  /** برچسب اعتبار — «عالی» و ... */
+  trustLabel: string;
+  /** سه شاخص اعتبار خام (null یعنی هنوز ثبت نشده) */
+  punctualityScore: number | null;
+  satisfactionScore: number | null;
+  qualityScore: number | null;
   ratingCount: number;
   completedJobs: number;
   /** نشان طلایی «دارای ضمانت سفته در انبار» */
@@ -20,12 +43,20 @@ export interface ShowcaseInstallerCard {
   affiliatedShopName: string | null;
   experienceYears: number | null;
   bio: string | null;
+  /** روزشمار عضویت — بیلد 013 */
+  memberSince: MemberSinceData;
 }
 
 export interface ShowcasePortfolioItemData {
   id: string;
   title: string;
   description: string;
+  /** شغل مرتبط از TRADES_REGISTRY — بیلد 013 */
+  tradeId: string | null;
+  /** تصویر فشرده‌شده dataURL (≤۲۰۰KB) — null یعنی جای‌نگهدار نمایش داده شود */
+  imageUrl: string | null;
+  /** حجم نهایی تصویر (KB) */
+  imageKb: number | null;
 }
 
 export interface ShowcaseReviewData {
@@ -40,7 +71,16 @@ export interface ShowcaseInstallerProfile {
   id: string;
   fullName: string;
   specialties: string[];
+  mainTrade: string | null;
+  secondaryTrades: string[];
   rating: number;
+  trustScore: number;
+  trustLabel: string;
+  punctualityScore: number | null;
+  satisfactionScore: number | null;
+  qualityScore: number | null;
+  /** روزشمار عضویت — بیلد 013 */
+  memberSince: MemberSinceData;
   ratingCount: number;
   completedJobs: number;
   collateralVerified: boolean;

@@ -6,6 +6,7 @@ import {
   SEED_SHOWCASE_SHOPS,
   type ShowcaseInstaller,
 } from "@shared/installer-catalog";
+import { MAX_SECONDARY_TRADES } from "@shared/trades";
 import { hashPassword } from "@/server/password";
 
 /**
@@ -113,6 +114,7 @@ async function runSeed(): Promise<void> {
   //    ⚠️ شهر هیچ‌گاه روی شهر خاصی هاردکد نمی‌شود — برچسب پویا «شهر شما».
   await seedShowcaseShowshops(seedPasswordHash);
   await seedShowcaseInstallers(seedPasswordHash);
+  await seedAffiliationApprovals();
 
   // ۵) حساب مشتری Sandbox همگام با اپ موبایل + کیف پول نمایشی
   //    (شماره/رمز همان حساب آزمایشی موبایل — برای تست یکپارچه وب و اپ)
@@ -217,6 +219,7 @@ async function seedShowcaseInstallers(seedPasswordHash: string): Promise<void> {
     const installer: ShowcaseInstaller = SEED_SHOWCASE_INSTALLERS[index];
     const phone = `0${SHOWCASE_INSTALLER_PHONE_START + index}`;
     const nationalId = SHOWCASE_NATIONAL_IDS[index] ?? `10100001${index}`;
+    const joinedAt = new Date(installer.joinedAt);
 
     let user = await db.user.findFirst({ where: { phone, role: "installer" } });
     if (!user) {
@@ -228,12 +231,17 @@ async function seedShowcaseInstallers(seedPasswordHash: string): Promise<void> {
             displayName: installer.fullName,
             nationalId,
             passwordHash: seedPasswordHash,
+            // بیلد 013: تاریخ عضویت واقعیِ داده نمایشی برای روزشمار معنادار
+            createdAt: joinedAt,
           },
         });
       } catch {
         // تداخل احتمالی کد ملی — این ردیف نمایشی رد می‌شود، بقیه seed ادامه می‌یابد
         continue;
       }
+    } else if (user.createdAt.getTime() > Date.now() - 86_400_000) {
+      // حساب تازه ساخته‌شده — تاریخ عضویت نمایشی برای روزشمار معنادار تنظیم می‌شود
+      await db.user.update({ where: { id: user.id }, data: { createdAt: joinedAt } });
     }
 
     let profile = await db.installerProfile.findUnique({ where: { userId: user.id } });
@@ -257,8 +265,35 @@ async function seedShowcaseInstallers(seedPasswordHash: string): Promise<void> {
           collateralVerified: installer.collateralVerified,
           affiliatedShopName: installer.affiliatedShopName,
           isShowcase: true,
+          // بیلد 013 — مشاغل ساختمانی + شاخص‌های اعتبار
+          mainTrade: installer.mainTrade,
+          secondaryTrades: JSON.stringify(installer.secondaryTrades.slice(0, MAX_SECONDARY_TRADES)),
+          punctualityScore: installer.punctualityScore,
+          satisfactionScore: installer.satisfactionScore,
+          qualityScore: installer.qualityScore,
         },
       });
+    } else {
+      // مهاجرت خودکار بیلد 013: پرونده‌های قدیمی Seed بدون شغل/شاخص از کاتالوگ پر می‌شوند
+      const needsUpgrade =
+        profile.mainTrade === null ||
+        profile.punctualityScore === null ||
+        profile.satisfactionScore === null ||
+        profile.qualityScore === null;
+      if (needsUpgrade) {
+        await db.installerProfile.update({
+          where: { id: profile.id },
+          data: {
+            mainTrade: installer.mainTrade,
+            secondaryTrades: JSON.stringify(installer.secondaryTrades.slice(0, MAX_SECONDARY_TRADES)),
+            punctualityScore: installer.punctualityScore,
+            satisfactionScore: installer.satisfactionScore,
+            qualityScore: installer.qualityScore,
+          },
+        });
+      }
+      profile = await db.installerProfile.findUnique({ where: { userId: user.id } });
+      if (!profile) continue; // محافظ تایپ — عملاً هرگز رخ نمی‌دهد
     }
 
     // نمونه‌کارها و نظرات — فقط بار اول (غیرتکراری)
@@ -271,6 +306,7 @@ async function seedShowcaseInstallers(seedPasswordHash: string): Promise<void> {
             installerProfileId: profile.id,
             title: item.title,
             description: item.description,
+            tradeId: item.tradeId ?? installer.mainTrade,
             sortOrder: itemIndex,
           },
         });
@@ -290,6 +326,42 @@ async function seedShowcaseInstallers(seedPasswordHash: string): Promise<void> {
         });
       }
     }
+  }
+}
+
+/**
+ * بیلد 013 — Seed درخواست‌های اتصال نصاب‌های وابسته:
+ * هر نصاب Seed که affiliatedShopName دارد، یک درخواست APPROVED به فروشگاه
+ * مربوط می‌گیرد تا برچسب «نصاب منتخب فروشگاه» با داده واقعی جدول پشتیبانی شود.
+ */
+async function seedAffiliationApprovals(): Promise<void> {
+  const shops = await db.shopProfile.findMany();
+  const shopByName = new Map(shops.map((shop) => [shop.shopName, shop] as const));
+
+  for (const installer of SEED_SHOWCASE_INSTALLERS) {
+    if (!installer.affiliatedShopName) continue;
+    const shop = shopByName.get(installer.affiliatedShopName);
+    if (!shop) continue;
+
+    let profile = await db.installerProfile.findFirst({
+      where: { fullName: installer.fullName },
+    });
+    if (!profile) continue;
+
+    const existing = await db.affiliationRequest.findFirst({
+      where: { installerId: profile.id, shopId: shop.id, status: "APPROVED" },
+    });
+    if (existing) continue;
+
+    await db.affiliationRequest.create({
+      data: {
+        installerId: profile.id,
+        shopId: shop.id,
+        status: "APPROVED",
+        decidedAt: new Date(),
+        decidedByName: "مدیریت نیروکار (Seed)",
+      },
+    });
   }
 }
 

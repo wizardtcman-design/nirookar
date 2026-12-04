@@ -15,3 +15,7 @@ export * from "./version-core";
 export * from "./platform-settings";
 export * from "./specialties";
 export * from "./installer-catalog";
+export * from "./trades";
+export * from "./membership";
+export * from "./rating";
+export * from "./image-compressor";

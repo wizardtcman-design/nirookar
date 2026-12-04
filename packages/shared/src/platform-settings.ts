@@ -36,6 +36,26 @@ export interface WarrantyCategoryConfig {
   extraDays: number;
 }
 
+/** وزن‌های سه شاخص اعتبار در مدل رتبه‌بندی نصاب — بیلد 013 (هیچ عددی هاردکد نیست) */
+export interface RatingWeights {
+  /** وزن خوش‌قولی — پیش‌فرض ۰٫۴ */
+  punctuality: number;
+  /** وزن رضایت مشتری — پیش‌فرض ۰٫۴ */
+  satisfaction: number;
+  /** وزن کیفیت کار — پیش‌فرض ۰٫۲ */
+  quality: number;
+}
+
+/** آستانه‌های برچسب اعتبار ستاره نصاب (بر مبنای امتیاز ۰ تا ۱۰۰) */
+export interface RatingStarThresholds {
+  /** «عالی» از این امتیاز به بالا */
+  excellent: number;
+  /** «خوب» از این امتیاز به بالا */
+  good: number;
+  /** «قابل قبول» از این امتیاز به بالا */
+  fair: number;
+}
+
 /** مدل کامل تنظیمات پلتفرم — منبع یگانه اعداد تجاری */
 export interface PlatformSettings {
   // ── درآمد از نصاب ──
@@ -103,6 +123,16 @@ export interface PlatformSettings {
 
   // ── شهرهای فعال پلتفرم (قابل تعریف از پنل — بدون هاردکد شهر) ──
   cities: readonly string[];
+
+  // ── مدل رتبه‌بندی نصاب (Trust Score Engine) — بیلد 013 ──
+  /** وزن سه شاخص اعتبار (خوش‌قولی/رضایت/کیفیت) در محاسبه ستاره */
+  ratingWeights: RatingWeights;
+  /** آستانه برچسب اعتبار (عالی/خوب/قابل قبول) */
+  ratingStarThresholds: RatingStarThresholds;
+  /** ستاره بیشینه نمایشی — پیش‌فرض ۵ */
+  ratingStarsMax: number;
+  /** حداکثر تعداد نمونه‌کار هر نصاب — پیش‌فرض ۱۲ */
+  maxPortfolioItems: number;
 }
 
 /** مقادیر پیش‌فرض — فقط مقدار اولیه سیستم؛ ادمین می‌تواند همه را زنده تغییر دهد */
@@ -149,6 +179,14 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   //    شهرهای جدید فقط از پنل مدیریت (بخش تنظیمات → «شهرهای فعال پلتفرم»)
   //    یا همین آرایه انجام می‌شود و هیچ شهری در کد هاردکد نشده است.
   cities: ["بم"],
+
+  // ── مدل رتبه‌بندی نصاب — بیلد 013 (دستور مالک): ستاره از میانگین وزن‌دار
+  //    سه شاخص اعتبار محاسبه می‌شود؛ همه وزن‌ها/آستانه‌ها از پنل ادمین
+  //    قابل ویرایش زنده‌اند (packages/shared/src/rating.ts).
+  ratingWeights: { punctuality: 0.4, satisfaction: 0.4, quality: 0.2 },
+  ratingStarThresholds: { excellent: 85, good: 70, fair: 50 },
+  ratingStarsMax: 5,
+  maxPortfolioItems: 12,
 };
 
 /** برچسب‌های فارسی مدل درآمد نصاب */
@@ -194,6 +232,10 @@ export const PLATFORM_SETTINGS_LIMITS = {
   bnplInstallments: { min: 2, max: 12 },
   warrantyMonths: { min: 0, max: 120 },
   warrantyExtraDays: { min: 0, max: 365 },
+  ratingWeight: { min: 0, max: 1 },
+  ratingThreshold: { min: 0, max: 100 },
+  ratingStarsMax: { min: 1, max: 10 },
+  maxPortfolioItems: { min: 1, max: 36 },
 } as const;
 
 /** محدود کردن عدد ورودی به بازه مجاز — در پنل ادمین و سرور یکسان استفاده می‌شود */
@@ -307,7 +349,51 @@ export function sanitizePlatformSettings(input: Partial<PlatformSettings>): Plat
       Array.isArray(input.cities) && input.cities.length > 0
         ? input.cities.map((city) => String(city).trim()).filter(Boolean).slice(0, 100)
         : base.cities,
+
+    ratingWeights: sanitizeRatingWeights(input.ratingWeights, base.ratingWeights),
+    ratingStarThresholds: sanitizeRatingThresholds(input.ratingStarThresholds, base.ratingStarThresholds),
+    ratingStarsMax: clampToRange(
+      Math.round(Number(input.ratingStarsMax ?? base.ratingStarsMax)),
+      limits.ratingStarsMax,
+    ),
+    maxPortfolioItems: clampToRange(
+      Math.round(Number(input.maxPortfolioItems ?? base.maxPortfolioItems)),
+      limits.maxPortfolioItems,
+    ),
   };
+}
+
+/** پاک‌سازی وزن‌های رتبه‌بندی — هر وزن ۰ تا ۱؛ اگر همه صفر بودند پیش‌فرض بازمی‌گردد */
+function sanitizeRatingWeights(
+  input: Partial<RatingWeights> | undefined,
+  base: RatingWeights,
+): RatingWeights {
+  const sanitized: RatingWeights = {
+    punctuality: clampToRange(Number(input?.punctuality ?? base.punctuality), limits_ratingWeight()),
+    satisfaction: clampToRange(Number(input?.satisfaction ?? base.satisfaction), limits_ratingWeight()),
+    quality: clampToRange(Number(input?.quality ?? base.quality), limits_ratingWeight()),
+  };
+  const total = sanitized.punctuality + sanitized.satisfaction + sanitized.quality;
+  return total > 0 ? sanitized : { ...base };
+}
+
+/** پاک‌سازی آستانه‌های برچسب اعتبار — مرتب‌سازی تضمینی fair ≤ good ≤ excellent */
+function sanitizeRatingThresholds(
+  input: Partial<RatingStarThresholds> | undefined,
+  base: RatingStarThresholds,
+): RatingStarThresholds {
+  const fair = clampToRange(Number(input?.fair ?? base.fair), PLATFORM_SETTINGS_LIMITS.ratingThreshold);
+  const good = clampToRange(Number(input?.good ?? base.good), PLATFORM_SETTINGS_LIMITS.ratingThreshold);
+  const excellent = clampToRange(Number(input?.excellent ?? base.excellent), PLATFORM_SETTINGS_LIMITS.ratingThreshold);
+  return {
+    fair,
+    good: Math.max(fair, good),
+    excellent: Math.max(Math.max(fair, good), excellent),
+  };
+}
+
+function limits_ratingWeight(): { min: number; max: number } {
+  return PLATFORM_SETTINGS_LIMITS.ratingWeight;
 }
 
 /**
@@ -318,3 +404,10 @@ export function calculateInstallment(totalAmount: number, installments: number):
   if (!totalAmount || totalAmount <= 0 || installments <= 0) return 0;
   return Math.floor(totalAmount / installments);
 }
+
+/** برچسب فارسی سه شاخص اعتبار — پنل ادمین و پروفایل‌ها */
+export const RATING_WEIGHT_FA = {
+  punctuality: "خوش‌قولی",
+  satisfaction: "رضایت مشتری",
+  quality: "کیفیت کار",
+} as const;

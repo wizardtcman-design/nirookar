@@ -8,7 +8,6 @@ import {
   AFFILIATED_BADGE_PREFIX,
   CITY_FALLBACK_LABEL,
   COLLATERAL_BADGE_LABEL,
-  DECOR_SERVICE_CATEGORIES,
   SEED_SHOWCASE_INSTALLERS,
   buildCustomerPromoBanner,
   sortShowcaseInstallers,
@@ -17,6 +16,8 @@ import {
   type ShowcaseInstaller,
 } from "@shared/installer-catalog";
 import { getSpecialtyLabel } from "@shared/specialties";
+import { getTradeLabel } from "@shared/trades";
+import { formatMembershipDuration } from "@shared/membership";
 import { DEFAULT_PLATFORM_SETTINGS } from "@shared/platform-settings";
 
 /**
@@ -45,18 +46,18 @@ export function getInstallerByShowcaseId(id: string): ShowcaseInstaller | undefi
 }
 
 /**
- * فیلتر نصاب‌ها بر اساس دسته نوار فیلتر خانه:
+ * فیلتر نصاب‌ها بر اساس نوار فیلتر ویترین — بیلد 013:
+ * منبع فیلتر، رجیستری مشاغل ساختمانی (SHOWCASE_FILTER_CATEGORIES) است:
  * - «all»: همه نصاب‌ها با ترتیب جدول رقابت ستاره‌ای
- * - بقیه: تقاطع تخصص نصاب با کلیدهای تخصص دسته، سپس ترتیب ستاره‌ای
+ * - بقیه: شغل اصلی یا شغل فرعی نصاب با کلید شغل فعال برابر است
+ * اگر ادمین فردا شغل جدیدی فعال کند، بدون تغییر کد کار می‌کند.
  */
-export function filterInstallersByCategoryKey(categoryKey: string): ShowcaseInstaller[] {
-  if (categoryKey === "all") {
+export function filterInstallersByTradeKey(tradeKey: string): ShowcaseInstaller[] {
+  if (tradeKey === "all") {
     return sortShowcaseInstallers(SEED_SHOWCASE_INSTALLERS);
   }
-  const category = DECOR_SERVICE_CATEGORIES.find((entry) => entry.key === categoryKey);
-  if (!category) return sortShowcaseInstallers(SEED_SHOWCASE_INSTALLERS);
-  const matched = SEED_SHOWCASE_INSTALLERS.filter((installer) =>
-    installer.specialties.some((specialty) => category.specialtyKeys.includes(specialty)),
+  const matched = SEED_SHOWCASE_INSTALLERS.filter(
+    (installer) => installer.mainTrade === tradeKey || installer.secondaryTrades.includes(tradeKey),
   );
   return sortShowcaseInstallers(matched);
 }
@@ -182,6 +183,18 @@ export function installerSpecialtiesLine(installer: ShowcaseInstaller): string {
   return installer.specialties.map((key) => getSpecialtyLabel(key)).join("، ");
 }
 
+/** خط شغل‌ها از رجیستری مشاغل — «🔧 کناف‌کار، نصاب پرده» (بیلد 013) */
+export function installerTradesLine(installer: ShowcaseInstaller): string {
+  const parts = [getTradeLabel(installer.mainTrade)];
+  for (const key of installer.secondaryTrades) parts.push(getTradeLabel(key));
+  return `🔧 ${parts.join("، ")}`;
+}
+
+/** روزشمار عضویت نصاب — «⏳ عضو نیروکار از ... پیش» (بیلد 013) */
+export function installerMembershipLine(installer: ShowcaseInstaller): string {
+  return formatMembershipDuration(installer.joinedAt).durationText;
+}
+
 interface InstallerCardProps {
   installer: ShowcaseInstaller;
   /** رتبه در جدول رقابت ستاره‌ای — از ۱ */
@@ -209,6 +222,9 @@ export function InstallerCard({ installer, rank }: InstallerCardProps) {
         </View>
         <View style={styles.installerHeadText}>
           <Text style={styles.installerName}>{installer.fullName}</Text>
+          {/* بیلد 013 — شغل از رجیستری مشاغل + روزشمار عضویت */}
+          <Text style={styles.installerTrades} numberOfLines={2}>{installerTradesLine(installer)}</Text>
+          <Text style={styles.installerMembership}>{installerMembershipLine(installer)}</Text>
           <Text style={styles.installerSpecialties} numberOfLines={2}>
             {installerSpecialtiesLine(installer)}
           </Text>
@@ -249,6 +265,8 @@ const styles = StyleSheet.create({
   installerHeadRow: { flexDirection: "row-reverse", alignItems: "flex-start", gap: SPACING.md },
   installerHeadText: { flex: 1, minWidth: 0, gap: 3 },
   installerName: { fontSize: 16, fontWeight: "900", color: COLORS.navy },
+  installerTrades: { fontSize: 12, fontWeight: "800", color: COLORS.tealDark },
+  installerMembership: { fontSize: 10.5, color: COLORS.textMuted },
   installerSpecialties: { fontSize: 12, lineHeight: 19, color: COLORS.textSecondary },
   rankBadge: {
     minWidth: 40,

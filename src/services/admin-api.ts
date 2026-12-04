@@ -1,6 +1,6 @@
 "use client";
 
-import type { PlatformSettings } from "@shared/platform-settings";
+import type { PlatformSettings, RatingStarThresholds, RatingWeights } from "@shared/platform-settings";
 
 import type { AuditEntryView } from "@/server/audit";
 
@@ -82,6 +82,16 @@ export interface AdminInstallerRow {
   residenceAddress: string | null;
   workHistory: string;
   specialties: string[];
+  /** بیلد 013 — مشاغل ساختمانی + شاخص‌های اعتبار + روزشمار عضویت */
+  mainTrade: string | null;
+  secondaryTrades: string[];
+  punctualityScore: number | null;
+  satisfactionScore: number | null;
+  qualityScore: number | null;
+  trustScore: number;
+  trustLabel: string;
+  memberSinceText: string;
+  memberSinceJalali: string;
   sheba: string | null;
   photoUrl: string | null;
   nationalCardUrl: string | null;
@@ -140,4 +150,27 @@ export function updateAdminSettings(
 /* ── Audit Log ── */
 export function fetchAdminAudit(limit = 50): Promise<{ entries: AuditEntryView[] }> {
   return getJson<{ entries: AuditEntryView[] }>(`/api/admin/audit?limit=${limit}`);
+}
+
+/* ── درخواست‌های اتصال نصاب‌ها — بیلد 013 ── */
+export interface AdminAffiliationRequestRow {
+  id: string;
+  installerId: string;
+  installerName: string;
+  installerStatus: string;
+  shopId: string;
+  shopName: string;
+  shopStatus: string;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  createdAt: string;
+  decidedAt: string | null;
+  decidedByName: string | null;
+}
+
+export function fetchAdminAffiliations(): Promise<{ requests: AdminAffiliationRequestRow[] }> {
+  return getJson<{ requests: AdminAffiliationRequestRow[] }>("/api/admin/affiliations");
+}
+
+export function decideAffiliation(id: string, decision: "APPROVED" | "REJECTED"): Promise<{ status: string }> {
+  return sendJson<{ status: string }>("/api/admin/affiliations", "POST", { id, decision });
 }

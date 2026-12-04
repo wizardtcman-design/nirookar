@@ -11,7 +11,7 @@ import {
   type SessionUser,
 } from "../src/session";
 import { useAuthForm, type AuthTab } from "../src/use-auth-form";
-import { SPECIALTIES } from "@shared/specialties";
+import { AVAILABLE_TRADES, TRADES_REGISTRY, TRADE_LOCKED_SUFFIX } from "@shared/trades";
 import { normalizeDigits, validateNationalId, validatePassword } from "@shared/validation";
 
 /**
@@ -386,17 +386,18 @@ export default function LoginScreen() {
 
           {selectedRole === "installer" ? (
             <>
+              {/* بیلد 013 — رجیستری مشاغل ساختمانی: شغل اصلی الزامی + تا ۲ شغل فرعی */}
               <View style={styles.specialtyBlock}>
-                <Text style={styles.specialtyLabel}>تخصص‌ها (حداقل یک مورد)</Text>
+                <Text style={styles.specialtyLabel}>شغل اصلی (الزامی)</Text>
                 <View style={styles.specialtyWrap}>
-                  {SPECIALTIES.map((specialty) => {
-                    const active = form.specialtyKeys.includes(specialty.key);
+                  {AVAILABLE_TRADES.map((trade) => {
+                    const active = form.mainTrade === trade.key;
                     return (
                       <Pressable
-                        key={specialty.key}
-                        accessibilityRole="checkbox"
+                        key={trade.key}
+                        accessibilityRole="radio"
                         accessibilityState={{ checked: active }}
-                        onPress={() => form.toggleSpecialty(specialty.key)}
+                        onPress={() => form.setMainTrade(trade.key)}
                         style={({ pressed }) => [
                           styles.specialtyChip,
                           active && styles.specialtyChipActive,
@@ -404,13 +405,43 @@ export default function LoginScreen() {
                         ]}
                       >
                         <Text style={[styles.specialtyChipText, active && styles.specialtyChipTextActive]}>
-                          {specialty.label}
+                          {trade.emoji ? `${trade.emoji} ` : ""}{trade.label}
                         </Text>
                       </Pressable>
                     );
                   })}
                 </View>
-                {form.errors.specialty ? <Text style={styles.fieldInlineError}>{form.errors.specialty}</Text> : null}
+                {form.errors.mainTrade ? <Text style={styles.fieldInlineError}>{form.errors.mainTrade}</Text> : null}
+
+                <Text style={styles.specialtyLabel}>شغل فرعی (حداکثر ۲ — اختیاری)</Text>
+                <View style={styles.specialtyWrap}>
+                  {AVAILABLE_TRADES.map((trade) => {
+                    const active = form.secondaryTrades.includes(trade.key);
+                    const blocked = trade.key === form.mainTrade;
+                    return (
+                      <Pressable
+                        key={trade.key}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: active, disabled: blocked }}
+                        onPress={() => !blocked && form.toggleSecondaryTrade(trade.key)}
+                        style={({ pressed }) => [
+                          styles.specialtyChip,
+                          active && styles.secondaryChipActive,
+                          blocked && styles.specialtyChipBlocked,
+                          pressed && { opacity: 0.85 },
+                        ]}
+                      >
+                        <Text style={[styles.specialtyChipText, active && styles.secondaryChipTextActive]}>
+                          {trade.emoji ? `${trade.emoji} ` : ""}{trade.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <Text style={styles.specialtyHint}>
+                  {TRADES_REGISTRY.length - AVAILABLE_TRADES.length} شغل دیگر (نقاش، برق‌کار، لوله‌کش و ...) با برچسب
+                  «{TRADE_LOCKED_SUFFIX}» هستند؛ وقتی ادمین فعال‌شان کند، بدون تغییر اپ در همین لیست ظاهر می‌شوند.
+                </Text>
               </View>
               <AppTextField
                 label="سابقه کار (مثال: ۶ سال)"
@@ -566,8 +597,12 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   specialtyChipActive: { backgroundColor: COLORS.navy, borderColor: COLORS.navy },
+  specialtyChipBlocked: { opacity: 0.4 },
+  secondaryChipActive: { backgroundColor: COLORS.tealDark, borderColor: COLORS.tealDark },
   specialtyChipText: { fontSize: 12, fontWeight: "700", color: COLORS.textSecondary },
   specialtyChipTextActive: { color: COLORS.white, fontWeight: "800" },
+  secondaryChipTextActive: { color: COLORS.white, fontWeight: "800" },
+  specialtyHint: { fontSize: 10.5, lineHeight: 17, color: COLORS.textMuted, textAlign: "right" },
   fieldInlineError: { fontSize: 12, color: COLORS.danger },
   registerNote: { fontSize: 11, lineHeight: 19, color: COLORS.textMuted, textAlign: "right" },
   forgotHeader: { flexDirection: "row-reverse", alignItems: "center", gap: 8 },

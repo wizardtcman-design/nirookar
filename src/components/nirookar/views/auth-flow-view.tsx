@@ -16,7 +16,8 @@ import {
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import { SPECIALTIES } from "@shared/specialties";
+import { getTradeOptions, MAX_SECONDARY_TRADES } from "@shared/trades";
+import { toPersianDigits } from "@shared/installer-catalog";
 import {
   normalizeDigits,
   validateNationalId,
@@ -1027,15 +1028,14 @@ function InstallerRegisterForm({
   const [confirmPassword, setConfirmPassword] = useState("");
   const [city, setCity] = useState(cities[0] ?? "");
   const [workHistory, setWorkHistory] = useState("");
-  const [specialties, setSpecialties] = useState<string[]>([]);
+  // بیلد 013 — شغل اصلی الزامی + تا ۲ شغل فرعی از رجیستری مشاغل ساختمانی
+  const [mainTrade, setMainTrade] = useState("");
+  const [secondary1, setSecondary1] = useState("");
+  const [secondary2, setSecondary2] = useState("");
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitting, setSubmitting] = useState(false);
   // بیلد 011 — حالت آزمایشی: پیش‌فرض روشن در محیط تست
   const [testMode, setTestMode] = useState(true);
-
-  function toggleSpecialty(key: string) {
-    setSpecialties((prev) => (prev.includes(key) ? prev.filter((entry) => entry !== key) : [...prev, key]));
-  }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -1050,7 +1050,13 @@ function InstallerRegisterForm({
         passwordMode && confirmPassword !== password ? "تکرار رمز عبور با رمز عبور یکسان نیست" : undefined,
       city: city ? undefined : "شهر را انتخاب کنید",
       workHistory: workHistory.trim().length >= 10 ? undefined : "سابقه کار و فروشگاه‌های قبلی را کامل بنویسید",
-      specialties: specialties.length ? undefined : "حداقل یک تخصص انتخاب کنید",
+      mainTrade: mainTrade ? undefined : "شغل اصلی را از رجیستری مشاغل انتخاب کنید",
+      secondary:
+        (secondary1 && secondary1 === mainTrade) || (secondary2 && secondary2 === mainTrade)
+          ? "شغل فرعی نمی‌تواند با شغل اصلی یکسان باشد"
+          : secondary1 && secondary2 && secondary1 === secondary2
+            ? "دو شغل فرعی نمی‌توانند یکسان باشند"
+            : undefined,
     };
     setErrors(nextErrors);
     if (Object.values(nextErrors).some(Boolean)) return;
@@ -1066,7 +1072,8 @@ function InstallerRegisterForm({
         nationalId: normalizeDigits(nationalId).replace(/\D/g, ""),
         city,
         workHistory: workHistory.trim(),
-        specialties,
+        mainTrade,
+        secondaryTrades: [secondary1, secondary2].filter(Boolean),
         isTest: testMode,
       });
       onDone(user);
@@ -1124,30 +1131,68 @@ function InstallerRegisterForm({
 
       <fieldset>
         <legend className="mb-2 text-[13px] font-bold text-brand-navy">
-          تخصص‌ها <span className="text-rose-500">*</span>
+          شغل‌های من (رجیستری مشاغل ساختمانی) <span className="text-rose-500">*</span>
         </legend>
-        <div className="flex flex-wrap gap-2">
-          {SPECIALTIES.map((specialty) => {
-            const active = specialties.includes(specialty.key);
+        {/* بیلد 013 — Dropdown از رجیستری مشاغل؛ فعال‌شدن شغل جدید بدون تغییر کد کار می‌کند */}
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div>
+            <label htmlFor="i-main-trade" className="mb-1.5 block text-[12.5px] font-bold text-brand-navy">
+              شغل اصلی <span className="text-rose-500">*</span>
+            </label>
+            <select
+              id="i-main-trade"
+              value={mainTrade}
+              onChange={(event) => {
+                setMainTrade(event.target.value);
+                setErrors((p) => ({ ...p, mainTrade: undefined }));
+              }}
+              className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-[13px] outline-none focus:border-brand-teal"
+            >
+              <option value="">— انتخاب کنید —</option>
+              {getTradeOptions().map((option) => (
+                <option key={option.key} value={option.available ? option.key : ""} disabled={!option.available}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            {errors.mainTrade ? <p role="alert" className="mt-1.5 text-xs font-medium text-red-600">{errors.mainTrade}</p> : null}
+          </div>
+          {[0, 1].map((index) => {
+            const id = index === 0 ? "i-sec-trade-1" : "i-sec-trade-2";
+            const value = index === 0 ? secondary1 : secondary2;
+            const setValue = index === 0 ? setSecondary1 : setSecondary2;
+            const label = index === 0 ? `شغل فرعی ۱ (اختیاری)` : `شغل فرعی ۲ (اختیاری)`;
             return (
-              <button
-                key={specialty.key}
-                type="button"
-                aria-pressed={active}
-                onClick={() => toggleSpecialty(specialty.key)}
-                className={cn(
-                  "rounded-full border px-3.5 py-1.5 text-[12px] font-bold transition-all",
-                  active
-                    ? "border-brand-teal bg-brand-teal text-white shadow-sm"
-                    : "border-slate-200 bg-white text-slate-600 hover:border-brand-teal/50",
-                )}
-              >
-                {specialty.label}
-              </button>
+              <div key={id}>
+                <label htmlFor={id} className="mb-1.5 block text-[12.5px] font-bold text-brand-navy">
+                  {label}
+                </label>
+                <select
+                  id={id}
+                  value={value}
+                  onChange={(event) => {
+                    setValue(event.target.value);
+                    setErrors((p) => ({ ...p, secondary: undefined }));
+                  }}
+                  className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-[13px] outline-none focus:border-brand-teal"
+                >
+                  <option value="">— بدون شغل فرعی —</option>
+                  {getTradeOptions()
+                    .filter((option) => option.available)
+                    .map((option) => (
+                      <option key={option.key} value={option.key} disabled={option.key === mainTrade}>
+                        {option.label}
+                      </option>
+                    ))}
+                </select>
+              </div>
             );
           })}
         </div>
-        {errors.specialties ? <p role="alert" className="mt-1.5 text-xs font-medium text-red-600">{errors.specialties}</p> : null}
+        <p className="mt-2 text-[11px] leading-5 text-slate-400">
+          حداکثر {toPersianDigits(MAX_SECONDARY_TRADES)} شغل فرعی؛ شغل‌های با برچسب «🔒 به‌زودی» هنوز فعال نیستند.
+        </p>
+        {errors.secondary ? <p role="alert" className="mt-1.5 text-xs font-medium text-red-600">{errors.secondary}</p> : null}
       </fieldset>
 
       {demoMode ? <TestModeToggle id="i-test-mode" value={testMode} onChange={setTestMode} /> : null}

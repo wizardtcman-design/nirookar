@@ -1,30 +1,30 @@
 "use client";
 
-import { DECOR_SERVICE_CATEGORIES } from "@shared/installer-catalog";
+import { SHOWCASE_FILTER_CATEGORIES } from "@shared/installer-catalog";
 
 import { cn } from "@/lib/utils";
 
 interface CategoryFilterBarProps {
-  /** کلید دسته انتخاب‌شده — «all» برای همه خدمات */
+  /** کلید شغل انتخاب‌شده — «all» برای همه خدمات */
   value: string;
   onChange: (categoryKey: string) => void;
   disabled?: boolean;
 }
 
 /**
- * نوار دسته‌بندی خدمات دکوراسیون و ساختمان — گام ۴ بخش اول (0.1.4).
- *
- * دکمه‌های فیلتر تخصص‌ها بالای جدول رقابت ستاره‌ای؛ منبع داده از هسته مشترک
- * (DECOR_SERVICE_CATEGORIES) تا وب و موبایل همیشه هماهنگ باشند.
+ * نوار فیلتر ویترین — بیلد 013 (دستور مالک):
+ * داده از رجیستری مشاغل ساختمانی (TRADES_REGISTRY.available=true) خوانده
+ * می‌شود؛ الان ۴ شغل + «همه خدمات». اگر ادمین فردا شغل جدیدی فعال کند،
+ * بدون هیچ تغییر کد در همین نوار ظاهر می‌شود.
  */
 export function CategoryFilterBar({ value, onChange, disabled }: CategoryFilterBarProps) {
   return (
     <div
       role="group"
-      aria-label="فیلتر دسته‌بندی خدمات"
+      aria-label="فیلتر مشاغل ویترین"
       className="flex w-full gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
-      {DECOR_SERVICE_CATEGORIES.map((category) => {
+      {SHOWCASE_FILTER_CATEGORIES.map((category) => {
         const isActive = category.key === value;
         return (
           <button
@@ -41,6 +41,7 @@ export function CategoryFilterBar({ value, onChange, disabled }: CategoryFilterB
                 : "border-slate-200 bg-white text-slate-600 hover:border-brand-teal/40 hover:text-brand-teal",
             )}
           >
+            {category.emoji ? <span aria-hidden="true">{category.emoji} </span> : null}
             {category.label}
           </button>
         );

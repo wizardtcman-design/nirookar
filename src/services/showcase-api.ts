@@ -1,4 +1,5 @@
 import type { CustomerWalletData, ShowcaseInstallerCard, ShowcaseInstallerProfile } from "@/types/showcase";
+import type { ShowcaseFilterCategory } from "@shared/installer-catalog";
 
 /**
  * سرویس کلاینت ویترین نصاب‌ها (گام ۴ بخش اول) — متصل به API Routes واقعی.
@@ -10,6 +11,8 @@ import type { CustomerWalletData, ShowcaseInstallerCard, ShowcaseInstallerProfil
 export interface ShowcaseListResult {
   cityLabel: string;
   installers: ShowcaseInstallerCard[];
+  /** فیلترهای ویترین از رجیستری مشاغل — بیلد 013 */
+  filterCategories?: ShowcaseFilterCategory[];
 }
 
 export interface PlatformPromoConfig {
@@ -36,9 +39,9 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const showcaseApi = {
-  /** جدول رقابت ستاره‌ای — با فیلتر اختیاری کلید تخصص/دسته‌بندی */
-  async list(specialty?: string): Promise<ShowcaseListResult> {
-    const query = specialty && specialty !== "all" ? `?specialty=${encodeURIComponent(specialty)}` : "";
+  /** جدول رقابت ستاره‌ای — با فیلتر اختیاری کلید شغل (بیلد 013) */
+  async list(trade?: string): Promise<ShowcaseListResult> {
+    const query = trade && trade !== "all" ? `?trade=${encodeURIComponent(trade)}` : "";
     return requestJson<ShowcaseListResult>(`/api/showcase/installers${query}`);
   },
 
