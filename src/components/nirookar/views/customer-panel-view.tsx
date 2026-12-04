@@ -34,6 +34,8 @@ import { InstallerProfileModal } from "@/components/nirookar/showcase/installer-
 import { CategoryFilterBar } from "@/components/nirookar/showcase/category-filter-bar";
 import { InstallerCard } from "@/components/nirookar/showcase/installer-card";
 import { PromoBanner } from "@/components/nirookar/showcase/promo-banner";
+import { CustomerOrdersTab } from "@/components/nirookar/orders/customer-orders-tab";
+import { OrderWizardModal, type OrderWizardPreset } from "@/components/nirookar/orders/order-wizard-modal";
 import { navigateToView } from "@/lib/navigation";
 import { authRepository } from "@/services";
 import { showcaseApi } from "@/services/showcase-api";
@@ -92,6 +94,11 @@ export function CustomerPanelView() {
   const [photoSaving, setPhotoSaving] = useState(false);
 
   const [selectedInstallerId, setSelectedInstallerId] = useState<string | null>(null);
+
+  // بیلد 015 — ویزارد ثبت سفارش (سه روش قیمت‌گذاری) + سیگنال تازه‌سازی لیست سفارش‌ها
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardPreset, setWizardPreset] = useState<OrderWizardPreset | null>(null);
+  const [ordersRefresh, setOrdersRefresh] = useState(0);
 
   const loadProfile = useCallback(async () => {
     setLoading(true);
@@ -361,21 +368,14 @@ export function CustomerPanelView() {
       {/* ── تب ۳: سفارش‌های من و کیف پول / اعتبار اقساطی ── */}
       {activeTab === "orders-wallet" ? (
         <section aria-label="سفارش‌ها و کیف پول" className="space-y-4">
-          <div className="rounded-3xl border border-slate-200/80 bg-white p-5 text-center shadow-sm">
-            <PackageOpen className="mx-auto size-10 text-slate-300" aria-hidden="true" />
-            <h2 className="mt-3 text-sm font-black text-brand-navy">سفارش‌های من</h2>
-            <p className="mx-auto mt-1.5 max-w-md text-[12px] leading-6 text-slate-500">
-              هنوز سفارشی ثبت نشده است. ثبت درخواست نصب و پیگیری زنده سفارش‌ها در گام ۵ فعال می‌شود؛ از همین تب قابل
-              دسترسی خواهد بود.
-            </p>
-            <button
-              type="button"
-              onClick={() => setActiveTab("showcase")}
-              className="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-brand-teal/40 bg-brand-teal-light/60 px-4 text-[13px] font-extrabold text-brand-teal-dark transition-colors hover:bg-brand-teal-light"
-            >
-              <LayoutGrid className="size-4" aria-hidden="true" />
-              انتخاب نصاب از ویترین
-            </button>
+          <div className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
+            <CustomerOrdersTab
+              refreshSignal={ordersRefresh}
+              onOpenWizard={() => {
+                setWizardPreset(null);
+                setWizardOpen(true);
+              }}
+            />
           </div>
 
           <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm">
@@ -501,7 +501,7 @@ export function CustomerPanelView() {
 
       <HonestNotice
         title="وضعیت سامانه"
-        body="احراز هویت، ویترین نصاب‌ها، منتخب‌ها و کیف پول شما متصل به سرور است. سیستم سفارش‌گیری و پرداخت در گام ۵ (طبق نقشه راه تأییدشده مالک) فعال می‌شود."
+        body="احراز هویت، ویترین، منتخب‌ها، کیف پول و موتور سفارش (سه روش قیمت‌گذاری + کارتابل نصاب) متصل به سرور است. پرداخت امانی و قانون ۲ ساعته در بیلد 016 و چت در بیلد 017 فعال می‌شود."
       />
 
       {/* بیلد 011 — حذف حساب من و ثبت‌نام مجدد (محیط آزمایشی مالک) */}
@@ -518,12 +518,24 @@ export function CustomerPanelView() {
         </span>
       </PrimaryButton>
 
+      {/* بیلد 015 — ویزارد ثبت سفارش (از تب سفارش‌ها یا پروفایل عمومی نصاب) */}
+      <OrderWizardModal
+        open={wizardOpen}
+        onClose={() => setWizardOpen(false)}
+        presetInstaller={wizardPreset}
+        onCreated={() => {
+          setOrdersRefresh((previous) => previous + 1);
+          setActiveTab("orders-wallet");
+        }}
+      />
+
       {/* پروفایل عمومی نصاب — مودال با قفل ضد تبانی (از ویترین یا منتخب‌ها باز می‌شود) */}
       <InstallerProfileModal
         installerId={selectedInstallerId}
         onClose={() => setSelectedInstallerId(null)}
         favoriteIds={favoriteIds}
         onFavoritesChanged={() => void loadFavorites()}
+        onOrderCreated={() => setOrdersRefresh((previous) => previous + 1)}
       />
     </div>
   );

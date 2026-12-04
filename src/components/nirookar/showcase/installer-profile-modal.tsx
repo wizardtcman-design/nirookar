@@ -9,9 +9,10 @@ import {
   CITY_FALLBACK_LABEL,
   toPersianDigits,
 } from "@shared/installer-catalog";
-import { getTradeEmoji, getTradeLabel } from "@shared/trades";
+import { AVAILABLE_TRADES, getTradeEmoji, getTradeLabel } from "@shared/trades";
 
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { OrderWizardModal, type OrderWizardPreset } from "@/components/nirookar/orders/order-wizard-modal";
 import { useAuth } from "@/hooks/use-auth";
 import { showcaseApi } from "@/services/showcase-api";
 import type { ShowcaseInstallerProfile } from "@/types/showcase";
@@ -34,6 +35,8 @@ interface InstallerProfileModalProps {
   favoriteIds?: ReadonlySet<string>;
   /** بعد از تغییر وضعیت منتخب فراخوانی می‌شود تا لیست‌ها تازه شوند */
   onFavoritesChanged?: () => void;
+  /** بیلد 015 — پس از ثبت موفق سفارش از ویزارد، لیست سفارش‌های مشتری تازه شود */
+  onOrderCreated?: () => void;
 }
 
 /**
@@ -51,12 +54,16 @@ export function InstallerProfileModal({
   onClose,
   favoriteIds,
   onFavoritesChanged,
+  onOrderCreated,
 }: InstallerProfileModalProps) {
   const { user } = useAuth();
   const [profile, setProfile] = useState<ShowcaseInstallerProfile | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [favoriteBusy, setFavoriteBusy] = useState(false);
+  // بیلد 015 — ویزارد ثبت سفارش با این نصاب (سه روش قیمت‌گذاری)
+  const [orderWizardOpen, setOrderWizardOpen] = useState(false);
+  const [orderPreset, setOrderPreset] = useState<OrderWizardPreset | null>(null);
 
   const isCustomer = user?.role === "customer";
   const favorited = profile ? (favoriteIds?.has(profile.id) ?? false) : false;
@@ -109,11 +116,23 @@ export function InstallerProfileModal({
   }, [profile, isCustomer, onFavoritesChanged]);
 
   function handleOrderClick() {
-    // صادقانه: ثبت سفارش در گام ۵ فعال می‌شود — هیچ موفقیتی جعلی نمایش داده نمی‌شود
-    toast.info("ثبت درخواست نصب در گام ۵ فعال می‌شود — طبق نقشه راه تأییدشده مالک.");
+    if (!profile) return;
+    if (!isCustomer) {
+      toast.info("برای ثبت سفارش، ابتدا با نقش «مشتری هستم» وارد شوید.");
+      return;
+    }
+    // بیلد 015 — «ثبت سفارش با این نصاب»: ویزارد سه روش قیمت‌گذاری با نصاب از پیش انتخاب‌شده
+    const trades = [profile.mainTrade, ...profile.secondaryTrades].filter((trade): trade is string => Boolean(trade));
+    setOrderPreset({
+      installerId: profile.id,
+      installerName: profile.fullName,
+      trades: trades.length > 0 ? trades : AVAILABLE_TRADES.map((trade) => trade.key),
+    });
+    setOrderWizardOpen(true);
   }
 
   return (
+    <>
     <Dialog open={installerId !== null} onOpenChange={(open) => (!open ? onClose() : undefined)}>
       <DialogContent className="max-h-[88dvh] max-w-lg overflow-y-auto rounded-3xl p-5 sm:p-6" dir="rtl">
         <DialogHeader className="space-y-1 text-right">
@@ -325,5 +344,19 @@ export function InstallerProfileModal({
         ) : null}
       </DialogContent>
     </Dialog>
+
+    {/* بیلد 015 — ویزارد ثبت سفارش سه روش با این نصاب */}
+    <OrderWizardModal
+      open={orderWizardOpen}
+      onClose={() => setOrderWizardOpen(false)}
+      presetInstaller={orderPreset}
+      onCreated={(orderNumber) => {
+        setOrderWizardOpen(false);
+        onClose();
+        onOrderCreated?.();
+        toast.success(`سفارش ${orderNumber} با «${profile?.fullName ?? "نصاب"}» ثبت شد`);
+      }}
+    />
+    </>
   );
 }

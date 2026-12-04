@@ -1,7 +1,9 @@
 "use client";
 
-import { ClipboardList, HardHat, Store, UsersRound } from "lucide-react";
+import { ClipboardList, HardHat, Inbox, PackageCheck, Store, UsersRound, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
+
+import { toPersianDigits } from "@shared/installer-catalog";
 
 import { DemoBadge, LiveBadge, StatCard } from "@/components/admin/parts";
 import {
@@ -18,6 +20,10 @@ const AUDIT_ACTION_FA: Record<string, string> = {
   DUPLICATE_NATIONAL_ID_ATTEMPT: "⚠️ تلاش برای ثبت کد ملی تکراری",
   SETTINGS_UPDATED: "به‌روزرسانی تنظیمات پلتفرم",
   DEMO_ADMIN_LOGIN: "ورود نمایشی مدیر",
+  ORDER_CREATED: "ثبت سفارش جدید",
+  ORDER_CANCELLED: "لغو سفارش",
+  ORDER_ACCEPTED: "پذیرش سفارش توسط نصاب",
+  ORDER_REJECTED: "رد سفارش توسط نصاب",
 };
 
 function formatAuditTime(iso: string): string {
@@ -66,7 +72,7 @@ export function OverviewSection() {
     { id: "users", label: "کاربران ثبت‌نام‌شده", value: String(stats.users), icon: UsersRound },
     { id: "installers-active", label: "نصاب‌های فعال", value: String(stats.installersActive), icon: HardHat },
     { id: "shops-active", label: "فروشگاه‌های فعال", value: String(stats.shopsActive), icon: Store },
-    { id: "orders", label: "سفارش‌ها (گام بعدی فاز ۲)", value: "۰", icon: ClipboardList },
+    { id: "orders", label: "کل سفارش‌ها", value: toPersianDigits(stats.orders), icon: ClipboardList },
   ];
 
   const PENDING_ALERTS = [
@@ -84,6 +90,44 @@ export function OverviewSection() {
           <StatCard key={stat.id} icon={stat.icon} label={stat.label} value={stat.value} />
         ))}
       </div>
+
+      {/* بیلد 015 — وضعیت زنده موتور سفارش از دیتابیس واقعی */}
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-sm font-extrabold text-brand-navy">وضعیت سفارش‌ها (موتور سفارش بیلد 015)</h2>
+          <LiveBadge />
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-xl border border-amber-200/80 bg-amber-50/60 p-4">
+            <p className="flex items-center gap-2 text-xl font-black text-brand-navy">
+              <Inbox className="size-4.5 text-amber-600" aria-hidden="true" />
+              {toPersianDigits(stats.ordersAwaiting)}
+            </p>
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">در انتظار پذیرش نصاب (AWAITING_INSTALLER)</p>
+          </div>
+          <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/60 p-4">
+            <p className="flex items-center gap-2 text-xl font-black text-brand-navy">
+              <ClipboardList className="size-4.5 text-emerald-600" aria-hidden="true" />
+              {toPersianDigits(stats.ordersAccepted)}
+            </p>
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">پذیرفته‌شده توسط نصاب (ACCEPTED)</p>
+          </div>
+          <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/60 p-4">
+            <p className="flex items-center gap-2 text-xl font-black text-brand-navy">
+              <PackageCheck className="size-4.5 text-emerald-600" aria-hidden="true" />
+              {toPersianDigits(stats.ordersCompleted)}
+            </p>
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">انجام‌شده (COMPLETED)</p>
+          </div>
+          <div className="rounded-xl border border-rose-200/80 bg-rose-50/60 p-4">
+            <p className="flex items-center gap-2 text-xl font-black text-brand-navy">
+              <XCircle className="size-4.5 text-rose-500" aria-hidden="true" />
+              {toPersianDigits(stats.ordersCancelled)}
+            </p>
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">لغو شده (CANCELLED)</p>
+          </div>
+        </div>
+      </section>
 
       <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
         <div className="flex items-center justify-between gap-3">

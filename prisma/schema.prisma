@@ -55,6 +55,13 @@ model User {
   favorites        FavoriteInstaller[]
   wallet           CustomerWallet?
 
+  /** بیلد 015 — سفارش‌هایی که مشتری ثبت کرده */
+  ordersPlaced  Order[] @relation("OrderCustomer")
+  /** بیلد 015 — سفارش‌هایی که نصاب پذیرفته (یا پس از پذیرش به او تعلق دارد) */
+  ordersTaken   Order[] @relation("OrderInstaller")
+  /** بیلد 015 — سفارش‌های ثبت‌شده در context فروشگاه (گام‌های بعدی) */
+  shopOrders    Order[] @relation("OrderShop")
+
   @@unique([phone, role])
   @@unique([nationalId, role])
   @@index([phone])
@@ -372,4 +379,95 @@ model AuditLog {
   createdAt  DateTime @default(now())
 
   @@index([createdAt])
+}
+
+/**
+ * سفارش — بیلد 015 (گام ۵ نقشه راه، دستور مالک).
+ *
+ * موتور ثبت سفارش مشتری با سه روش قیمت‌گذاری:
+ *  - CALCULATOR: ماشین‌حساب هوشمند — estimatedAmount روی سرور با پیکربندی
+ *    PlatformSettings.pricing.calculator[tradeCode] محاسبه و snapshot می‌شود؛
+ *  - PHOTO_VISIT: بازدید تصویری رایگان — estimatedAmount خالی تا قیمت‌دهی؛
+ *  - IN_PERSON_VISIT: بازدید حضوری با قفل بیعانه — depositAmount از تنظیمات؛
+ *    آدرس فقط برای مشتری و ادمین قابل مشاهده است (در مسیر نصاب mask می‌شود).
+ *
+ * ⚠️ commissionPercent «snapshot لحظه ثبت» است (سند مادر): تغییر تنظیمات
+ * ادمین هیچ‌گاه سفارش قبلی را تغییر نمی‌دهد.
+ *
+ * ⚠️ تا بیلد 016 (پرداخت امانی) آدرس و شماره تماس مشتری در پنل نصاب قفل است —
+ * این قفل در API هم اعمال می‌شود (مسیر /api/installer/orders*).
+ *
+ * پارامترهای صرف‌نظر‌شده عمداً در این بیلد (رزرو صادقانه):
+ * finalAmount (گام ۸)، پرداخت امانی واقعی و قانون ۲ ساعته/تقویم (بیلد 016)،
+ * چت و عکس قبل/بعد و فاکتور متمم (بیلد 017)، تسویه واقعی BNPL (گام ۹).
+ */
+model Order {
+  id            String  @id @default(cuid())
+  /** شماره سفارش خوانا و یکتا — «NR-YYMMDD-XXXX» تولید خودکار سرور */
+  orderNumber   String  @unique
+  customerId    String
+  /** تا مرحله پذیرش می‌تواند خالی باشد (سفارش عمومی همان شغل) */
+  installerId   String?
+  /** context فروشگاه — در گام‌های بعدی پر می‌شود */
+  shopId        String?
+  /** کلید شغل از TRADES_REGISTRY */
+  tradeCode     String
+  /** CALCULATOR / PHOTO_VISIT / IN_PERSON_VISIT */
+  pricingMethod String
+  /** JSON محتوای روش قیمت‌گذاری (packages/shared/order-core.ts) */
+  pricingPayload String
+  /** AWAITING_INSTALLER / INSTALLER_ACCEPTED / SCHEDULED / IN_PROGRESS / AWAITING_CUSTOMER_APPROVAL / COMPLETED / CANCELLED */
+  status        String  @default("AWAITING_INSTALLER")
+  /** تخمین قیمت — در ماشین‌حساب محاسبه می‌شود؛ در دو روش دیگر تا قیمت‌دهی خالی */
+  estimatedAmount Int?
+  /** بیعانه بازدید حضوری — فقط روش IN_PERSON_VISIT */
+  depositAmount Int?
+  /** مبلغ نهایی — گام ۸ (فاکتور متمم)؛ در این بیلد همیشه خالی */
+  finalAmount   Int?
+  /** درصد کارمزد لحظه ثبت — snapshot از تنظیمات (سند مادر) */
+  commissionPercent Float @default(0)
+  /** درخواست خرید اقساطی مشتری — فقط وقتی bnpl.enabled و مبلغ در بازه تنظیمات */
+  bnplRequested Boolean @default(false)
+  /** دلیل لغو + لغوکننده (customer/installer/admin) */
+  cancelReason  String?
+  cancelBy      String?
+
+  createdAt   DateTime  @default(now())
+  acceptedAt  DateTime?
+  scheduledAt DateTime?
+  completedAt DateTime?
+
+  customer User @relation("OrderCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  installer User? @relation("OrderInstaller", fields: [installerId], references: [id], onDelete: SetNull)
+  shop     User? @relation("OrderShop", fields: [shopId], references: [id], onDelete: SetNull)
+
+  /** تاریخچه وضعیت — Append-Only؛ هیچ مسیر ویرایش/حذف ندارد */
+  events OrderEvent[]
+
+  @@index([customerId, status])
+  @@index([installerId, status])
+  @@index([status])
+  @@index([tradeCode])
+  @@index([createdAt])
+}
+
+/**
+ * رویداد تایم‌لاین سفارش — Append-Only (بیلد 015).
+ * هر تغییر وضعیت با وضعیت قبلی/جدید، شخص و زمان ثبت می‌شود؛ پایه «پیگیری زنده
+ * سفارش» است و هیچ مسیر ویرایش یا حذف برای این جدول وجود ندارد.
+ */
+model OrderEvent {
+  id        String   @id @default(cuid())
+  orderId   String
+  fromStatus String?
+  toStatus  String
+  actorId   String?
+  actorName String?
+  actorRole String?
+  note      String?
+  createdAt DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
 }

@@ -36,5 +36,22 @@ export async function GET() {
     otpEnabled: settings.otpEnabled,
     // بیلد 013 — حداکثر نمونه‌کار نصاب (پویا از تنظیمات ادمین؛ هیچ عدد هاردکد نیست)
     maxPortfolioItems: settings.maxPortfolioItems,
+    // بیلد 015 — موتور سفارش: پیکربندی عمومی سه روش قیمت‌گذاری و BNPL برای
+    // فرم‌های ثبت سفارش (مبالغ و سقف‌ها پویا از پنل ادمین؛ کمیسیون منتشر نمی‌شود)
+    orders: {
+      pricingMethodsEnabled: settings.pricingMethodsEnabled,
+      pricing: {
+        ...settings.pricing,
+        inPersonVisit: {
+          ...settings.pricing.inPersonVisit,
+          // بیعانه مؤثر سفارش‌های جدید = مقدار پیش‌فرض clamp به بازه مجاز
+          depositDefault: Math.min(
+            Math.max(settings.visitDepositDefault, settings.pricing.inPersonVisit.depositMin),
+            settings.pricing.inPersonVisit.depositMax,
+          ),
+        },
+      },
+      bnpl: settings.bnpl,
+    },
   });
 }

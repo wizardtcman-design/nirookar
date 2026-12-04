@@ -46,6 +46,7 @@ import { PrimaryButton } from "@/components/nirookar/primary-button";
 import { useAuth } from "@/hooks/use-auth";
 import { navigateToView } from "@/lib/navigation";
 import { installerApi, type PortfolioItemData } from "@/services/installer-api";
+import { InstallerOrdersTab } from "@/components/nirookar/orders/installer-orders-tab";
 import { authRepository } from "@/services";
 import type { InstallerOwnProfile } from "@/types/auth";
 import { cn } from "@/lib/utils";
@@ -58,7 +59,7 @@ import { cn } from "@/lib/utils";
  *     اصلی و تا ۲ شغل فرعی از رجیستری مشاغل، سه شاخص اعتبار و ستاره موتور رتبه‌بندی
  *  ۲) نمونه‌کارهای من — افزودن/حذف با فشرده‌ساز تضمینی ۲۰۰KB
  *  ۳) فروشگاه وابسته — لیست فروشگاه‌ها و درخواست اتصال (تأیید این بیلد فقط با ادمین)
- *  ۴) درخواست‌های مشتری — صادقانه: در بیلد 015 فعال می‌شود
+ *  ۴) درخواست‌های مشتری (کارتابل) — بیلد 015: لیست AWAITING_INSTALLER + قبول/رد + قفل آدرس/شماره
  *  ۵) کیف پول و تسویه — صادقانه: در گام ۹ (کیف پول دفتری) فعال می‌شود
  *
  * کارت «تکمیل احراز هویت و مدارک» تا ACTIVE بالای تب پروفایل می‌ماند.
@@ -157,13 +158,9 @@ export function InstallerPanelView() {
       {activeTab === "shop" ? <ShopTab /> : null}
 
       {activeTab === "orders" ? (
-        <section className="rounded-3xl border border-dashed border-slate-300 bg-white p-6 text-center">
-          <p className="text-2xl" aria-hidden="true">🚧</p>
-          <p className="mt-2 text-sm font-black text-brand-navy">درخواست‌های مشتری در بیلد 015 فعال می‌شود</p>
-          <p className="mt-1.5 text-[12px] leading-6 text-slate-500">
-            دریافت سفارش و پیگیری درخواست‌ها پس از ساخت سیستم سفارش (نقشه راه تأییدشده مالک) در همین تب فعال می‌شود.
-          </p>
-        </section>
+        <div className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
+          <InstallerOrdersTab />
+        </div>
       ) : null}
 
       {activeTab === "wallet" ? (

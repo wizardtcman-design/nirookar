@@ -13,9 +13,11 @@ import {
   type ShopBoothModel,
   type InstallerRevenueModel,
   type WarrantyCategoryConfig,
+  type CalculatorUnitType,
   INSTALLER_REVENUE_MODEL_FA,
   SHOP_BOOTH_MODEL_FA,
 } from "@shared/platform-settings";
+import { AVAILABLE_TRADES } from "@shared/trades";
 import { SPECIALTIES } from "@shared/specialties";
 
 import { DemoBadge, LiveBadge, SectionBanner } from "@/components/admin/parts";
@@ -446,79 +448,18 @@ export function SettingsSection({ role }: { role: AdminRole }) {
       </SettingsCard>
 
       {/* ── روش‌های قیمت‌گذاری ── */}
-      <SettingsCard title="روش‌های قیمت‌گذاری سفارش" live>
-        <div className="space-y-3">
-          <ToggleRow
-            id="method-calculator"
-            label="روش ۱ — محاسبه هوشمند (متراژ/تعداد)"
-            checked={settings.pricingMethodsEnabled.SMART_CALCULATOR}
-            disabled={!canManage}
-            onCheckedChange={(checked) =>
-              patch({ pricingMethodsEnabled: { ...settings.pricingMethodsEnabled, SMART_CALCULATOR: checked } })
-            }
-          />
-          <ToggleRow
-            id="method-photo"
-            label="روش ۲ — بازدید تصویری رایگان (عکس + ویدئو کوتاه)"
-            checked={settings.pricingMethodsEnabled.PHOTO_VIDEO_VISIT}
-            disabled={!canManage}
-            onCheckedChange={(checked) =>
-              patch({ pricingMethodsEnabled: { ...settings.pricingMethodsEnabled, PHOTO_VIDEO_VISIT: checked } })
-            }
-          />
-          <ToggleRow
-            id="method-deposit"
-            label="روش ۳ — بازدید حضوری با پرداخت بیعانه اجباری"
-            checked={settings.pricingMethodsEnabled.ON_SITE_DEPOSIT}
-            disabled={!canManage}
-            onCheckedChange={(checked) =>
-              patch({ pricingMethodsEnabled: { ...settings.pricingMethodsEnabled, ON_SITE_DEPOSIT: checked } })
-            }
-          />
-        </div>
-      </SettingsCard>
+      {/* ── بیلد 015 — مدل قیمت‌گذاری و BNPL (موتور سفارش) ── */}
+      <PricingEngineCard settings={settings} patch={patch} canManage={canManage} />
 
-      {/* ── BNPL و پلیس چت ── */}
-      <SettingsCard title="خرید اقساطی (BNPL) و پلیس خودکار چت" live>
-        <div className="space-y-4">
-          <ToggleRow
-            id="bnpl-enabled"
-            label="نمایش برچسب «پرداخت اقساطی بدون چک و ضامن»"
-            checked={settings.bnplEnabled}
-            disabled={!canManage}
-            onCheckedChange={(checked) => patch({ bnplEnabled: checked })}
-          />
-          {settings.bnplEnabled ? (
-            <div className="grid gap-4 sm:grid-cols-2">
-              <NumberField
-                id="bnpl-count"
-                label="تعداد اقساط"
-                value={settings.bnplInstallments}
-                range={PLATFORM_SETTINGS_LIMITS.bnplInstallments}
-                disabled={!canManage}
-                onChange={(value) => patch({ bnplInstallments: value })}
-              />
-              <div>
-                <Label htmlFor="bnpl-label">متن برچسب اقساط</Label>
-                <Input
-                  id="bnpl-label"
-                  className="mt-1.5"
-                  value={settings.bnplLabel}
-                  disabled={!canManage}
-                  onChange={(event) => patch({ bnplLabel: event.target.value })}
-                />
-                <p className="mt-1 text-[10px] text-slate-400">مبلغ هر قسط = تقسیم مبلغ کل بر تعداد اقساط</p>
-              </div>
-            </div>
-          ) : null}
-          <ToggleRow
-            id="chat-police"
-            label="پلیس خودکار چت — سانسور شماره موبایل و آیدی شبکه‌های اجتماعی تا قبل از پرداخت امانی"
-            checked={settings.chatPoliceEnabled}
-            disabled={!canManage}
-            onCheckedChange={(checked) => patch({ chatPoliceEnabled: checked })}
-          />
-        </div>
+      {/* ── پلیس خودکار چت ── */}
+      <SettingsCard title="پلیس خودکار چت" live>
+        <ToggleRow
+          id="chat-police"
+          label="سانسور شماره موبایل و آیدی شبکه‌های اجتماعی در چت تا قبل از پرداخت امانی"
+          checked={settings.chatPoliceEnabled}
+          disabled={!canManage}
+          onCheckedChange={(checked) => patch({ chatPoliceEnabled: checked })}
+        />
       </SettingsCard>
 
       {/* ── شهرها ── */}
@@ -597,6 +538,331 @@ export function SettingsSection({ role }: { role: AdminRole }) {
 }
 
 /* ── اجزای کمکی ── */
+
+/** واحد قیمت‌گذاری — برچسب فارسی */
+const CALCULATOR_UNIT_FA_ADMIN: Record<CalculatorUnitType, string> = {
+  m2: "متر مربع (m2)",
+  meter: "متر طول",
+  count: "عدد",
+};
+
+/**
+ * بیلد 015 — کارت «مدل قیمت‌گذاری و BNPL»: ویرایش زنده موتور سفارش.
+ * همه اعداد در شیء تودرتوی settings.pricing و settings.bnpl ذخیره می‌شوند و
+ * فیلدهای تخت قدیمی هنگام ذخیره خودکار همگام می‌شوند (sanitize سرور).
+ */
+function PricingEngineCard({
+  settings,
+  patch,
+  canManage,
+}: {
+  settings: PlatformSettings;
+  patch: (update: Partial<PlatformSettings>) => void;
+  canManage: boolean;
+}) {
+  const { pricing, bnpl } = settings;
+
+  function patchPricing(update: Partial<PlatformSettings["pricing"]>) {
+    patch({ pricing: { ...pricing, ...update } });
+  }
+
+  function patchCalculatorTrade(tradeKey: string, update: Partial<{ unitType: CalculatorUnitType; basePrice: number; extras: { label: string; priceDelta: number }[] }>) {
+    const current = pricing.calculator[tradeKey] ?? { unitType: "m2" as CalculatorUnitType, basePrice: 0, extras: [] };
+    patchPricing({ calculator: { ...pricing.calculator, [tradeKey]: { ...current, ...update } } });
+  }
+
+  return (
+    <SettingsCard title="مدل قیمت‌گذاری و BNPL (موتور سفارش — بیلد 015)" live>
+      <p className="mb-4 rounded-xl bg-brand-teal-light/60 p-3 text-[11px] leading-6 text-brand-teal-dark">
+        همه اعداد تجاری سه روش قیمت‌گذاری و خرید اقساطی فقط از همین بخش مدیریت می‌شود (صفر هاردکد).
+        تغییرها بلافاصله در فرم‌های وب و اپ موبایل اعمال می‌شود؛ سفارش‌های قبلی با snapshot خودشان باقی می‌مانند.
+      </p>
+
+      <div className="space-y-6">
+        {/* روشن/خاموش سه روش */}
+        <div className="space-y-3">
+          <p className="text-[12px] font-black text-brand-navy">روشن/خاموش روش‌ها</p>
+          <ToggleRow
+            id="engine-method-calculator"
+            label="روش ۱ — ماشین‌حساب هوشمند (متراژ/تعداد)"
+            checked={settings.pricingMethodsEnabled.SMART_CALCULATOR}
+            disabled={!canManage}
+            onCheckedChange={(checked) =>
+              patch({ pricingMethodsEnabled: { ...settings.pricingMethodsEnabled, SMART_CALCULATOR: checked } })
+            }
+          />
+          <ToggleRow
+            id="engine-method-photo"
+            label="روش ۲ — بازدید تصویری رایگان"
+            checked={settings.pricingMethodsEnabled.PHOTO_VIDEO_VISIT}
+            disabled={!canManage}
+            onCheckedChange={(checked) =>
+              patch({ pricingMethodsEnabled: { ...settings.pricingMethodsEnabled, PHOTO_VIDEO_VISIT: checked } })
+            }
+          />
+          <ToggleRow
+            id="engine-method-deposit"
+            label="روش ۳ — بازدید حضوری با بیعانه"
+            checked={settings.pricingMethodsEnabled.ON_SITE_DEPOSIT}
+            disabled={!canManage}
+            onCheckedChange={(checked) =>
+              patch({ pricingMethodsEnabled: { ...settings.pricingMethodsEnabled, ON_SITE_DEPOSIT: checked } })
+            }
+          />
+        </div>
+
+        {/* ماشین‌حساب — جدول هر شغل */}
+        <div className="space-y-3">
+          <p className="text-[12px] font-black text-brand-navy">پیکربندی ماشین‌حساب به‌ازای هر شغل</p>
+          <p className="text-[10.5px] leading-5 text-slate-400">
+            مبلغ هر extra «به‌ازای هر واحد» اضافه می‌شود: تخمین = تعداد × (قیمت پایه + extras انتخابی).
+          </p>
+          {AVAILABLE_TRADES.map((trade) => {
+            const config = pricing.calculator[trade.key];
+            return (
+              <div key={trade.key} className="space-y-3 rounded-2xl border border-slate-200 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[13px] font-black text-brand-navy">{trade.emoji} {trade.label}</p>
+                  <span dir="ltr" className="text-[10px] font-bold text-slate-400">{trade.key}</span>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <div>
+                    <Label htmlFor={`unit-${trade.key}`}>واحد قیمت‌گذاری</Label>
+                    <select
+                      id={`unit-${trade.key}`}
+                      value={config?.unitType ?? "m2"}
+                      disabled={!canManage}
+                      onChange={(event) => patchCalculatorTrade(trade.key, { unitType: event.target.value as CalculatorUnitType })}
+                      className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-[12.5px] outline-none focus:border-brand-teal"
+                    >
+                      {(Object.keys(CALCULATOR_UNIT_FA_ADMIN) as CalculatorUnitType[]).map((unit) => (
+                        <option key={unit} value={unit}>{CALCULATOR_UNIT_FA_ADMIN[unit]}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <NumberField
+                    id={`base-${trade.key}`}
+                    label="قیمت پایه هر واحد (تومان)"
+                    value={config?.basePrice ?? 0}
+                    range={PLATFORM_SETTINGS_LIMITS.calculatorBasePrice}
+                    disabled={!canManage}
+                    suffix="ت"
+                    onChange={(value) => patchCalculatorTrade(trade.key, { basePrice: value })}
+                  />
+                </div>
+
+                {/* extras */}
+                <div className="space-y-2">
+                  <p className="text-[11.5px] font-bold text-slate-600">گزینه‌های اضافه (extras)</p>
+                  {(config?.extras ?? []).map((extra, index) => (
+                    <div key={index} className="flex flex-wrap items-end gap-2">
+                      <div className="min-w-40 flex-1">
+                        <Label htmlFor={`extra-label-${trade.key}-${index}`} className="text-[10.5px] text-slate-400">برچسب</Label>
+                        <Input
+                          id={`extra-label-${trade.key}-${index}`}
+                          className="mt-1 text-[12.5px]"
+                          value={extra.label}
+                          disabled={!canManage}
+                          onChange={(event) => {
+                            const extras = [...(config?.extras ?? [])];
+                            extras[index] = { ...extra, label: event.target.value };
+                            patchCalculatorTrade(trade.key, { extras });
+                          }}
+                        />
+                      </div>
+                      <div className="w-36">
+                        <Label htmlFor={`extra-delta-${trade.key}-${index}`} className="text-[10.5px] text-slate-400">مبلغ هر واحد (تومان)</Label>
+                        <Input
+                          id={`extra-delta-${trade.key}-${index}`}
+                          type="number"
+                          dir="ltr"
+                          className="mt-1 text-[12.5px]"
+                          value={extra.priceDelta}
+                          disabled={!canManage}
+                          onChange={(event) => {
+                            const extras = [...(config?.extras ?? [])];
+                            extras[index] = { ...extra, priceDelta: clampToRange(Number(event.target.value), PLATFORM_SETTINGS_LIMITS.calculatorPriceDelta) };
+                            patchCalculatorTrade(trade.key, { extras });
+                          }}
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={!canManage}
+                        onClick={() => patchCalculatorTrade(trade.key, { extras: (config?.extras ?? []).filter((_, i) => i !== index) })}
+                        className="mb-0.5 h-10 gap-1.5 px-3 text-rose-500"
+                        aria-label={`حذف گزینه ${extra.label}`}
+                      >
+                        <Trash2 className="size-3.5" aria-hidden="true" />
+                        حذف
+                      </Button>
+                    </div>
+                  ))}
+                  {canManage ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        patchCalculatorTrade(trade.key, {
+                          extras: [...(config?.extras ?? []), { label: "", priceDelta: 0 }],
+                        })
+                      }
+                      className="h-9 gap-1.5 px-3 text-[11.5px]"
+                    >
+                      <Plus className="size-3.5" aria-hidden="true" />
+                      افزودن گزینه اضافه
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* بازدید تصویری */}
+        <div className="space-y-3 rounded-2xl border border-slate-200 p-4">
+          <p className="text-[12px] font-black text-brand-navy">📷 بازدید تصویری رایگان</p>
+          <ToggleRow
+            id="engine-photo-enabled"
+            label="فعال بودن روش بازدید تصویری"
+            checked={pricing.photoVisit.enabled}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchPricing({ photoVisit: { ...pricing.photoVisit, enabled: checked } })}
+          />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <NumberField
+              id="engine-photo-max-photos"
+              label="حداکثر تعداد عکس"
+              value={pricing.photoVisit.maxPhotos}
+              range={PLATFORM_SETTINGS_LIMITS.maxPhotos}
+              disabled={!canManage}
+              onChange={(value) => patchPricing({ photoVisit: { ...pricing.photoVisit, maxPhotos: Math.round(value) } })}
+            />
+            <NumberField
+              id="engine-photo-max-video"
+              label="حداکثر طول ویدئو (ثانیه)"
+              value={pricing.photoVisit.maxVideoSeconds}
+              range={PLATFORM_SETTINGS_LIMITS.videoSeconds}
+              disabled={!canManage}
+              suffix="ثانیه"
+              onChange={(value) => patchPricing({ photoVisit: { ...pricing.photoVisit, maxVideoSeconds: value } })}
+            />
+          </div>
+        </div>
+
+        {/* بازدید حضوری */}
+        <div className="space-y-3 rounded-2xl border border-slate-200 p-4">
+          <p className="text-[12px] font-black text-brand-navy">🚪 بازدید حضوری با بیعانه</p>
+          <ToggleRow
+            id="engine-deposit-enabled"
+            label="فعال بودن روش بازدید حضوری"
+            checked={pricing.inPersonVisit.enabled}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchPricing({ inPersonVisit: { ...pricing.inPersonVisit, enabled: checked } })}
+          />
+          <div className="grid gap-4 sm:grid-cols-3">
+            <NumberField
+              id="engine-deposit-min"
+              label="حداقل بیعانه (تومان)"
+              value={pricing.inPersonVisit.depositMin}
+              range={PLATFORM_SETTINGS_LIMITS.deposit}
+              disabled={!canManage}
+              suffix="ت"
+              onChange={(value) => patchPricing({ inPersonVisit: { ...pricing.inPersonVisit, depositMin: value } })}
+            />
+            <NumberField
+              id="engine-deposit-max"
+              label="حداکثر بیعانه (تومان)"
+              value={pricing.inPersonVisit.depositMax}
+              range={PLATFORM_SETTINGS_LIMITS.deposit}
+              disabled={!canManage}
+              suffix="ت"
+              onChange={(value) => patchPricing({ inPersonVisit: { ...pricing.inPersonVisit, depositMax: value } })}
+            />
+            <NumberField
+              id="engine-deposit-split"
+              label="سهم پلتفرم از بیعانه سوخته (٪)"
+              value={pricing.inPersonVisit.depositSplitOnForfeit.platform}
+              range={PLATFORM_SETTINGS_LIMITS.percentage}
+              disabled={!canManage}
+              suffix="٪"
+              hint={`سهم نصاب: ${100 - pricing.inPersonVisit.depositSplitOnForfeit.platform}٪ — خودکار محاسبه می‌شود`}
+              onChange={(value) =>
+                patchPricing({
+                  inPersonVisit: {
+                    ...pricing.inPersonVisit,
+                    depositSplitOnForfeit: { platform: Math.round(value), installer: 100 - Math.round(value) },
+                  },
+                })
+              }
+            />
+          </div>
+          <p className="text-[10.5px] leading-5 text-slate-400">
+            مقدار پیش‌فرض بیعانه سفارش‌های جدید = «مبلغ پیش‌فرض» کارت بیعانه (clamp به بازه بالا) — snapshot در لحظه ثبت ذخیره می‌شود.
+          </p>
+        </div>
+
+        {/* BNPL */}
+        <div className="space-y-3 rounded-2xl border border-slate-200 p-4">
+          <p className="text-[12px] font-black text-brand-navy">💳 خرید اقساطی (BNPL)</p>
+          <ToggleRow
+            id="engine-bnpl-enabled"
+            label="فعال بودن toggle اقساط در مرحله تأیید سفارش"
+            checked={bnpl.enabled}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patch({ bnpl: { ...bnpl, enabled: checked } })}
+          />
+          {bnpl.enabled ? (
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <NumberField
+                id="engine-bnpl-count"
+                label="تعداد اقساط"
+                value={bnpl.installmentsCount}
+                range={PLATFORM_SETTINGS_LIMITS.bnplInstallments}
+                disabled={!canManage}
+                onChange={(value) => patch({ bnpl: { ...bnpl, installmentsCount: Math.round(value) } })}
+              />
+              <NumberField
+                id="engine-bnpl-min"
+                label="کمترین مبلغ واجد شرایط (تومان)"
+                value={bnpl.minAmount}
+                range={PLATFORM_SETTINGS_LIMITS.bnplAmount}
+                disabled={!canManage}
+                suffix="ت"
+                onChange={(value) => patch({ bnpl: { ...bnpl, minAmount: value } })}
+              />
+              <NumberField
+                id="engine-bnpl-max"
+                label="بیشترین مبلغ واجد شرایط (تومان)"
+                value={bnpl.maxAmount}
+                range={PLATFORM_SETTINGS_LIMITS.bnplAmount}
+                disabled={!canManage}
+                suffix="ت"
+                onChange={(value) => patch({ bnpl: { ...bnpl, maxAmount: value } })}
+              />
+              <div>
+                <Label htmlFor="engine-bnpl-label">برچسب نمایشی اقساط</Label>
+                <Input
+                  id="engine-bnpl-label"
+                  className="mt-1.5 text-[12.5px]"
+                  value={bnpl.label}
+                  disabled={!canManage}
+                  onChange={(event) => patch({ bnpl: { ...bnpl, label: event.target.value } })}
+                />
+                <p className="mt-1 text-[10px] leading-4 text-slate-400">
+                  فقط وقتی مبلغ تخمینی سفارش بین کمترین و بیشترین باشد، toggle اقساط نمایش داده می‌شود (تسویه واقعی در گام ۹).
+                </p>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </SettingsCard>
+  );
+}
 
 function SettingsCard({ title, live, children }: { title: string; live?: boolean; children: React.ReactNode }) {
   return (

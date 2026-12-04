@@ -19,6 +19,7 @@ import { COLORS, RADII, SPACING } from "../src/theme";
 import { getRoleTitle, isAdminRole, useSession, type RegisteredUser } from "../src/session";
 import { InstallerDashboard } from "../src/installer-panel";
 import { ShopDashboard } from "../src/shop-panel";
+import { CustomerOrdersSection } from "../src/orders-customer";
 import {
   InstallerCard,
   filterInstallersByTradeKey,
@@ -37,8 +38,9 @@ import * as ImagePicker from "expo-image-picker";
  * پنل اختصاصی نقش — بیلد 014 (دستور مالک): اتصال واقعی به API.
  *
  * همه بخش‌ها از سرور واقعی می‌خوانند و هیچ داده نمایشی جعلی وجود ندارد:
- *  - مشتری: ویترین نصاب‌ها (API) + منتخب‌های من (API) + کیف پول واقعی
- *    (GET /api/customer/wallet) + پروفایل من (داده واقعی نشست)
+ *  - مشتری: ویترین نصاب‌ها (API) + منتخب‌های من (API) + موتور ثبت سفارش و
+ *    کارتابل سفارش‌های من (بیلد 015 — سه روش قیمت‌گذاری + اقساط BNPL) +
+ *    کیف پول واقعی (GET /api/customer/wallet) + پروفایل من (داده واقعی نشست)
  *  - نصاب: پنل تب‌بندی‌شده بیلد 013 با API واقعی (نمونه‌کار، فروشگاه وابسته، مدارک)
  *  - فروشگاه: پنل ۶ تب جدید (src/shop-panel.tsx) با APIهای فروشگاه
  *  - مدیران: داشبورد مدیریتی با GET /api/admin/overview (آمار واقعی)
@@ -284,17 +286,10 @@ function CustomerDashboard({ user }: { user: RegisteredUser }) {
         </View>
       ) : null}
 
-      {/* ── تب ۳: سفارش‌ها و کیف پول — موجودی واقعی (بیلد 014) ── */}
+      {/* ── تب ۳: سفارش‌ها و کیف پول — موتور سفارش واقعی (بیلد 015) ── */}
       {activeTab === "orders" ? (
         <>
-          <View style={styles.sectionCard}>
-            <View style={styles.sectionHeaderRow}>
-              <Ionicons name="receipt-outline" size={16} color={COLORS.navy} />
-              <Text style={styles.sectionCardTitle}>سفارش‌های من</Text>
-            </View>
-            <Text style={styles.ordersEmpty}>سفارشی ثبت نشده است</Text>
-            <Text style={styles.ordersNote}>ثبت درخواست نصب در بیلد 015 فعال می‌شود.</Text>
-          </View>
+          <CustomerOrdersSection />
 
           <View style={styles.sectionCard}>
             <View style={styles.sectionHeaderRow}>
@@ -924,8 +919,6 @@ const styles = StyleSheet.create({
   favoriteEmpty: { fontSize: 11.5, lineHeight: 19, color: COLORS.textSecondary },
 
   /* سفارش‌ها و کیف پول */
-  ordersEmpty: { fontSize: 12, fontWeight: "800", color: COLORS.textSecondary },
-  ordersNote: { fontSize: 10.5, color: COLORS.textMuted },
   walletRow: { flexDirection: "row-reverse", alignItems: "center", gap: SPACING.md },
   walletBalance: { fontSize: 20, fontWeight: "900", color: COLORS.navy },
   walletDemoChip: { backgroundColor: COLORS.slateLight, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },

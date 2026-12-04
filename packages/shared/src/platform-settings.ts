@@ -17,6 +17,8 @@
  *    همین سوئیچ از پنل مدیریت روشن می‌شود (دستور مالک — نسخه 0.1.2).
  */
 
+import { TRADES_REGISTRY } from "./trades";
+
 /** مدل درآمد پلتفرم از نصاب‌ها */
 export type InstallerRevenueModel = "PERCENTAGE" | "FIXED" | "SUBSCRIPTION";
 
@@ -25,6 +27,47 @@ export type ShopBoothModel = "FREE" | "SUBSCRIPTION" | "SALES_PERCENTAGE";
 
 /** سه روش قیمت‌گذاری سفارش (ضد تبانی — بازدید حضوری رایگان ممنوع است) */
 export type PricingMethodId = "SMART_CALCULATOR" | "PHOTO_VIDEO_VISIT" | "ON_SITE_DEPOSIT";
+
+/** واحد قیمت‌گذاری ماشین‌حساب هر شغل — بیلد 015 */
+export type CalculatorUnitType = "m2" | "meter" | "count";
+
+/** یک آیتم اضافه‌ء قیمت ماشین‌حساب — مبلغ «به‌ازای هر واحد» اضافه می‌شود */
+export interface CalculatorExtra {
+  label: string;
+  priceDelta: number;
+}
+
+/** پیکربندی قیمت‌گذاری ماشین‌حساب یک شغل — قابل ویرایش زنده از پنل ادمین */
+export interface CalculatorTradePricing {
+  unitType: CalculatorUnitType;
+  /** قیمت پایه هر واحد به تومان */
+  basePrice: number;
+  extras: CalculatorExtra[];
+}
+
+/** تنظیمات موتور قیمت‌گذاری سفارش — بیلد 015 (دستور مالک، صفر هاردکد) */
+export interface OrderPricingSettings {
+  /** پیکربندی ماشین‌حساب به‌ازای کلید شغل (TRADES_REGISTRY) */
+  calculator: Record<string, CalculatorTradePricing>;
+  /** بازدید تصویری رایگان — حداکثر عکس و طول ویدئو */
+  photoVisit: { enabled: boolean; maxPhotos: number; maxVideoSeconds: number };
+  /** بازدید حضوری — بازه بیعانه و تقسیم بیعانه سوخته */
+  inPersonVisit: {
+    enabled: boolean;
+    depositMin: number;
+    depositMax: number;
+    depositSplitOnForfeit: { platform: number; installer: number };
+  };
+}
+
+/** تنظیمات خرید اقساطی — بیلد 015؛ تسویه واقعی در گام ۹ متصل می‌شود */
+export interface BnplSettings {
+  enabled: boolean;
+  installmentsCount: number;
+  minAmount: number;
+  maxAmount: number;
+  label: string;
+}
 
 /** پیکربندی گارانتی برای یک دسته شغلی */
 export interface WarrantyCategoryConfig {
@@ -133,6 +176,12 @@ export interface PlatformSettings {
   ratingStarsMax: number;
   /** حداکثر تعداد نمونه‌کار هر نصاب — پیش‌فرض ۱۲ */
   maxPortfolioItems: number;
+
+  // ── موتور قیمت‌گذاری سفارش و BNPL — بیلد 015 (گام ۵) ──
+  /** پیکربندی سه روش قیمت‌گذاری — ماشین‌حساب/بازدید تصویری/بازدید حضوری */
+  pricing: OrderPricingSettings;
+  /** خرید اقساطی — در این بیلد فقط ثبت درخواست مشتری؛ تسویه واقعی گام ۹ */
+  bnpl: BnplSettings;
 }
 
 /** مقادیر پیش‌فرض — فقط مقدار اولیه سیستم؛ ادمین می‌تواند همه را زنده تغییر دهد */
@@ -187,7 +236,73 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   ratingStarThresholds: { excellent: 85, good: 70, fair: 50 },
   ratingStarsMax: 5,
   maxPortfolioItems: 12,
+
+  // ── بیلد 015 — پیکربندی اولیه سه روش قیمت‌گذاری برای ۴ شغل فعال؛ ادمین
+  //    همه را زنده از پنل (تنظیمات → مدل قیمت‌گذاری و BNPL) تغییر می‌دهد.
+  pricing: {
+    calculator: DEFAULT_CALCULATOR_PRICING(),
+    photoVisit: { enabled: true, maxPhotos: 5, maxVideoSeconds: 15 },
+    inPersonVisit: {
+      enabled: true,
+      depositMin: 500_000,
+      depositMax: 1_000_000,
+      depositSplitOnForfeit: { platform: 50, installer: 50 },
+    },
+  },
+  bnpl: {
+    enabled: true,
+    installmentsCount: 4,
+    minAmount: 2_000_000,
+    maxAmount: 100_000_000,
+    label: "۴ قسط بدون چک و ضامن",
+  },
 };
+
+/**
+ * پیکربندی اولیه ماشین‌حساب ۴ شغل فعال — بیلد 015 (دستور مالک).
+ * هر extra «به‌ازای هر واحد» اضافه می‌شود (packages/shared/order-core.ts).
+ * این فقط «مقدار اولیه» است و ادمین هر عدد را زنده تغییر می‌دهد.
+ */
+export function DEFAULT_CALCULATOR_PRICING(): Record<string, CalculatorTradePricing> {
+  return {
+    knauf_worker: {
+      unitType: "m2",
+      basePrice: 280_000,
+      extras: [
+        { label: "با عایق صوتی", priceDelta: 60_000 },
+        { label: "دو جداره", priceDelta: 45_000 },
+        { label: "نور مخفی", priceDelta: 85_000 },
+      ],
+    },
+    wallpaper_worker: {
+      unitType: "meter",
+      basePrice: 150_000,
+      extras: [
+        { label: "دور چسب", priceDelta: 18_000 },
+        { label: "وارگ", priceDelta: 28_000 },
+        { label: "کاغذ پریمیوم", priceDelta: 55_000 },
+      ],
+    },
+    curtain_installer: {
+      unitType: "meter",
+      basePrice: 90_000,
+      extras: [
+        { label: "نصب ریل", priceDelta: 45_000 },
+        { label: "پرده برقی", priceDelta: 180_000 },
+        { label: "پانچ دوبل", priceDelta: 22_000 },
+      ],
+    },
+    tv_wall_installer: {
+      unitType: "count",
+      basePrice: 3_200_000,
+      extras: [
+        { label: "بدون نور", priceDelta: 0 },
+        { label: "با نور RGB", priceDelta: 1_150_000 },
+        { label: "طبقه/پله", priceDelta: 850_000 },
+      ],
+    },
+  };
+}
 
 /** برچسب‌های فارسی مدل درآمد نصاب */
 export const INSTALLER_REVENUE_MODEL_FA: Record<InstallerRevenueModel, string> = {
@@ -236,6 +351,14 @@ export const PLATFORM_SETTINGS_LIMITS = {
   ratingThreshold: { min: 0, max: 100 },
   ratingStarsMax: { min: 1, max: 10 },
   maxPortfolioItems: { min: 1, max: 36 },
+  // ── بیلد 015 — موتور قیمت‌گذاری ──
+  maxPhotos: { min: 1, max: 10 },
+  calculatorBasePrice: { min: 0, max: 1_000_000_000 },
+  /** مبلغ extra می‌تواند تخفیف (منفی) هم باشد */
+  calculatorPriceDelta: { min: -100_000_000, max: 100_000_000 },
+  bnplAmount: { min: 0, max: 10_000_000_000 },
+  calculatorQuantity: { min: 1, max: 100_000 },
+  photoDescriptionLength: { min: 1, max: 500 },
 } as const;
 
 /** محدود کردن عدد ورودی به بازه مجاز — در پنل ادمین و سرور یکسان استفاده می‌شود */
@@ -291,15 +414,9 @@ export function sanitizePlatformSettings(input: Partial<PlatformSettings>): Plat
       limits.percentage,
     ),
 
-    visitDepositMin: depositMin,
-    visitDepositMax: Math.max(depositMin, depositMax),
     visitDepositDefault: clampToRange(
       Number(input.visitDepositDefault ?? base.visitDepositDefault),
       limits.deposit,
-    ),
-    visitDepositBurnPlatformShare: clampToRange(
-      Number(input.visitDepositBurnPlatformShare ?? base.visitDepositBurnPlatformShare),
-      limits.percentage,
     ),
 
     warrantyEnabled: Boolean(input.warrantyEnabled ?? base.warrantyEnabled),
@@ -323,24 +440,6 @@ export function sanitizePlatformSettings(input: Partial<PlatformSettings>): Plat
       Number(input.settlementDeadlineHours ?? base.settlementDeadlineHours),
       limits.hours,
     ),
-    videoMaxSeconds: clampToRange(
-      Number(input.videoMaxSeconds ?? base.videoMaxSeconds),
-      limits.videoSeconds,
-    ),
-
-    pricingMethodsEnabled: {
-      SMART_CALCULATOR: Boolean(input.pricingMethodsEnabled?.SMART_CALCULATOR ?? true),
-      PHOTO_VIDEO_VISIT: Boolean(input.pricingMethodsEnabled?.PHOTO_VIDEO_VISIT ?? true),
-      ON_SITE_DEPOSIT: Boolean(input.pricingMethodsEnabled?.ON_SITE_DEPOSIT ?? true),
-    },
-
-    bnplEnabled: Boolean(input.bnplEnabled ?? base.bnplEnabled),
-    bnplInstallments: clampToRange(
-      Number(input.bnplInstallments ?? base.bnplInstallments),
-      limits.bnplInstallments,
-    ),
-    bnplLabel: (input.bnplLabel ?? base.bnplLabel).trim() || base.bnplLabel,
-
     chatPoliceEnabled: Boolean(input.chatPoliceEnabled ?? base.chatPoliceEnabled),
 
     otpEnabled: Boolean(input.otpEnabled ?? base.otpEnabled),
@@ -360,7 +459,140 @@ export function sanitizePlatformSettings(input: Partial<PlatformSettings>): Plat
       Math.round(Number(input.maxPortfolioItems ?? base.maxPortfolioItems)),
       limits.maxPortfolioItems,
     ),
+
+    // ── بیلد 015 — موتور قیمت‌گذاری و BNPL: شیء تودرتو مرجع است و فیلدهای
+    //    قدیمی تخت (bnplEnabled، videoMaxSeconds، visitDeposit* و
+    //    pricingMethodsEnabled) برای سازگاری با UIهای موجود از همان‌ها همگام می‌شوند.
+    ...sanitizeOrderEngine(input, base),
   };
+}
+
+/**
+ * پاک‌سازی موتور قیمت‌گذاری + BNPL و همگام‌سازی دوسویه با فیلدهای قدیمی تخت.
+ * - اگر شیء تودرتو ارسال شده باشد مرجع است؛ در غیر این‌صورت فیلد تخت قدیمی.
+ * - روشن/خاموش هر روش هم در pricing.* و هم در pricingMethodsEnabled همگام می‌ماند.
+ */
+function sanitizeOrderEngine(
+  input: Partial<PlatformSettings>,
+  base: PlatformSettings,
+): { pricing: OrderPricingSettings; bnpl: BnplSettings } & Pick<
+  PlatformSettings,
+  "bnplEnabled" | "bnplInstallments" | "bnplLabel" | "videoMaxSeconds" | "visitDepositMin" | "visitDepositMax" | "visitDepositBurnPlatformShare" | "pricingMethodsEnabled"
+> {
+  const limits = PLATFORM_SETTINGS_LIMITS;
+
+  /* ── BNPL: شیء تودرتو مرجع، فیلد تخت به‌عنوان جایگزین قدیمی ── */
+  const bnpl: BnplSettings = {
+    enabled: Boolean(input.bnpl?.enabled ?? input.bnplEnabled ?? base.bnpl.enabled),
+    installmentsCount: clampToRange(
+      Math.round(Number(input.bnpl?.installmentsCount ?? input.bnplInstallments ?? base.bnpl.installmentsCount)),
+      limits.bnplInstallments,
+    ),
+    minAmount: clampToRange(Number(input.bnpl?.minAmount ?? base.bnpl.minAmount), limits.bnplAmount),
+    maxAmount: clampToRange(Number(input.bnpl?.maxAmount ?? base.bnpl.maxAmount), limits.bnplAmount),
+    label:
+      (input.bnpl?.label ?? input.bnplLabel ?? base.bnpl.label).trim().slice(0, 120) || base.bnpl.label,
+  };
+  const bnplFinal: BnplSettings = { ...bnpl, maxAmount: Math.max(bnpl.minAmount, bnpl.maxAmount) };
+
+  /* ── بازدید حضوری: بیعانه و تقسیم — همگام با visitDeposit* قدیمی ── */
+  const depositMin = clampToRange(
+    Number(input.pricing?.inPersonVisit?.depositMin ?? input.visitDepositMin ?? base.visitDepositMin),
+    limits.deposit,
+  );
+  const depositMax = clampToRange(
+    Number(input.pricing?.inPersonVisit?.depositMax ?? input.visitDepositMax ?? base.visitDepositMax),
+    limits.deposit,
+  );
+  const splitPlatform = clampToRange(
+    Number(
+      input.pricing?.inPersonVisit?.depositSplitOnForfeit?.platform ??
+        input.visitDepositBurnPlatformShare ??
+        base.visitDepositBurnPlatformShare,
+    ),
+    limits.percentage,
+  );
+
+  /* ── بازدید تصویری — همگام با videoMaxSeconds قدیمی ── */
+  const maxVideoSeconds = clampToRange(
+    Number(input.pricing?.photoVisit?.maxVideoSeconds ?? input.videoMaxSeconds ?? base.videoMaxSeconds),
+    limits.videoSeconds,
+  );
+  const maxPhotos = clampToRange(
+    Math.round(Number(input.pricing?.photoVisit?.maxPhotos ?? base.pricing.photoVisit.maxPhotos)),
+    limits.maxPhotos,
+  );
+
+  /* ── روشن/خاموش روش‌ها — تودرتو مرجع است؛ کلید قدیمی جایگزین ── */
+  const photoVisitEnabled = Boolean(
+    input.pricing?.photoVisit?.enabled ?? input.pricingMethodsEnabled?.PHOTO_VIDEO_VISIT ?? base.pricing.photoVisit.enabled,
+  );
+  const inPersonVisitEnabled = Boolean(
+    input.pricing?.inPersonVisit?.enabled ?? input.pricingMethodsEnabled?.ON_SITE_DEPOSIT ?? base.pricing.inPersonVisit.enabled,
+  );
+  const calculatorEnabled = Boolean(
+    input.pricingMethodsEnabled?.SMART_CALCULATOR ?? base.pricingMethodsEnabled.SMART_CALCULATOR,
+  );
+
+  return {
+    pricing: {
+      calculator: sanitizeCalculatorPricing(input.pricing?.calculator, base.pricing.calculator),
+      photoVisit: { enabled: photoVisitEnabled, maxPhotos, maxVideoSeconds },
+      inPersonVisit: {
+        enabled: inPersonVisitEnabled,
+        depositMin,
+        depositMax: Math.max(depositMin, depositMax),
+        depositSplitOnForfeit: { platform: splitPlatform, installer: 100 - splitPlatform },
+      },
+    },
+    bnpl: bnplFinal,
+    // فیلدهای تخت قدیمی — همگام با مرجع تودرتو تا UIهای قبلی ناتوان نمانند
+    bnplEnabled: bnplFinal.enabled,
+    bnplInstallments: bnplFinal.installmentsCount,
+    bnplLabel: bnplFinal.label,
+    videoMaxSeconds: maxVideoSeconds,
+    visitDepositMin: depositMin,
+    visitDepositMax: Math.max(depositMin, depositMax),
+    visitDepositBurnPlatformShare: splitPlatform,
+    pricingMethodsEnabled: {
+      SMART_CALCULATOR: calculatorEnabled,
+      PHOTO_VIDEO_VISIT: photoVisitEnabled,
+      ON_SITE_DEPOSIT: inPersonVisitEnabled,
+    },
+  };
+}
+
+/** پاک‌سازی پیکربندی ماشین‌حساب — فقط کلیدهای معتبر رجیستری مشاغل پذیرفته می‌شوند */
+function sanitizeCalculatorPricing(
+  inputCalc: Record<string, Partial<CalculatorTradePricing>> | undefined,
+  baseCalc: Record<string, CalculatorTradePricing>,
+): Record<string, CalculatorTradePricing> {
+  const limits = PLATFORM_SETTINGS_LIMITS;
+  const out: Record<string, CalculatorTradePricing> = {};
+  const keys = new Set<string>([...Object.keys(baseCalc ?? {}), ...Object.keys(inputCalc ?? {})]);
+  for (const key of keys) {
+    if (!TRADES_REGISTRY.some((trade) => trade.key === key)) continue;
+    const fallback = baseCalc?.[key];
+    const entry = inputCalc?.[key];
+    const unitType: CalculatorUnitType =
+      entry?.unitType && ["m2", "meter", "count"].includes(entry.unitType)
+        ? entry.unitType
+        : (fallback?.unitType ?? "m2");
+    const basePrice = clampToRange(
+      Number(entry?.basePrice ?? fallback?.basePrice ?? 0),
+      limits.calculatorBasePrice,
+    );
+    const extrasRaw = Array.isArray(entry?.extras) ? (entry?.extras as CalculatorExtra[]) : (fallback?.extras ?? []);
+    const extras = extrasRaw
+      .slice(0, 12)
+      .map((extra) => ({
+        label: String(extra?.label ?? "").trim().slice(0, 80),
+        priceDelta: clampToRange(Number(extra?.priceDelta ?? 0), limits.calculatorPriceDelta),
+      }))
+      .filter((extra) => extra.label.length > 0);
+    out[key] = { unitType, basePrice, extras };
+  }
+  return out;
 }
 
 /** پاک‌سازی وزن‌های رتبه‌بندی — هر وزن ۰ تا ۱؛ اگر همه صفر بودند پیش‌فرض بازمی‌گردد */

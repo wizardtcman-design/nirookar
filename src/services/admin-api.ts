@@ -1,7 +1,6 @@
 "use client";
 
 import type { PlatformSettings, RatingStarThresholds, RatingWeights } from "@shared/platform-settings";
-
 import type { AuditEntryView } from "@/server/audit";
 
 /**
@@ -46,6 +45,11 @@ export interface AdminOverview {
     shopsActive: number;
     shopsIncomplete: number;
     orders: number;
+    /** بیلد 015 — شمارنده‌های واقعی موتور سفارش */
+    ordersAwaiting: number;
+    ordersAccepted: number;
+    ordersCompleted: number;
+    ordersCancelled: number;
   };
   recentAudit: AuditEntryView[];
 }

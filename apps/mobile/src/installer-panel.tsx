@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View, Image } from "react-native";
 import { useCallback, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 
 import { AppTextField, ConnectionBanner, HonestNotice, PrimaryButton, SegmentedTabs, SkeletonList, StatusChip, type ProfileStatus } from "./ui";
+import { InstallerOrdersInbox } from "./orders-inbox";
 import { COLORS, RADII, SPACING } from "./theme";
 import { tradeLabels } from "./use-auth-form";
 import { compressImageTo200KB } from "./image-compressor";
@@ -26,7 +27,8 @@ import { TRUST_SCORE_FA, type TrustScoreKey } from "@shared/rating";
  *  ۲) نمونه‌کارهای من — GET/POST/DELETE /api/installer/portfolio واقعی
  *     (فشرده‌ساز تضمینی ۲۰۰KB سمت کلاینت پیش از ارسال)
  *  ۳) فروشگاه وابسته — GET/POST /api/installer/affiliation واقعی
- *  ۴) درخواست‌های مشتری — صادقانه: 🚧 در بیلد 015 فعال می‌شود
+ *  ۴) درخواست‌های مشتری — کارتابل پایه سفارش (بیلد ۰۱۵): سه تب با API واقعی
+ *     + پذیرش/رد سفارش؛ قانون ۲ ساعته و پیشنهاد قیمت جایگزین — بیلد ۰۱۶
  *  ۵) کیف پول و تسویه — صادقانه: 🚧 در گام ۹ (کیف پول دفتری) فعال می‌شود
  */
 
@@ -64,15 +66,7 @@ export function InstallerDashboard({ user, docStatus, documentsCard }: Installer
       {activeTab === "profile" ? <ProfileTab user={user} docStatus={docStatus} documentsCard={documentsCard} /> : null}
       {activeTab === "portfolio" ? <PortfolioTab /> : null}
       {activeTab === "shop" ? <ShopTab /> : null}
-      {activeTab === "orders" ? (
-        <View style={styles.placeholderCard}>
-          <Text style={styles.placeholderEmoji}>🚧</Text>
-          <Text style={styles.placeholderTitle}>درخواست‌های مشتری در بیلد 015 فعال می‌شود</Text>
-          <Text style={styles.placeholderBody}>
-            دریافت سفارش و پیگیری درخواست‌ها پس از ساخت سیستم سفارش (نقشه راه تأییدشده مالک) در همین تب فعال می‌شود.
-          </Text>
-        </View>
-      ) : null}
+      {activeTab === "orders" ? <InstallerOrdersInbox /> : null}
       {activeTab === "wallet" ? (
         <View style={styles.placeholderCard}>
           <Text style={styles.placeholderEmoji}>🚧</Text>
