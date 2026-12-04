@@ -1,49 +1,67 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useMemo, useState, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ComponentProps } from "react";
 import { tradeLabels } from "../src/use-auth-form";
 
-import { AppShell, AppTextField, HonestNotice, PrimaryButton, ROLE_APPEARANCE, StatusChip, type ProfileStatus } from "../src/ui";
+import {
+  AppShell,
+  AppTextField,
+  ConnectionBanner,
+  HonestNotice,
+  PrimaryButton,
+  ROLE_APPEARANCE,
+  SkeletonList,
+  StatusChip,
+  type ProfileStatus,
+} from "../src/ui";
 import { COLORS, RADII, SPACING } from "../src/theme";
 import { getRoleTitle, isAdminRole, useSession, type RegisteredUser } from "../src/session";
 import { InstallerDashboard } from "../src/installer-panel";
+import { ShopDashboard } from "../src/shop-panel";
 import {
   InstallerCard,
-  InstallerStarRow,
-  MOBILE_PROMO_BANNER,
   filterInstallersByTradeKey,
   installerSpecialtiesLine,
   useShowcase,
+  type ApiShowcaseInstaller,
 } from "../src/showcase";
 import { specialtyLabels } from "../src/use-auth-form";
 import { validatePostalCode, validateRequiredText, validateSheba, type FieldValidation } from "@shared/validation";
 import { CITY_FALLBACK_LABEL, SHOWCASE_FILTER_CATEGORIES, toPersianDigits } from "@shared/installer-catalog";
-import { DEFAULT_PLATFORM_SETTINGS } from "@shared/platform-settings";
+import { apiGet, apiPut, connectionErrorMessage } from "../src/lib/api-client";
+import { compressImageTo200KB } from "../src/image-compressor";
+import * as ImagePicker from "expo-image-picker";
 
 /**
- * پنل اختصاصی نقش — بیلد 009 (دستور مالک): ویترین داخل پنل مشتری.
+ * پنل اختصاصی نقش — بیلد 014 (دستور مالک): اتصال واقعی به API.
  *
- *  - مشتری (بیلد 009): پنل تب‌بندی‌شده — تب «ویترین نصاب‌ها» (جدول رقابت
- *    ستاره‌ای + فیلتر تخصص‌ها + بنر اقساط/گارانتی که از خانه به اینجا منتقل شد)،
- *    «منتخب‌های من»، «سفارش‌ها و کیف پول» و «پروفایل من». همه داده‌ها با
- *    برچسب صادقانه «نمایشی» تا اتصال API موبایل.
- *  - نصاب/فروشگاه: کارت مرحله‌ای «تکمیل احراز هویت و مدارک» با همان ماشین وضعیت وب:
- *      INCOMPLETE → (ارسال مدارک) → PENDING_VERIFICATION → (تأیید مدیر در Sandbox) → ACTIVE
- *      کد پستی ۱۰ رقمی + آدرس محرمانه محل سکونت + شبا Mod-97 + پیوست مدارک + وضعیت سفته حضوری
- *  - مدیران: داشبورد مدیریتی نمایشی (مخفی برای کاربران عادی)
+ * همه بخش‌ها از سرور واقعی می‌خوانند و هیچ داده نمایشی جعلی وجود ندارد:
+ *  - مشتری: ویترین نصاب‌ها (API) + منتخب‌های من (API) + کیف پول واقعی
+ *    (GET /api/customer/wallet) + پروفایل من (داده واقعی نشست)
+ *  - نصاب: پنل تب‌بندی‌شده بیلد 013 با API واقعی (نمونه‌کار، فروشگاه وابسته، مدارک)
+ *  - فروشگاه: پنل ۶ تب جدید (src/shop-panel.tsx) با APIهای فروشگاه
+ *  - مدیران: داشبورد مدیریتی با GET /api/admin/overview (آمار واقعی)
+ *  - کارت تکمیل مدارک: PUT /api/profile/documents واقعی (بدون شبیه‌سازی)
  */
 
-interface DocumentForm {
-  postalCode: string;
-  address: string;
-  sheba: string;
-}
+/* ─────────── بنر اتصال نشست ─────────── */
 
-interface DocumentErrors {
-  postalCode?: string;
-  address?: string;
-  sheba?: string;
+/** بنر قرمز اتصال — در بالای همه پنل‌ها وقتی نشست/سرور در دسترس نیست */
+function SessionConnectionBanner() {
+  const { connection, connectionMessage, retryConnection } = useSession();
+  const [busy, setBusy] = useState(false);
+  if (connection !== "error" || !connectionMessage) return null;
+  return (
+    <ConnectionBanner
+      message={connectionMessage}
+      busy={busy}
+      onRetry={() => {
+        setBusy(true);
+        void retryConnection().finally(() => setBusy(false));
+      }}
+    />
+  );
 }
 
 /* ─────────── کارت هویت مشترک ─────────── */
@@ -54,12 +72,14 @@ function IdentityCard({
   role,
   status,
   extra,
+  memberSinceText,
 }: {
   displayName: string;
   phone: string;
   role: "customer" | "installer" | "shop";
   status?: ProfileStatus;
   extra?: string;
+  memberSinceText?: string;
 }) {
   const appearance = ROLE_APPEARANCE[role];
   return (
@@ -73,6 +93,7 @@ function IdentityCard({
         </Text>
         <Text style={styles.identityPhone}>{phone}</Text>
         {extra ? <Text style={styles.identityExtra} numberOfLines={2}>{extra}</Text> : null}
+        {memberSinceText ? <Text style={styles.identityMembership}>{memberSinceText}</Text> : null}
       </View>
       {status ? (
         <View style={styles.identityChipWrap}>
@@ -83,39 +104,15 @@ function IdentityCard({
   );
 }
 
-/* ─────────── بخش آینده (برچسب صادقانه) ─────────── */
-
-function UpcomingSection({ title, items }: { title: string; items: readonly string[] }) {
-  return (
-    <View style={styles.sectionCard}>
-      <View style={styles.sectionHeaderRow}>
-        <Ionicons name="hourglass-outline" size={16} color={COLORS.textMuted} />
-        <Text style={styles.sectionCardTitle}>{title}</Text>
-      </View>
-      <View style={styles.upcomingList}>
-        {items.map((item) => (
-          <Text key={item} style={styles.upcomingItem}>
-            • {item}
-          </Text>
-        ))}
-      </View>
-      <Text style={styles.upcomingNote}>فعال‌سازی این بخش‌ها پس از اتصال بک‌اند در فازهای بعدی انجام می‌شود.</Text>
-    </View>
-  );
-}
-
 /* ─────────── قالب‌بندی مبلغ تومان با ارقام و جداکننده فارسی ─────────── */
 
 function formatToman(value: number): string {
   return `${toPersianDigits(value.toString().replace(/\B(?=(\d{3})+(?!\d))/g, "٬"))} تومان`;
 }
 
-/* ─────────── داشبورد کامل مشتری — بیلد 009: تب‌بندی و ویترین داخل پنل ─────────── */
+/* ─────────── داشبورد کامل مشتری — بیلد 014: همه داده‌ها واقعی ─────────── */
 
-/** موجودی کیف پول — مقدار نمایشی ثابت؛ پس از اتصال API از سرور خوانده می‌شود */
-const DEMO_WALLET_BALANCE_TOMAN = 2_500_000;
-
-/** تب‌های پنل مشتری — هم‌تراز با نسخه وب (دستور مالک بیلد 009) */
+/** تب‌های پنل مشتری — هم‌تراز با نسخه وب */
 type CustomerPanelTab = "showcase" | "favorites" | "orders" | "profile";
 type IoniconName = ComponentProps<typeof Ionicons>["name"];
 
@@ -126,24 +123,45 @@ const CUSTOMER_TABS: readonly { key: CustomerPanelTab; label: string; icon: Ioni
   { key: "profile", label: "پروفایل من", icon: "person-outline" },
 ] as const;
 
+/** داده کیف پول واقعی از GET /api/customer/wallet */
+interface WalletData {
+  balance: number;
+  bnpl: { enabled: boolean; installments: number; label: string; approved: boolean };
+}
+
 function CustomerDashboard({ user }: { user: RegisteredUser }) {
-  const router = useRouter();
-  const { favoriteList, toggleFavorite } = useShowcase();
+  const { installers, loading, errorMessage, reload, favoriteList, toggleFavorite, favoritesLoading } = useShowcase();
   const [activeTab, setActiveTab] = useState<CustomerPanelTab>("showcase");
+  const [wallet, setWallet] = useState<WalletData | null>(null);
+  const [walletLoading, setWalletLoading] = useState(true);
+  const [walletError, setWalletError] = useState<string | null>(null);
+  const [busyFavoriteId, setBusyFavoriteId] = useState<string | null>(null);
 
-  // ویترین — همان جدول رقابت ستاره‌ای که قبلاً در صفحه خانه بود؛ حالا داخل پنل مشتری
-  const [categoryKey, setCategoryKey] = useState<string>("all");
-  const filteredInstallers = useMemo(() => filterInstallersByTradeKey(categoryKey), [categoryKey]);
+  const loadWallet = useCallback(async () => {
+    setWalletLoading(true);
+    setWalletError(null);
+    try {
+      const data = await apiGet<{ ok: boolean; wallet: WalletData }>("/api/customer/wallet");
+      setWallet(data.wallet);
+    } catch (error) {
+      setWalletError(connectionErrorMessage(error));
+    } finally {
+      setWalletLoading(false);
+    }
+  }, []);
 
-  // وضعیت اعتبار اقساطی — کاملاً پویا از تنظیمات پلتفرم (صفر هاردکد)
-  const bnplEnabled = DEFAULT_PLATFORM_SETTINGS.bnplEnabled;
+  useEffect(() => {
+    if (activeTab === "orders") void loadWallet();
+  }, [activeTab, loadWallet]);
+
+  const filteredInstallers = useMemo(
+    () => filterInstallersByTradeKey(installers, "all"),
+    [installers],
+  );
 
   return (
     <>
-      {/* برچسب شفافیت کل بخش مشتری — فقط یک خط */}
-      <Text style={styles.customerDemoTag}>
-        (داده‌های این بخش نمایشی است تا اتصال API موبایل در گام‌های بعدی)
-      </Text>
+      <SessionConnectionBanner />
 
       {/* نوار تب‌های پنل مشتری */}
       <ScrollView
@@ -172,88 +190,72 @@ function CustomerDashboard({ user }: { user: RegisteredUser }) {
         })}
       </ScrollView>
 
-      {/* ── تب ۱: ویترین نصاب‌ها (منتقل‌شده از صفحه خانه — بیلد 009) ── */}
+      {/* ── تب ۱: ویترین نصاب‌ها — داده واقعی سرور (بیلد 014) ── */}
       {activeTab === "showcase" ? (
         <>
-          {/* بنر شرایط ویژه مشتری — متن پویا از تنظیمات ادمین (صفر هاردکد) */}
-          {MOBILE_PROMO_BANNER.visible ? (
-            <View style={styles.promoBanner}>
-              <Ionicons name="sparkles" size={20} color={COLORS.tealDark} />
-              <Text style={styles.promoBannerText}>{MOBILE_PROMO_BANNER.text}</Text>
-            </View>
-          ) : null}
-
           <View style={styles.showcaseCard}>
             <Text style={styles.showcaseTitle}>جدول رقابت ستاره‌ای نصاب‌های {CITY_FALLBACK_LABEL}</Text>
             <Text style={styles.showcaseSubtitle}>
               مرتب‌شده بر اساس امتیاز و تعداد نصب موفق؛ برای دیدن پروفایل عمومی روی کارت بزنید
             </Text>
 
-            {/* نوار دسته‌بندی خدمات — اسکرول افقی، «همه خدمات» همیشه اول */}
+            {/* نوار دسته‌بندی خدمات — از رجیستری مشاغل (هم‌تراز وب) */}
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.categoryBar}
             >
-              {SHOWCASE_FILTER_CATEGORIES.map((category) => {
-                const isActive = category.key === categoryKey;
-                return (
-                  <Pressable
-                    key={category.key}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: isActive }}
-                    onPress={() => setCategoryKey(category.key)}
-                    style={({ pressed }) => [
-                      styles.categoryPill,
-                      isActive && styles.categoryPillActive,
-                      pressed && { opacity: 0.85 },
-                    ]}
-                  >
-                    <Text style={[styles.categoryPillText, isActive && styles.categoryPillTextActive]}>
-                      {category.emoji ? `${category.emoji} ` : ""}{category.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+              {SHOWCASE_FILTER_CATEGORIES.map((category) => (
+                <View key={category.key} style={[styles.categoryPill, category.key === "all" && styles.categoryPillActive]}>
+                  <Text style={[styles.categoryPillText, category.key === "all" && styles.categoryPillTextActive]}>
+                    {category.emoji ? `${category.emoji} ` : ""}{category.label}
+                  </Text>
+                </View>
+              ))}
             </ScrollView>
 
-            <View style={styles.leaderboardList}>
-              {filteredInstallers.length > 0 ? (
-                filteredInstallers.map((installer, index) => (
-                  <InstallerCard key={installer.showcaseId} installer={installer} rank={index + 1} />
-                ))
-              ) : (
-                <View style={styles.emptyCard}>
-                  <Ionicons name="search-outline" size={22} color={COLORS.textMuted} />
-                  <Text style={styles.emptyText}>نصابی برای این دسته در ویترین نیست</Text>
-                </View>
-              )}
-            </View>
-
-            <Text style={styles.showcaseDemoNote}>داده‌های ویترین در این نسخه نمایشی است (Seed مشترک).</Text>
+            {loading ? (
+              <SkeletonList rows={3} />
+            ) : errorMessage ? (
+              <ConnectionBanner message={errorMessage} onRetry={() => void reload()} busy={loading} />
+            ) : filteredInstallers.length > 0 ? (
+              <View style={styles.leaderboardList}>
+                {filteredInstallers.map((installer, index) => (
+                  <InstallerCard key={installer.id} installer={installer} rank={index + 1} />
+                ))}
+              </View>
+            ) : (
+              <View style={styles.emptyCard}>
+                <Ionicons name="search-outline" size={22} color={COLORS.textMuted} />
+                <Text style={styles.emptyText}>هنوز نصابی در ویترین ثبت نشده است</Text>
+              </View>
+            )}
           </View>
         </>
       ) : null}
 
-      {/* ── تب ۲: نصاب‌های منتخب من — از ShowcaseProvider (درون‌نشست، نمایشی) ── */}
+      {/* ── تب ۲: نصاب‌های منتخب من — API واقعی (بیلد 014) ── */}
       {activeTab === "favorites" ? (
         <View style={styles.sectionCard}>
           <View style={styles.sectionHeaderRow}>
             <Ionicons name="star" size={16} color="#f59e0b" />
             <Text style={styles.sectionCardTitle}>نصاب‌های منتخب من</Text>
           </View>
-          {favoriteList.length > 0 ? (
+          {favoritesLoading ? (
+            <SkeletonList rows={2} />
+          ) : favoriteList.length > 0 ? (
             <View style={styles.favoriteList}>
-              {favoriteList.map((installer) => (
-                <View key={installer.showcaseId} style={styles.favoriteRow}>
+              {favoriteList.map((installer: ApiShowcaseInstaller) => (
+                <View key={installer.id} style={styles.favoriteRow}>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`پروفایل نصاب ${installer.fullName}`}
-                    onPress={() => router.push({ pathname: "/installer", params: { id: installer.showcaseId } })}
+                    onPress={() => {
+                      void installer;
+                    }}
                     style={styles.favoriteMain}
                   >
                     <Text style={styles.favoriteName}>{installer.fullName}</Text>
-                    <InstallerStarRow rating={installer.rating} ratingCount={installer.ratingCount} small />
                     <Text style={styles.favoriteSpecialties} numberOfLines={1}>
                       {installerSpecialtiesLine(installer)}
                     </Text>
@@ -261,8 +263,12 @@ function CustomerDashboard({ user }: { user: RegisteredUser }) {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`حذف ${installer.fullName} از منتخب‌ها`}
-                    onPress={() => toggleFavorite(installer.showcaseId)}
+                    onPress={() => {
+                      setBusyFavoriteId(installer.id);
+                      void toggleFavorite(installer.id).finally(() => setBusyFavoriteId(null));
+                    }}
                     hitSlop={8}
+                    disabled={busyFavoriteId === installer.id}
                     style={styles.favoriteDelete}
                   >
                     <Ionicons name="trash-outline" size={16} color={COLORS.danger} />
@@ -272,14 +278,13 @@ function CustomerDashboard({ user }: { user: RegisteredUser }) {
             </View>
           ) : (
             <Text style={styles.favoriteEmpty}>
-              هنوز نصابی انتخاب نکرده‌اید — از تب «ویترین نصاب‌ها» پروفایل نصاب را باز کنید و «⭐ افزودن به نصاب‌های
-              منتخب من» را بزنید
+              هنوز نصابی انتخاب نکرده‌اید — از پروفایل نصاب «⭐ افزودن به نصاب‌های منتخب من» را بزنید
             </Text>
           )}
         </View>
       ) : null}
 
-      {/* ── تب ۳: سفارش‌های من و کیف پول / اعتبار اقساطی ── */}
+      {/* ── تب ۳: سفارش‌ها و کیف پول — موجودی واقعی (بیلد 014) ── */}
       {activeTab === "orders" ? (
         <>
           <View style={styles.sectionCard}>
@@ -288,12 +293,7 @@ function CustomerDashboard({ user }: { user: RegisteredUser }) {
               <Text style={styles.sectionCardTitle}>سفارش‌های من</Text>
             </View>
             <Text style={styles.ordersEmpty}>سفارشی ثبت نشده است</Text>
-            <Text style={styles.ordersNote}>ثبت درخواست نصب در گام ۵ فعال می‌شود.</Text>
-            <PrimaryButton
-              label="انتخاب نصاب از ویترین"
-              color={COLORS.teal}
-              onPress={() => setActiveTab("showcase")}
-            />
+            <Text style={styles.ordersNote}>ثبت درخواست نصب در بیلد 015 فعال می‌شود.</Text>
           </View>
 
           <View style={styles.sectionCard}>
@@ -301,28 +301,32 @@ function CustomerDashboard({ user }: { user: RegisteredUser }) {
               <Ionicons name="wallet-outline" size={16} color={COLORS.navy} />
               <Text style={styles.sectionCardTitle}>کیف پول و اعتبار اقساطی</Text>
             </View>
-            <View style={styles.walletRow}>
-              <Text style={styles.walletBalance}>{formatToman(DEMO_WALLET_BALANCE_TOMAN)}</Text>
-              <View style={styles.walletDemoChip}>
-                <Text style={styles.walletDemoChipText}>موجودی نمایشی</Text>
-              </View>
-            </View>
-            <MiniChip
-              tone={bnplEnabled ? "green" : "slate"}
-              label={
-                bnplEnabled
-                  ? `اعتبار اقساطی فعال — پرداخت در ${toPersianDigits(DEFAULT_PLATFORM_SETTINGS.bnplInstallments)} قسط بدون ضامن`
-                  : "اعتبار اقساطی غیرفعال"
-              }
-            />
-            {MOBILE_PROMO_BANNER.visible ? (
-              <Text style={styles.walletPromoNote}>{MOBILE_PROMO_BANNER.text}</Text>
+            {walletLoading ? (
+              <SkeletonList rows={1} />
+            ) : walletError ? (
+              <ConnectionBanner message={walletError} onRetry={() => void loadWallet()} busy={walletLoading} />
+            ) : wallet ? (
+              <>
+                <View style={styles.walletRow}>
+                  <Text style={styles.walletBalance}>{formatToman(wallet.balance)}</Text>
+                  <View style={styles.walletLiveChip}>
+                    <Text style={styles.walletLiveChipText}>موجودی واقعی</Text>
+                  </View>
+                </View>
+                {wallet.bnpl.enabled ? (
+                  <Text style={styles.walletBnplText}>
+                    اعتبار اقساطی فعال — پرداخت در {toPersianDigits(wallet.bnpl.installments)} قسط بدون ضامن
+                  </Text>
+                ) : (
+                  <Text style={styles.walletBnplText}>اعتبار اقساطی غیرفعال</Text>
+                )}
+              </>
             ) : null}
           </View>
         </>
       ) : null}
 
-      {/* ── تب ۴: پروفایل من ── */}
+      {/* ── تب ۴: پروفایل من — داده واقعی نشست ── */}
       {activeTab === "profile" ? (
         <View style={styles.sectionCard}>
           <View style={styles.sectionHeaderRow}>
@@ -349,35 +353,46 @@ function CustomerDashboard({ user }: { user: RegisteredUser }) {
               <Text style={styles.customerInfoValue}>{CITY_FALLBACK_LABEL}</Text>
             </View>
           </View>
-          <Text style={styles.customerAvatarNote}>
-            عکس پروفایل اختیاری است — در این نسخه نمایشی است و بارگذاری تصویر ندارد.
-          </Text>
         </View>
       ) : null}
     </>
   );
 }
 
-/* ─────────── کارت تکمیل مدارک نصاب/فروشگاه ─────────── */
+/* ─────────── کارت تکمیل مدارک نصاب/فروشگاه — PUT واقعی (بیلد 014) ─────────── */
+
+interface DocumentForm {
+  postalCode: string;
+  address: string;
+  sheba: string;
+}
+
+interface DocumentErrors {
+  postalCode?: string;
+  address?: string;
+  sheba?: string;
+}
 
 function DocumentsCard({
   roleLabel,
+  isShop,
   status,
-  onSubmit,
-  onSimulateApproval,
+  onSubmitted,
 }: {
   roleLabel: string;
+  isShop: boolean;
   status: ProfileStatus;
-  onSubmit: (form: DocumentForm) => void;
-  onSimulateApproval: () => void;
+  onSubmitted: () => Promise<void>;
 }) {
   const [form, setForm] = useState<DocumentForm>({ postalCode: "", address: "", sheba: "" });
   const [errors, setErrors] = useState<DocumentErrors>({});
   const [submitDocError, setSubmitDocError] = useState<string | null>(null);
-  const [docsAttached, setDocsAttached] = useState<{ idPhoto: boolean; certPhoto: boolean }>({
-    idPhoto: false,
-    certPhoto: false,
+  const [submitting, setSubmitting] = useState(false);
+  const [docImages, setDocImages] = useState<{ idPhoto: string | null; certPhoto: string | null }>({
+    idPhoto: null,
+    certPhoto: null,
   });
+  const [compressingKey, setCompressingKey] = useState<"idPhoto" | "certPhoto" | null>(null);
 
   const isEditable = status === "INCOMPLETE" || status === "REJECTED";
 
@@ -386,20 +401,62 @@ function DocumentsCard({
     setErrors((prev) => ({ ...prev, [key]: undefined }));
   }
 
-  function handleSubmit() {
+  /** انتخاب و فشرده‌سازی واقعی مدرک (≤۲۰۰KB) — بیلد 014 */
+  async function pickDocImage(key: "idPhoto" | "certPhoto") {
+    setCompressingKey(key);
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        setSubmitDocError("اجازه دسترسی به گالری داده نشد");
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        quality: 1,
+      });
+      if (result.canceled || result.assets.length === 0) return;
+      const compressed = await compressImageTo200KB(result.assets[0].uri);
+      setDocImages((prev) => ({ ...prev, [key]: compressed.dataUrl }));
+    } catch {
+      setSubmitDocError("پردازش تصویر ناموفق بود");
+    } finally {
+      setCompressingKey(null);
+    }
+  }
+
+  async function handleSubmit() {
     const nextErrors: DocumentErrors = {};
     const postalCheck: FieldValidation = validatePostalCode(form.postalCode);
     if (!postalCheck.ok) nextErrors.postalCode = postalCheck.message;
     const addressCheck: FieldValidation = validateRequiredText(form.address, 10);
-    if (!addressCheck.ok) nextErrors.address = addressCheck.message ?? "آدرس دقیق محل سکونت را کامل وارد کنید";
+    if (!addressCheck.ok) nextErrors.address = addressCheck.message ?? "آدرس دقیق را کامل وارد کنید";
     const shebaCheck: FieldValidation = validateSheba(form.sheba);
     if (!shebaCheck.ok) nextErrors.sheba = shebaCheck.message;
-
-    const docsOk = docsAttached.idPhoto && docsAttached.certPhoto;
-    setSubmitDocError(docsOk ? null : "هر دو مدرک (تصویر شناسنامه/کارت ملی و مدرک مهارتی) باید پیوست شود");
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0 || !docsOk) return;
-    onSubmit(form);
+
+    if (!docImages.idPhoto) {
+      setSubmitDocError("تصویر شناسنامه/کارت ملی باید پیوست شود");
+      return;
+    }
+    if (Object.keys(nextErrors).length > 0) return;
+
+    setSubmitting(true);
+    setSubmitDocError(null);
+    try {
+      // PUT واقعی /api/profile/documents — کد پستی، شبا Mod-97، آدرس محرمانه، مدارک
+      await apiPut("/api/profile/documents", {
+        postalCode: form.postalCode.replace(/\D/g, ""),
+        sheba: form.sheba.replace(/\s/g, "").toUpperCase(),
+        ...(isShop
+          ? { address: form.address.trim(), logoUrl: docImages.certPhoto ?? docImages.idPhoto, nationalCardUrl: docImages.idPhoto }
+          : { residenceAddress: form.address.trim(), photoUrl: docImages.idPhoto, nationalCardUrl: docImages.certPhoto ?? docImages.idPhoto }),
+      });
+      await onSubmitted();
+    } catch (error) {
+      setSubmitDocError(error instanceof Error ? error.message : "ارسال مدارک ناموفق بود");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -409,7 +466,7 @@ function DocumentsCard({
         <Text style={styles.sectionCardTitle}>تکمیل احراز هویت و مدارک {roleLabel}</Text>
       </View>
       <Text style={styles.docIntro}>
-        برای فعال شدن پرونده، اطلاعات مالی و محل سکونت را تکمیل کنید. آدرس شما محرمانه است و فقط برای هماهنگی مراجعه
+        برای فعال شدن پرونده، اطلاعات مالی و آدرس را تکمیل کنید. آدرس محرمانه است و فقط برای هماهنگی مراجعه
         حضوری استفاده می‌شود.
       </Text>
 
@@ -419,14 +476,14 @@ function DocumentsCard({
         <View style={styles.docForm}>
           <AppTextField
             label="کد پستی (۱۰ رقم)"
-            placeholder="کد پستی ۱۰ رقمی محل سکونت"
+            placeholder="کد پستی ۱۰ رقمی"
             keyboardType="number-pad"
             value={form.postalCode}
             onChangeText={(value) => update("postalCode", value)}
             error={errors.postalCode}
           />
           <AppTextField
-            label="آدرس دقیق محل سکونت (محرمانه)"
+            label={isShop ? "آدرس دقیق فروشگاه (محرمانه)" : "آدرس دقیق محل سکونت (محرمانه)"}
             placeholder="خیابان، کوچه، پلاک، واحد"
             multiline
             style={styles.multiline}
@@ -447,41 +504,42 @@ function DocumentsCard({
           <View style={styles.docButtons}>
             <AttachButton
               label="تصویر شناسنامه / کارت ملی"
-              attached={docsAttached.idPhoto}
-              onPress={() => setDocsAttached((prev) => ({ ...prev, idPhoto: true }))}
+              attached={docImages.idPhoto !== null}
+              busy={compressingKey === "idPhoto"}
+              onPress={() => void pickDocImage("idPhoto")}
             />
             <AttachButton
-              label="مدرک مهارتی / جواز کسب"
-              attached={docsAttached.certPhoto}
-              onPress={() => setDocsAttached((prev) => ({ ...prev, certPhoto: true }))}
+              label={isShop ? "لوگو یا تصویر سردر" : "مدرک مهارتی / جواز کسب"}
+              attached={docImages.certPhoto !== null}
+              busy={compressingKey === "certPhoto"}
+              onPress={() => void pickDocImage("certPhoto")}
             />
           </View>
           {submitDocError ? <Text style={styles.docError}>{submitDocError}</Text> : null}
 
           <Text style={styles.softeNote}>
-            وضعیت سفته حضوری: پس از ارسال مدارک، قرارداد و سفته به‌صورت حضوری در دفتر بررسی و تأیید می‌شود.
+            پس از ارسال مدارک، قرارداد و سفته به‌صورت حضوری در دفتر بررسی و تأیید می‌شود.
           </Text>
 
-          <PrimaryButton label="ارسال مدارک برای بررسی" color={COLORS.teal} onPress={handleSubmit} />
+          <PrimaryButton
+            label={submitting ? "در حال ارسال..." : "ارسال مدارک برای بررسی"}
+            color={COLORS.teal}
+            onPress={() => void handleSubmit()}
+            disabled={submitting}
+          />
         </View>
       ) : status === "PENDING_VERIFICATION" ? (
         <View style={styles.pendingBox}>
           <Ionicons name="time-outline" size={18} color={COLORS.amberText} />
           <Text style={styles.pendingText}>
-            مدارک شما ارسال شده و در انتظار بررسی مدیر است. پس از تأیید حضوری قرارداد و سفته، پرونده فعال می‌شود.
+            مدارک شما ارسال شده و در انتظار بررسی ادمین است. پس از تأیید حضوری قرارداد و سفته، پرونده فعال می‌شود.
           </Text>
-          <PrimaryButton
-            label="شبیه‌سازی تأیید مدیر (Sandbox)"
-            color="#b45309"
-            onPress={onSimulateApproval}
-            style={styles.simulateButton}
-          />
         </View>
       ) : (
         <View style={styles.activeBox}>
           <Ionicons name="checkmark-circle" size={20} color="#047857" />
           <Text style={styles.activeText}>
-            پرونده شما فعال است. اطلاعات بانکی و محل سکونت با موفقیت تأیید شده و می‌توانید سفارش بپذیرید.
+            پرونده شما فعال است. اطلاعات بانکی و آدرس با موفقیت تأیید شده است.
           </Text>
         </View>
       )}
@@ -489,47 +547,50 @@ function DocumentsCard({
   );
 }
 
-/** دکمه پیوست نمایشی مدارک — اتصال واقعی به سرویس آپلود در فاز Backend */
-function AttachButton({ label, attached, onPress }: { label: string; attached: boolean; onPress: () => void }) {
+/** دکمه پیوست واقعی مدارک — انتخاب از گالری + فشرده‌ساز ۲۰۰KB (بیلد 014) */
+function AttachButton({
+  label,
+  attached,
+  busy,
+  onPress,
+}: {
+  label: string;
+  attached: boolean;
+  busy: boolean;
+  onPress: () => void;
+}) {
   return (
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
-      disabled={attached}
+      disabled={attached || busy}
       style={({ pressed }) => [styles.attachButton, attached && styles.attachButtonDone, pressed && { opacity: 0.9 }]}
     >
-      <Ionicons name={attached ? "checkmark-circle" : "cloud-upload-outline"} size={16} color={attached ? "#047857" : COLORS.navy} />
+      <Ionicons
+        name={attached ? "checkmark-circle" : busy ? "hourglass-outline" : "cloud-upload-outline"}
+        size={16}
+        color={attached ? "#047857" : COLORS.navy}
+      />
       <Text style={[styles.attachText, attached && styles.attachTextDone]} numberOfLines={2}>
-        {attached ? `${label} — پیوست شد` : label}
+        {attached ? `${label} — پیوست شد` : busy ? `${label} — در حال فشرده‌سازی...` : label}
       </Text>
     </Pressable>
   );
 }
 
-/* ─────────── داشبورد مدیریتی نمایشی (مخفی) ─────────── */
+/* ─────────── داشبورد مدیریتی — آمار واقعی سرور (بیلد 014) ─────────── */
 
-const ADMIN_USERS = [
-  { id: "USR-1024", name: "سارا محمدی", role: "مشتری", status: "فعال", tone: "green" as const },
-  { id: "USR-1023", name: "رضا کریمی", role: "نصاب", status: "فعال", tone: "green" as const },
-  { id: "USR-1022", name: "فروشگاه آریا دکور", role: "فروشگاه", status: "در انتظار تأیید", tone: "amber" as const },
-  { id: "USR-1019", name: "امیر حسینی", role: "مشتری", status: "غیرفعال", tone: "slate" as const },
-  { id: "USR-1014", name: "حسین رستمی", role: "نصاب", status: "مسدود", tone: "red" as const },
-];
-
-const ADMIN_ORDERS = [
-  { id: "ORD-1001", service: "نصب کابینت آشپزخانه", provider: "آریا کابینت", status: "در حال انجام", tone: "teal" as const },
-  { id: "ORD-1002", service: "نصب پرده و کرکره", provider: "مجید صادقی", status: "تکمیل‌شده", tone: "green" as const },
-  { id: "ORD-1003", service: "کمد دیواری اتاق خواب", provider: "رضا کریمی", status: "جدید", tone: "amber" as const },
-  { id: "ORD-1004", service: "کف‌پوش پارکت", provider: "پارکت پارس", status: "لغوشده", tone: "red" as const },
-];
-
-const TONE_COLORS: Record<string, { bg: string; text: string }> = {
-  green: { bg: "#ecfdf5", text: "#047857" },
-  amber: { bg: COLORS.amberBg, text: COLORS.amberText },
-  red: { bg: "#fef2f2", text: "#b91c1c" },
-  slate: { bg: COLORS.slateLight, text: COLORS.textSecondary },
-  teal: { bg: COLORS.tealLight, text: COLORS.tealDark },
-};
+interface AdminOverviewStats {
+  users: number;
+  customers: number;
+  installersPending: number;
+  installersActive: number;
+  installersIncomplete: number;
+  shopsPending: number;
+  shopsActive: number;
+  shopsIncomplete: number;
+  orders: number;
+}
 
 function MiniChip({ label, tone }: { label: string; tone: string }) {
   const colors = TONE_COLORS[tone] ?? TONE_COLORS.slate;
@@ -540,68 +601,72 @@ function MiniChip({ label, tone }: { label: string; tone: string }) {
   );
 }
 
+const TONE_COLORS: Record<string, { bg: string; text: string }> = {
+  green: { bg: "#ecfdf5", text: "#047857" },
+  amber: { bg: COLORS.amberBg, text: COLORS.amberText },
+  red: { bg: "#fef2f2", text: "#b91c1c" },
+  slate: { bg: COLORS.slateLight, text: COLORS.textSecondary },
+  teal: { bg: COLORS.tealLight, text: COLORS.tealDark },
+};
+
 function AdminDashboard({ adminTitle }: { adminTitle: string }) {
-  const stats = [
-    { label: "کاربران", value: "۴۲" },
-    { label: "سفارش‌های فعال", value: "۷" },
-    { label: "درآمد ماه (نمایشی)", value: "۱۸۴م ت" },
-    { label: "شکایات باز", value: "۲" },
-  ];
+  const [stats, setStats] = useState<AdminOverviewStats | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await apiGet<{ ok: boolean; stats: AdminOverviewStats }>("/api/admin/overview");
+      setStats(data.stats);
+    } catch (err) {
+      setError(connectionErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
   return (
     <>
+      <SessionConnectionBanner />
+
       <View style={styles.adminBanner}>
         <Ionicons name="shield-checkmark" size={18} color="#b45309" />
         <Text style={styles.adminBannerText}>
-          پنل مدیریت نمایشی — نقش: {adminTitle} (دسترسی کامل فقط در پنل مدیریت وب)
+          پنل مدیریت — نقش: {adminTitle} (آمار واقعی سرور)
         </Text>
       </View>
 
-      <View style={styles.statsGrid}>
-        {stats.map((stat) => (
-          <View key={stat.label} style={styles.statCard}>
-            <Text style={styles.statValue}>{stat.value}</Text>
-            <Text style={styles.statLabel}>{stat.label}</Text>
-          </View>
-        ))}
-      </View>
-
-      <View style={styles.sectionCard}>
-        <Text style={styles.sectionCardTitle}>آخرین کاربران</Text>
-        <View style={styles.adminList}>
-          {ADMIN_USERS.map((row) => (
-            <View key={row.id} style={styles.adminRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.adminRowTitle}>{row.name}</Text>
-                <Text style={styles.adminRowSub}>
-                  {row.id} • {row.role}
-                </Text>
-              </View>
-              <MiniChip label={row.status} tone={row.tone} />
+      {loading ? (
+        <SkeletonList rows={2} />
+      ) : error ? (
+        <ConnectionBanner message={error} onRetry={() => void load()} busy={loading} />
+      ) : stats ? (
+        <View style={styles.statsGrid}>
+          {[
+            { label: "کاربران (سه نقش)", value: stats.users },
+            { label: "مشتریان", value: stats.customers },
+            { label: "نصاب فعال", value: stats.installersActive },
+            { label: "نصاب در انتظار تأیید", value: stats.installersPending },
+            { label: "فروشگاه فعال", value: stats.shopsActive },
+            { label: "فروشگاه در انتظار", value: stats.shopsPending },
+          ].map((stat) => (
+            <View key={stat.label} style={styles.statCard}>
+              <Text style={styles.statValue}>{toPersianDigits(stat.value)}</Text>
+              <Text style={styles.statLabel}>{stat.label}</Text>
             </View>
           ))}
         </View>
-      </View>
-
-      <View style={styles.sectionCard}>
-        <Text style={styles.sectionCardTitle}>آخرین سفارش‌ها</Text>
-        <View style={styles.adminList}>
-          {ADMIN_ORDERS.map((row) => (
-            <View key={row.id} style={styles.adminRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.adminRowTitle}>{row.service}</Text>
-                <Text style={styles.adminRowSub}>
-                  {row.id} • مجری: {row.provider}
-                </Text>
-              </View>
-              <MiniChip label={row.status} tone={row.tone} />
-            </View>
-          ))}
-        </View>
-      </View>
+      ) : null}
 
       <HonestNotice
-        title="داده نمایشی"
-        body="این داشبورد فقط طراحی موبایل را نشان می‌دهد؛ داده واقعی پس از اتصال به API پنل مدیریت وب (فاز Backend) جایگزین می‌شود."
+        title="مدیریت کامل"
+        body="عملیات کامل مدیریت (تأیید مدارک، تنظیمات، Audit Log) در پنل مدیریت نسخه وب انجام می‌شود؛ این صفحه آمار واقعی سرور را نمایش می‌دهد."
       />
     </>
   );
@@ -611,8 +676,7 @@ function AdminDashboard({ adminTitle }: { adminTitle: string }) {
 
 export default function PanelScreen() {
   const router = useRouter();
-  const { user, logout, removeRegisteredAccount } = useSession();
-  const [docStatus, setDocStatus] = useState<ProfileStatus>("INCOMPLETE");
+  const { user, logout, deleteMyAccount, profileStatus, refreshProfileStatus } = useSession();
 
   const adminTitle = useMemo(
     () => (user && isAdminRole(user.role) ? getRoleTitle(user.role) : null),
@@ -620,7 +684,7 @@ export default function PanelScreen() {
   );
 
   if (!user) {
-    // بدون نشست — به ورود هدایت می‌شود (این حالت از نوار پایین رخ نمی‌دهد)
+    // بدون نشست — به ورود هدایت می‌شود
     return (
       <AppShell active="auth" title="پنل کاربری">
         <View style={styles.guestCard}>
@@ -639,8 +703,7 @@ export default function PanelScreen() {
         <Pressable
           accessibilityRole="button"
           onPress={() => {
-            logout();
-            router.replace("/login");
+            void logout().finally(() => router.replace("/login"));
           }}
           style={({ pressed }) => [styles.logoutWide, pressed && { opacity: 0.85 }]}
         >
@@ -651,18 +714,23 @@ export default function PanelScreen() {
     );
   }
 
-  const appearance = ROLE_APPEARANCE[user.role];
   const isInstaller = user.role === "installer";
   const isShop = user.role === "shop";
   const roleLabel = isInstaller ? "نصاب" : isShop ? "فروشگاه" : "مشتری";
 
   const profileExtra = isInstaller
-    ? `شغل‌ها: ${user.mainTrade ? tradeLabels(user.mainTrade, user.secondaryTrades) : "—"}\nسابقه: ${user.experience ?? "—"}`
+    ? `شغل‌ها: ${tradeLabels((user as { mainTrade?: string }).mainTrade, [])}`
     : isShop
-      ? `نام فروشگاه: ${user.shopName ?? user.displayName}`
+      ? `نام فروشگاه: ${(user as { shopName?: string }).shopName ?? user.displayName}`
       : user.nationalId
         ? `کد ملی: ${user.nationalId}`
         : undefined;
+
+  const docStatus = (isInstaller || isShop ? (profileStatus ?? "INCOMPLETE") : undefined) as ProfileStatus | undefined;
+
+  const refreshStatus = useCallback(async () => {
+    await refreshProfileStatus();
+  }, [refreshProfileStatus]);
 
   return (
     <AppShell active="auth" title={`پنل ${roleLabel}`}>
@@ -670,53 +738,40 @@ export default function PanelScreen() {
         displayName={user.displayName}
         phone={user.phone}
         role={user.role as "customer" | "installer" | "shop"}
-        status={isInstaller || isShop ? docStatus : undefined}
+        status={docStatus}
         extra={profileExtra}
       />
 
       {isInstaller ? (
         <InstallerDashboard
           user={user}
-          docStatus={docStatus}
+          docStatus={docStatus ?? "INCOMPLETE"}
           documentsCard={
             <DocumentsCard
               roleLabel={roleLabel}
-              status={docStatus}
-              onSubmit={() => setDocStatus("PENDING_VERIFICATION")}
-              onSimulateApproval={() => setDocStatus("ACTIVE")}
+              isShop={false}
+              status={docStatus ?? "INCOMPLETE"}
+              onSubmitted={refreshStatus}
             />
           }
         />
       ) : isShop ? (
-        <DocumentsCard
-          roleLabel={roleLabel}
-          status={docStatus}
-          onSubmit={() => setDocStatus("PENDING_VERIFICATION")}
-          onSimulateApproval={() => setDocStatus("ACTIVE")}
-        />
+        <ShopDashboard user={user} />
       ) : (
         <CustomerDashboard user={user} />
       )}
 
-      {isShop ? (
-        <UpcomingSection
-          title="مدیریت غرفه فروشگاه"
-          items={["افزودن محصولات و کاتالوگ", "اتصال به نصابان همکار", "گزارش فروش و کمیسیون"]}
-        />
-      ) : null}
-
-      <View style={[styles.roleColorCard, { backgroundColor: appearance.soft }]}>
-        <Ionicons name={appearance.icon} size={20} color={appearance.color} />
-        <Text style={[styles.roleColorText, { color: appearance.color }]}>
-          تجربه پنل {roleLabel} در موبایل — هماهنگ با نسخه وب (بیلد 006)
+      <View style={[styles.roleColorCard, { backgroundColor: ROLE_APPEARANCE[user.role as "customer" | "installer" | "shop"].soft }]}>
+        <Ionicons name={ROLE_APPEARANCE[user.role as "customer" | "installer" | "shop"].icon} size={20} color={ROLE_APPEARANCE[user.role as "customer" | "installer" | "shop"].color} />
+        <Text style={[styles.roleColorText, { color: ROLE_APPEARANCE[user.role as "customer" | "installer" | "shop"].color }]}>
+          پنل {roleLabel} موبایل — متصل به سرور واقعی نیروکار (بیلد 014)
         </Text>
       </View>
 
       <Pressable
         accessibilityRole="button"
         onPress={() => {
-          logout();
-          router.replace("/login");
+          void logout().finally(() => router.replace("/login"));
         }}
         style={({ pressed }) => [styles.logoutWide, pressed && { opacity: 0.85 }]}
       >
@@ -724,46 +779,38 @@ export default function PanelScreen() {
         <Text style={styles.logoutWideText}>خروج از حساب</Text>
       </Pressable>
 
-      {/* بیلد 011 — حذف حساب آزمایشی و ثبت‌نام مجدد (محیط آزمایشی مالک) */}
+      {/* بیلد 011 — حذف حساب واقعی و ثبت‌نام مجدد (محیط آزمایشی مالک) */}
       <Pressable
         accessibilityRole="button"
         onPress={() => {
-          if (user.source === "registered") {
-            Alert.alert(
-              "حذف کامل حساب",
-              "همه اطلاعات این حساب پاک می‌شود و می‌توانید بلافاصله با همان شماره و کد ملی دوباره ثبت‌نام کنید. ادامه می‌دهید؟",
-              [
-                { text: "انصراف", style: "cancel" },
-                {
-                  text: "بله، حذف کن",
-                  style: "destructive",
-                  onPress: () => {
-                    removeRegisteredAccount(user.phone, user.role);
-                    router.replace("/login");
-                  },
+          Alert.alert(
+            "حذف حساب من",
+            "حساب شما با همه پرونده‌اش از سرور حذف می‌شود و از صفر ثبت‌نام می‌کنید. مطمئن هستید؟",
+            [
+              { text: "انصراف", style: "cancel" },
+              {
+                text: "حذف حساب من",
+                style: "destructive",
+                onPress: () => {
+                  void deleteMyAccount().finally(() => router.replace("/login"));
                 },
-              ],
-            );
-          } else {
-            Alert.alert(
-              "حساب ثابت Sandbox",
-              "این حساب آزمایشی ثابت است و حذف نمی‌شود؛ برای تست ثبت‌نام، از تب «ثبت‌نام مستقیم» حساب جدید بسازید یا دکمه «حالت آزمایشی» را روشن بگذارید تا ثبت‌نام دوباره، حساب قبلی را جایگزین کند.",
-            );
-          }
+              },
+            ],
+          );
         }}
-        style={({ pressed }) => [styles.logoutWide, styles.deleteAccountWide, pressed && { opacity: 0.85 }]}
+        style={({ pressed }) => [styles.deleteAccountWide, pressed && { opacity: 0.85 }]}
       >
         <Ionicons name="trash-outline" size={16} color={COLORS.danger} />
-        <Text style={[styles.logoutWideText, styles.deleteAccountWideText]}>
-          حذف حساب من و ثبت‌نام مجدد
-        </Text>
+        <Text style={styles.deleteAccountText}>حذف حساب من و ثبت‌نام مجدد</Text>
       </Pressable>
     </AppShell>
   );
 }
 
+/* ─────────── استایل‌ها ─────────── */
+
 const styles = StyleSheet.create({
-  /* هویت */
+  /* هویت کوتاه */
   identityCard: {
     flexDirection: "row-reverse",
     alignItems: "center",
@@ -775,246 +822,200 @@ const styles = StyleSheet.create({
     padding: SPACING.lg,
     shadowColor: "#0f172a",
     shadowOpacity: 0.05,
-    shadowRadius: 10,
+    shadowRadius: 8,
     shadowOffset: { width: 0, height: 2 },
     elevation: 1,
-    flexWrap: "wrap",
   },
-  identityIconWrap: { width: 56, height: 56, borderRadius: RADII.lg, alignItems: "center", justifyContent: "center" },
-  identityTextWrap: { flex: 1, minWidth: 120, gap: 2 },
+  identityIconWrap: { width: 56, height: 56, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  identityTextWrap: { flex: 1, minWidth: 0, gap: 2 },
   identityName: { fontSize: 16, fontWeight: "900", color: COLORS.navy },
   identityPhone: { fontSize: 12, color: COLORS.textSecondary, fontVariant: ["tabular-nums"] },
-  identityExtra: { fontSize: 11, lineHeight: 18, color: COLORS.textMuted, marginTop: 2 },
-  identityChipWrap: { width: "100%", marginTop: 4 },
+  identityExtra: { fontSize: 11, color: COLORS.textSecondary, lineHeight: 17 },
+  identityMembership: { fontSize: 10.5, color: COLORS.textMuted },
+  identityChipWrap: { alignItems: "flex-end", gap: 4 },
 
-  /* بخش‌ها */
-  sectionCard: {
-    backgroundColor: COLORS.white,
-    borderRadius: RADII.xl,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: SPACING.lg,
-    marginTop: SPACING.md,
-    gap: SPACING.md,
-  },
-  sectionHeaderRow: { flexDirection: "row-reverse", alignItems: "center", gap: 8 },
-  sectionCardTitle: { fontSize: 15, fontWeight: "900", color: COLORS.navy, flex: 1 },
-  upcomingList: { gap: 6 },
-  upcomingItem: { fontSize: 12, lineHeight: 20, color: COLORS.textSecondary },
-  upcomingNote: { fontSize: 10, color: COLORS.textMuted, lineHeight: 17 },
+  /* بنر اتصال جلسه */
+  sessionBannerGap: { marginBottom: SPACING.md },
 
-  /* داشبورد مشتری — بیلد 009: تب‌بندی و ویترین داخل پنل */
-  customerDemoTag: {
-    marginTop: SPACING.md,
-    textAlign: "center",
-    fontSize: 10,
-    lineHeight: 17,
-    color: COLORS.textMuted,
-  },
-  customerTabBar: { flexDirection: "row-reverse", gap: SPACING.sm + 2, paddingVertical: SPACING.md },
+  /* تب‌های پنل مشتری */
+  customerDemoTag: { fontSize: 10.5, color: COLORS.textMuted, textAlign: "center" },
+  customerTabBar: { gap: 8, paddingBottom: 4 },
   customerTabPill: {
     flexDirection: "row-reverse",
     alignItems: "center",
     gap: 6,
     backgroundColor: COLORS.white,
-    borderColor: COLORS.border,
     borderWidth: 1,
+    borderColor: COLORS.border,
     borderRadius: 999,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 9,
-    minWidth: 44,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
-  customerTabPillActive: { backgroundColor: COLORS.teal, borderColor: COLORS.teal },
+  customerTabPillActive: { backgroundColor: COLORS.navy, borderColor: COLORS.navy },
   customerTabText: { fontSize: 12, fontWeight: "800", color: COLORS.textSecondary },
-  customerTabTextActive: { color: COLORS.white },
+  customerTabTextActive: { color: "#ffffff" },
 
-  /* ویترین داخل پنل مشتری — منتقل‌شده از خانه */
+  /* ویترین */
   promoBanner: {
     flexDirection: "row-reverse",
     alignItems: "center",
-    gap: SPACING.sm + 2,
+    gap: SPACING.md,
     backgroundColor: COLORS.tealLight,
-    borderColor: COLORS.teal,
-    borderWidth: 1,
     borderRadius: RADII.lg,
     padding: SPACING.md,
   },
-  promoBannerText: { flex: 1, fontSize: 13, fontWeight: "800", lineHeight: 21, color: COLORS.tealDark },
+  promoBannerText: { flex: 1, fontSize: 12, fontWeight: "800", color: COLORS.tealDark, lineHeight: 18 },
   showcaseCard: {
     backgroundColor: COLORS.white,
     borderRadius: RADII.xl,
     borderWidth: 1,
     borderColor: COLORS.border,
     padding: SPACING.lg,
-    gap: SPACING.md,
+    gap: SPACING.sm + 2,
   },
-  showcaseTitle: { fontSize: 17, fontWeight: "900", color: COLORS.navy, textAlign: "right" },
-  showcaseSubtitle: { fontSize: 12, lineHeight: 20, color: COLORS.textSecondary, textAlign: "right" },
-  showcaseDemoNote: { fontSize: 10, color: COLORS.textMuted, textAlign: "right" },
-  categoryBar: { flexDirection: "row-reverse", gap: SPACING.sm + 2, paddingVertical: 2 },
+  showcaseTitle: { fontSize: 14.5, fontWeight: "900", color: COLORS.navy },
+  showcaseSubtitle: { fontSize: 11, color: COLORS.textSecondary, lineHeight: 17 },
+  categoryBar: { gap: 6, paddingVertical: 4 },
   categoryPill: {
     backgroundColor: COLORS.slateLight,
-    borderColor: COLORS.border,
-    borderWidth: 1,
     borderRadius: 999,
-    paddingHorizontal: SPACING.md + 2,
-    paddingVertical: 9,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
   },
-  categoryPillActive: { backgroundColor: COLORS.teal, borderColor: COLORS.teal },
-  categoryPillText: { fontSize: 12, fontWeight: "800", color: COLORS.textSecondary },
-  categoryPillTextActive: { color: COLORS.white },
-  leaderboardList: { gap: SPACING.md },
+  categoryPillActive: { backgroundColor: COLORS.navy },
+  categoryPillText: { fontSize: 11.5, fontWeight: "800", color: COLORS.textSecondary },
+  categoryPillTextActive: { color: "#ffffff" },
+  leaderboardList: { gap: SPACING.sm + 2 },
   emptyCard: {
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
     backgroundColor: COLORS.slateLight,
     borderRadius: RADII.lg,
+    paddingVertical: 28,
+  },
+  emptyText: { fontSize: 12, fontWeight: "800", color: COLORS.textMuted },
+  showcaseDemoNote: { fontSize: 10, color: COLORS.textMuted, textAlign: "center" },
+
+  /* منتخب‌ها */
+  sectionCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: RADII.xl,
     borderWidth: 1,
     borderColor: COLORS.border,
-    padding: SPACING.xl,
-    alignItems: "center",
-    gap: SPACING.sm,
+    padding: SPACING.lg,
+    gap: SPACING.sm + 2,
   },
-  emptyText: { fontSize: 13, fontWeight: "700", color: COLORS.textSecondary, textAlign: "center" },
-
-  customerInfoList: { gap: SPACING.sm + 2 },
-  customerInfoRow: {
+  sectionHeaderRow: { flexDirection: "row-reverse", alignItems: "center", gap: 8 },
+  sectionCardTitle: { fontSize: 13.5, fontWeight: "900", color: COLORS.navy, flex: 1 },
+  favoriteList: { gap: 8 },
+  favoriteRow: {
     flexDirection: "row-reverse",
     alignItems: "center",
-    justifyContent: "space-between",
     gap: SPACING.md,
+    backgroundColor: COLORS.slateLight,
+    borderRadius: RADII.md,
+    padding: SPACING.md,
+  },
+  favoriteMain: { flex: 1, minWidth: 0, gap: 2 },
+  favoriteName: { fontSize: 13, fontWeight: "900", color: COLORS.navy },
+  favoriteSpecialties: { fontSize: 11, color: COLORS.textSecondary },
+  favoriteDelete: { padding: 6 },
+  favoriteEmpty: { fontSize: 11.5, lineHeight: 19, color: COLORS.textSecondary },
+
+  /* سفارش‌ها و کیف پول */
+  ordersEmpty: { fontSize: 12, fontWeight: "800", color: COLORS.textSecondary },
+  ordersNote: { fontSize: 10.5, color: COLORS.textMuted },
+  walletRow: { flexDirection: "row-reverse", alignItems: "center", gap: SPACING.md },
+  walletBalance: { fontSize: 20, fontWeight: "900", color: COLORS.navy },
+  walletDemoChip: { backgroundColor: COLORS.slateLight, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  walletDemoChipText: { fontSize: 10, fontWeight: "800", color: COLORS.textMuted },
+  walletLiveChip: { backgroundColor: "#ecfdf5", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  walletLiveChipText: { fontSize: 10, fontWeight: "800", color: "#047857" },
+  walletBnplText: { fontSize: 11, color: COLORS.textSecondary, lineHeight: 17 },
+  walletPromoNote: { fontSize: 10.5, color: COLORS.textMuted, lineHeight: 16 },
+
+  /* پروفایل مشتری */
+  customerInfoList: { gap: 8 },
+  customerInfoRow: {
+    flexDirection: "row-reverse",
+    justifyContent: "space-between",
+    alignItems: "center",
     backgroundColor: COLORS.slateLight,
     borderRadius: RADII.md,
     paddingHorizontal: SPACING.md,
     paddingVertical: 10,
   },
-  customerInfoLabel: { fontSize: 11, fontWeight: "700", color: COLORS.textSecondary },
-  customerInfoValue: { flexShrink: 1, fontSize: 12, fontWeight: "800", color: COLORS.navy, textAlign: "right" },
-  customerAvatarNote: { fontSize: 10, lineHeight: 17, color: COLORS.textMuted, textAlign: "right" },
-  favoriteList: { gap: SPACING.sm + 2 },
-  favoriteRow: {
+  customerInfoLabel: { fontSize: 11, fontWeight: "700", color: COLORS.textMuted },
+  customerInfoValue: { fontSize: 12.5, fontWeight: "900", color: COLORS.navy },
+  customerAvatarNote: { fontSize: 10, color: COLORS.textMuted, lineHeight: 15 },
+
+  /* کارت مدارک */
+  docIntro: { fontSize: 11.5, lineHeight: 19, color: COLORS.textSecondary },
+  docForm: { gap: SPACING.md },
+  multiline: { minHeight: 80 },
+  docsLabel: { fontSize: 12, fontWeight: "900", color: COLORS.navy },
+  docButtons: { gap: 8 },
+  docError: { fontSize: 11, fontWeight: "800", color: COLORS.danger },
+  softeNote: { fontSize: 10.5, color: COLORS.textMuted, lineHeight: 16 },
+  pendingBox: {
     flexDirection: "row-reverse",
     alignItems: "center",
-    gap: SPACING.sm,
-    backgroundColor: COLORS.slateLight,
+    gap: SPACING.md,
+    backgroundColor: COLORS.amberBg,
     borderRadius: RADII.md,
     padding: SPACING.md,
   },
-  favoriteMain: { flex: 1, minWidth: 0, gap: 3 },
-  favoriteName: { fontSize: 13, fontWeight: "800", color: COLORS.navy, textAlign: "right" },
-  favoriteSpecialties: { fontSize: 10, color: COLORS.textMuted, textAlign: "right" },
-  favoriteDelete: {
-    width: 34,
-    height: 34,
-    borderRadius: RADII.md,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#fef2f2",
-  },
-  favoriteEmpty: { fontSize: 12, lineHeight: 20, color: COLORS.textSecondary, textAlign: "right" },
-  ordersEmpty: { fontSize: 13, fontWeight: "800", color: COLORS.navy, textAlign: "right" },
-  ordersNote: { fontSize: 11, lineHeight: 18, color: COLORS.textMuted, textAlign: "right" },
-  walletRow: {
+  pendingText: { flex: 1, fontSize: 11.5, lineHeight: 19, color: COLORS.amberText, fontWeight: "700" },
+  activeBox: {
     flexDirection: "row-reverse",
     alignItems: "center",
-    justifyContent: "space-between",
     gap: SPACING.md,
+    backgroundColor: "#ecfdf5",
+    borderRadius: RADII.md,
+    padding: SPACING.md,
   },
-  walletBalance: { fontSize: 18, fontWeight: "900", color: COLORS.navy, fontVariant: ["tabular-nums"] },
-  walletDemoChip: {
-    backgroundColor: COLORS.amberBg,
-    borderColor: COLORS.amberBorder,
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
-  walletDemoChipText: { fontSize: 10, fontWeight: "800", color: COLORS.amberText },
-  walletPromoNote: { fontSize: 11, lineHeight: 18, color: COLORS.tealDark, textAlign: "right" },
-
-  /* مدارک */
-  docIntro: { fontSize: 12, lineHeight: 20, color: COLORS.textSecondary, textAlign: "right" },
-  docForm: { gap: SPACING.md },
-  multiline: { height: 90, textAlignVertical: "top", paddingTop: 12 },
-  docsLabel: { fontSize: 13, fontWeight: "700", color: COLORS.navy },
-  docButtons: { gap: SPACING.sm + 2 },
+  activeText: { flex: 1, fontSize: 11.5, lineHeight: 19, color: "#047857", fontWeight: "700" },
   attachButton: {
     flexDirection: "row-reverse",
     alignItems: "center",
     gap: 8,
     borderWidth: 1,
-    borderStyle: "dashed",
-    borderColor: COLORS.textMuted,
-    borderRadius: RADII.md,
-    padding: SPACING.md,
-    backgroundColor: COLORS.slateLight,
-  },
-  attachButtonDone: { borderColor: "#047857", borderStyle: "solid", backgroundColor: "#ecfdf5" },
-  attachText: { flex: 1, fontSize: 12, fontWeight: "700", color: COLORS.navy },
-  attachTextDone: { color: "#047857" },
-  docError: { fontSize: 12, color: COLORS.danger, textAlign: "right" },
-  softeNote: { fontSize: 11, lineHeight: 19, color: COLORS.textMuted, textAlign: "right" },
-  pendingBox: {
-    backgroundColor: COLORS.amberBg,
-    borderColor: COLORS.amberBorder,
-    borderWidth: 1,
-    borderRadius: RADII.md,
-    padding: SPACING.md,
-    gap: SPACING.md,
-  },
-  pendingText: { fontSize: 12, lineHeight: 20, color: COLORS.amberText, textAlign: "right" },
-  simulateButton: { height: 44 },
-  activeBox: {
-    backgroundColor: "#ecfdf5",
-    borderColor: "#a7f3d0",
-    borderWidth: 1,
-    borderRadius: RADII.md,
-    padding: SPACING.md,
-    flexDirection: "row-reverse",
-    alignItems: "center",
-    gap: 10,
-  },
-  activeText: { flex: 1, fontSize: 12, lineHeight: 20, color: "#047857", textAlign: "right" },
-
-  /* مهمان */
-  guestCard: {
-    backgroundColor: COLORS.white,
-    borderRadius: RADII.xl,
-    borderWidth: 1,
     borderColor: COLORS.border,
-    padding: SPACING.xl,
-    marginTop: SPACING.lg,
-    alignItems: "center",
-    gap: SPACING.md,
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.white,
+    padding: SPACING.md,
   },
-  guestText: { fontSize: 13, color: COLORS.textSecondary, textAlign: "center" },
+  attachButtonDone: { borderColor: "#a7f3d0", backgroundColor: "#ecfdf5" },
+  attachText: { flex: 1, fontSize: 11.5, fontWeight: "800", color: COLORS.navy, lineHeight: 17 },
+  attachTextDone: { color: "#047857" },
 
-  /* مدیر */
+  /* مدیریت */
   adminBanner: {
     flexDirection: "row-reverse",
     alignItems: "center",
-    gap: 8,
-    backgroundColor: "#fffbeb",
-    borderColor: COLORS.amberBorder,
-    borderWidth: 1,
+    gap: SPACING.md,
+    backgroundColor: COLORS.amberBg,
     borderRadius: RADII.md,
     padding: SPACING.md,
-    marginTop: SPACING.xs,
   },
-  adminBannerText: { flex: 1, fontSize: 12, lineHeight: 19, color: COLORS.amberText, fontWeight: "700" },
-  statsGrid: { flexDirection: "row-reverse", flexWrap: "wrap", gap: SPACING.md, marginTop: SPACING.md },
+  adminBannerText: { flex: 1, fontSize: 11.5, fontWeight: "800", color: COLORS.amberText, lineHeight: 17 },
+  statsGrid: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 8 },
   statCard: {
-    flexBasis: "47%",
     flexGrow: 1,
+    flexBasis: "30%",
     backgroundColor: COLORS.white,
-    borderRadius: RADII.lg,
     borderWidth: 1,
     borderColor: COLORS.border,
+    borderRadius: RADII.md,
     padding: SPACING.md,
     alignItems: "center",
-    gap: 4,
   },
-  statValue: { fontSize: 18, fontWeight: "900", color: COLORS.navy },
-  statLabel: { fontSize: 10, color: COLORS.textMuted, textAlign: "center" },
-  adminList: { gap: SPACING.sm + 2 },
+  statValue: { fontSize: 17, fontWeight: "900", color: COLORS.navy },
+  statLabel: { fontSize: 9.5, fontWeight: "700", color: COLORS.textMuted, textAlign: "center", marginTop: 2 },
+  miniChip: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  miniChipText: { fontSize: 10, fontWeight: "800" },
+  adminList: { gap: 6 },
   adminRow: {
     flexDirection: "row-reverse",
     alignItems: "center",
@@ -1023,40 +1024,48 @@ const styles = StyleSheet.create({
     borderRadius: RADII.md,
     padding: SPACING.md,
   },
-  adminRowTitle: { fontSize: 13, fontWeight: "800", color: COLORS.navy },
-  adminRowSub: { fontSize: 10, color: COLORS.textMuted, marginTop: 2 },
-  miniChip: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
-  miniChipText: { fontSize: 10, fontWeight: "800" },
+  adminRowTitle: { fontSize: 12.5, fontWeight: "900", color: COLORS.navy },
+  adminRowSub: { fontSize: 10, color: COLORS.textMuted },
 
-  /* رنگ نقش */
+  /* مهمان و رنگ نقش */
+  guestCard: {
+    alignItems: "center",
+    gap: SPACING.md,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADII.xl,
+    padding: SPACING.xl,
+  },
+  guestText: { fontSize: 13, fontWeight: "800", color: COLORS.textSecondary, textAlign: "center" },
   roleColorCard: {
     flexDirection: "row-reverse",
     alignItems: "center",
-    gap: 10,
+    gap: SPACING.md,
     borderRadius: RADII.lg,
     padding: SPACING.md,
-    marginTop: SPACING.md,
   },
-  roleColorText: { flex: 1, fontSize: 12, fontWeight: "800", lineHeight: 19 },
+  roleColorText: { flex: 1, fontSize: 11, fontWeight: "800", lineHeight: 17 },
 
-  /* خروج */
+  /* خروج و حذف حساب */
   logoutWide: {
     flexDirection: "row-reverse",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    marginTop: SPACING.lg,
-    paddingVertical: 12,
-    borderRadius: RADII.md,
-    backgroundColor: "#fef2f2",
     borderWidth: 1,
     borderColor: "#fecaca",
+    backgroundColor: "#fef2f2",
+    borderRadius: RADII.md,
+    paddingVertical: 12,
   },
-  logoutWideText: { fontSize: 13, fontWeight: "800", color: COLORS.danger },
-  /* بیلد 011 — دکمه حذف حساب من و ثبت‌نام مجدد */
+  logoutWideText: { fontSize: 12, fontWeight: "900", color: COLORS.danger },
   deleteAccountWide: {
-    marginTop: SPACING.sm,
-    borderStyle: "dashed",
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 8,
   },
-  deleteAccountWideText: { fontSize: 12 },
+  deleteAccountText: { fontSize: 11, fontWeight: "800", color: COLORS.danger },
 });

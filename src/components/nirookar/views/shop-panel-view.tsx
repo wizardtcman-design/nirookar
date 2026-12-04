@@ -4,17 +4,22 @@ import {
   BadgeCheck,
   CircleCheck,
   ClipboardList,
+  Eye,
   FileCheck2,
-  Handshake,
+  HardHat,
   House,
   ImageUp,
   Loader2,
   MapPin,
+  Package,
   Pencil,
   ScrollText,
   ShieldCheck,
   Smartphone,
+  Star,
   Store,
+  Users,
+  type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -22,10 +27,11 @@ import { toast } from "sonner";
 import {
   normalizeDigits,
   validatePostalCode,
-  validateRequiredText,
   validateSheba,
   type FieldValidation,
 } from "@shared/validation";
+import { toPersianDigits } from "@shared/installer-catalog";
+import { getTradeLabel } from "@shared/trades";
 
 import { PanelHeader, ProfileStatusChip } from "@/components/nirookar/panel-header";
 import { AccountResetCard } from "@/components/nirookar/account-reset-card";
@@ -35,26 +41,50 @@ import { ImageUploadField } from "@/components/nirookar/image-upload-field";
 import { PrimaryButton } from "@/components/nirookar/primary-button";
 import { useAuth } from "@/hooks/use-auth";
 import { navigateToView } from "@/lib/navigation";
-import { authRepository } from "@/services";
-import type { ShopOwnProfile } from "@/types/auth";
+import {
+  fetchShopAffiliationRequests,
+  fetchShopInstallers,
+  fetchShopOverview,
+  decideShopAffiliationRequest,
+  submitShopDocuments,
+  type ShopAffiliatedInstaller,
+  type ShopAffiliationRequest,
+  type ShopOverview,
+} from "@/services/shop-api";
 import { cn } from "@/lib/utils";
 
 /**
- * پنل شخصی فروشگاه/همکار — فاز ۲ گام ۲ (نسخه 0.1.2).
+ * پنل فروشگاه — بیلد 014 (دستور مالک): بازطراحی کامل با ۶ تب، هم‌تراز با
+ * پنل نصاب (بیلد 013) و در وب و موبایل هم‌ساخت:
  *
- * فروشگاه بلافاصله پس از ثبت‌نام اولیه وارد همین پنل می‌شود. کارت مرحله‌ای
- * «تکمیل احراز هویت و مدارک» تا ACTIVE بالای داشبورد می‌ماند: کد پستی، آدرس
- * دقیق فروشگاه، شبا، لوگو/تصویر سردر و کارت ملی مالک از همین‌جا ارسال می‌شود.
+ *  ۱) پروفایل فروشگاه — نام، روزشمار عضویت (تابع مشترک)، وضعیت احراز هویت و
+ *     کارت تکمیل مدارک (کد پستی ۱۰ رقمی، شبا Mod-97، آدرس محرمانه، لوگو)
+ *  ۲) نصاب‌های وابسته من — لیست نصاب‌هایی که با تأیید ادمین/فروشگاه متصل شده‌اند
+ *  ۳) درخواست‌های اتصال — فروشگاه هم می‌تواند تأیید/رد کند (+ ادمین) — Audit Log
+ *  ۴) ویترین فروشگاه — پیش‌نمایش عمومی همان چیزی که مشتری می‌بیند
+ *  ۵) محصولات فروشگاه — صادقانه: 🚧 در گام ۹ فعال می‌شود
+ *  ۶) کیف پول و تسویه — صادقانه: 🚧 در گام ۹ (کیف پول دفتری) فعال می‌شود
  */
 
 interface FormErrors {
   [key: string]: string | undefined;
 }
 
+type ShopPanelTab = "profile" | "installers" | "requests" | "showcase" | "products" | "wallet";
+
+const PANEL_TABS: readonly { key: ShopPanelTab; label: string; icon: LucideIcon }[] = [
+  { key: "profile", label: "پروفایل فروشگاه", icon: Store },
+  { key: "installers", label: "نصاب‌های وابسته من", icon: Users },
+  { key: "requests", label: "درخواست‌های اتصال", icon: ClipboardList },
+  { key: "showcase", label: "ویترین فروشگاه", icon: Eye },
+  { key: "products", label: "محصولات فروشگاه", icon: Package },
+  { key: "wallet", label: "کیف پول و تسویه", icon: ScrollText },
+];
+
 export function ShopPanelView() {
   const { user } = useAuth();
-  const [profile, setProfile] = useState<ShopOwnProfile | null>(null);
-  const [status, setStatus] = useState<string>("INCOMPLETE");
+  const [activeTab, setActiveTab] = useState<ShopPanelTab>("profile");
+  const [overview, setOverview] = useState<ShopOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -62,13 +92,8 @@ export function ShopPanelView() {
     setLoading(true);
     setLoadError(null);
     try {
-      const result = await authRepository.getMyProfile();
-      if (result.ok && result.role === "shop") {
-        setProfile(result.profile);
-        setStatus(result.status);
-      } else {
-        setLoadError("پرونده فروشگاه برای این حساب یافت نشد.");
-      }
+      const result = await fetchShopOverview();
+      setOverview(result);
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "خطا در خواندن پروفایل");
     } finally {
@@ -80,122 +105,227 @@ export function ShopPanelView() {
     void loadProfile();
   }, [loadProfile]);
 
+  const profile = overview?.profile ?? null;
+  const status = overview?.profile.status ?? "INCOMPLETE";
+
   return (
     <div className="mx-auto w-full max-w-2xl space-y-5">
       <PanelHeader title="پنل فروشگاه" />
-          {/* هویت کوتاه — نسخه 0.1.3: چیپ وضعیت در موبایل زیر اطلاعات می‌رود (بدون فشردگی) */}
-          <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
-              <div className="flex min-w-0 flex-1 items-center gap-4">
-                <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-brand-coral/10 text-brand-coral">
-                  {profile?.logoUrl ? (
-                    
-                    <img src={profile.logoUrl} alt={`لوگوی ${profile.shopName}`} className="size-14 rounded-2xl object-cover" />
-                  ) : (
-                    <Store className="size-7" aria-hidden="true" />
-                  )}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-base font-black text-brand-navy">
-                    {profile?.shopName ?? user?.displayName ?? "—"}
-                  </p>
-                  <p className="mt-0.5 text-[12px] text-slate-500">مالک: {profile?.ownerName ?? "—"}</p>
-                  <p dir="ltr" className="mt-0.5 flex items-center gap-1 text-right text-[12px] text-slate-500">
-                    <Smartphone className="size-3.5 shrink-0" aria-hidden="true" />
-                    {profile?.phone ?? "—"}
-                  </p>
-                </div>
-              </div>
-              <div className="shrink-0 self-start sm:self-center">
-                <ProfileStatusChip status={status} />
-              </div>
-            </div>
-          </section>
 
-          {loading ? (
-            <div aria-busy="true" aria-label="در حال بارگذاری پرونده" className="flex h-40 items-center justify-center rounded-3xl border border-slate-200/80 bg-white">
-              <Loader2 className="size-6 animate-spin text-brand-coral" aria-hidden="true" />
-            </div>
-          ) : loadError ? (
-            <div role="alert" className="rounded-3xl border border-rose-200 bg-rose-50 p-5 text-sm font-bold text-rose-800">
-              {loadError}
-            </div>
-          ) : profile ? (
-            <>
-              {status !== "ACTIVE" ? (
-                <ShopVerificationCard profile={profile} status={status} onSubmitted={loadProfile} />
-              ) : (
-                <section className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5">
-                  <div className="flex items-start gap-3">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-600">
-                      <BadgeCheck className="size-5" aria-hidden="true" />
-                    </span>
-                    <div>
-                      <p className="text-sm font-black text-emerald-900">پرونده فروشگاه فعال است</p>
-                      <p className="mt-1 text-[12px] leading-6 text-emerald-800">
-                        احراز هویت کامل شد. غرفه فروشگاه و امکانات عملیاتی در گام‌های بعدی فعال می‌شود.
-                      </p>
-                    </div>
-                  </div>
-                </section>
+      {/* ── نوار تب‌های پنل فروشگاه (بیلد 014) ── */}
+      <div
+        role="tablist"
+        aria-label="بخش‌های پنل فروشگاه"
+        className="scrollbar-thin -mx-1 flex gap-2 overflow-x-auto px-1 pb-1"
+      >
+        {PANEL_TABS.map((tab) => {
+          const active = activeTab === tab.key;
+          const Icon = tab.icon;
+          const pendingCount =
+            tab.key === "requests" ? (overview?.counters.pendingAffiliationRequests ?? 0) : 0;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveTab(tab.key)}
+              className={cn(
+                "flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-[12px] font-bold transition-colors",
+                active
+                  ? "border-brand-coral bg-brand-coral text-white shadow-sm"
+                  : "border-slate-200 bg-white text-slate-600 hover:border-brand-coral/40 hover:text-brand-coral",
               )}
+            >
+              <Icon className="size-3.5" aria-hidden="true" />
+              {tab.label}
+              {pendingCount > 0 ? (
+                <span
+                  className={cn(
+                    "rounded-full px-1.5 text-[10px] font-black",
+                    active ? "bg-white/25 text-white" : "bg-amber-100 text-amber-700",
+                  )}
+                >
+                  {toPersianDigits(pendingCount)}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
 
-              <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm">
-                <h2 className="flex items-center gap-2 text-[13px] font-black text-brand-navy">
-                  <ClipboardList className="size-4 text-brand-coral" aria-hidden="true" />
-                  خلاصه پرونده
-                </h2>
-                <dl className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-xl bg-slate-50 p-3">
-                    <dt className="text-[11px] font-bold text-slate-500">کد ملی مالک</dt>
-                    <dd dir="ltr" className="mt-1 text-right text-[12px] font-bold text-slate-700">{profile.nationalId}</dd>
-                  </div>
-                  <div className="rounded-xl bg-slate-50 p-3">
-                    <dt className="text-[11px] font-bold text-slate-500">وضعیت مدارک</dt>
-                    <dd className="mt-1 text-[12px] font-bold text-slate-700">
-                      {status === "INCOMPLETE" ? "هنوز ارسال نشده" : status === "ACTIVE" ? "تأیید شده" : "ارسال شده — در انتظار تأیید حضوری"}
-                    </dd>
-                  </div>
-                </dl>
-              </section>
+      {/* ── محتوای تب‌ها ── */}
+      {activeTab === "profile" ? (
+        <ProfileTab
+          user={user}
+          overview={overview}
+          status={status}
+          loading={loading}
+          loadError={loadError}
+          onReload={loadProfile}
+        />
+      ) : null}
+      {activeTab === "installers" ? <AffiliatedTab shopName={profile?.shopName ?? ""} /> : null}
+      {activeTab === "requests" ? <RequestsTab /> : null}
+      {activeTab === "showcase" ? <ShowcasePreviewTab overview={overview} /> : null}
+      {activeTab === "products" ? (
+        <HonestNotice
+          title="محصولات فروشگاه"
+          body="🚧 در گام ۹ (غرفه محصولات + لینک معرف ۳۰ روزه) فعال می‌شود — طبق نقشه راه، هیچ دکمه جعلی‌ای در این بخش قرار نمی‌گیرد."
+        />
+      ) : null}
+      {activeTab === "wallet" ? (
+        <HonestNotice
+          title="کیف پول و تسویه فروشگاه"
+          body="🚧 در گام ۹ (کیف پول دفتری) فعال می‌شود — تسویه فروش‌ها و کمیسیون با شماره شبای ثبت‌شده در پرونده شما انجام خواهد شد."
+        />
+      ) : null}
 
-              <HonestNotice
-                title="قدم بعدی چیست؟"
-                body="پس از تأیید مدارک، برای فعال شدن غرفه باید حضوری قرارداد همکاری را امضا کنید و سفته ضمانت تحویل دهید. غرفه و محصولات فروشگاه بلافاصله پس از فعال شدن پرونده در دسترس قرار می‌گیرد."
-              />
-            </>
-          ) : null}
+      {/* بیلد 011 — حذف حساب من و ثبت‌نام مجدد (محیط آزمایشی مالک) */}
+      <AccountResetCard />
 
-          {/* بیلد 011 — حذف حساب من و ثبت‌نام مجدد (محیط آزمایشی مالک) */}
-          <AccountResetCard />
-
-          <PrimaryButton
-            type="button"
-            variant="coral"
-            className="bg-slate-100 text-brand-navy hover:bg-slate-200"
-            onClick={() => navigateToView("home")}
-          >
-            <span className="flex items-center gap-2">
-              <House className="size-5" aria-hidden="true" />
-              بازگشت به صفحه اصلی
-            </span>
-          </PrimaryButton>
+      <PrimaryButton
+        type="button"
+        variant="coral"
+        className="bg-slate-100 text-brand-navy hover:bg-slate-200"
+        onClick={() => navigateToView("home")}
+      >
+        <span className="flex items-center gap-2">
+          <House className="size-5" aria-hidden="true" />
+          بازگشت به صفحه اصلی
+        </span>
+      </PrimaryButton>
     </div>
   );
 }
 
-/* ── کارت مرحله‌ای «تکمیل احراز هویت و مدارک» فروشگاه ── */
+/* ─────────── تب ۱: پروفایل فروشگاه ─────────── */
+
+function ProfileTab({
+  user,
+  overview,
+  status,
+  loading,
+  loadError,
+  onReload,
+}: {
+  user: ReturnType<typeof useAuth>["user"];
+  overview: ShopOverview | null;
+  status: string;
+  loading: boolean;
+  loadError: string | null;
+  onReload: () => Promise<void>;
+}) {
+  if (loading) {
+    return (
+      <div
+        aria-busy="true"
+        aria-label="در حال بارگذاری پرونده"
+        className="flex h-40 items-center justify-center rounded-3xl border border-slate-200/80 bg-white"
+      >
+        <Loader2 className="size-6 animate-spin text-brand-coral" aria-hidden="true" />
+      </div>
+    );
+  }
+  if (loadError) {
+    return (
+      <div role="alert" className="rounded-3xl border border-rose-200 bg-rose-50 p-5 text-sm font-bold text-rose-800">
+        {loadError}
+      </div>
+    );
+  }
+  if (!overview) return null;
+
+  const profile = overview.profile;
+
+  return (
+    <>
+      <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+          <div className="flex min-w-0 flex-1 items-center gap-4">
+            <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-brand-coral/10 text-brand-coral">
+              {profile.logoUrl ? (
+                <img src={profile.logoUrl} alt={`لوگوی ${profile.shopName}`} className="size-14 rounded-2xl object-cover" />
+              ) : (
+                <Store className="size-7" aria-hidden="true" />
+              )}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-base font-black text-brand-navy">
+                {profile.shopName ?? user?.displayName ?? "—"}
+              </p>
+              <p className="mt-0.5 text-[12px] text-slate-500">مالک: {profile.ownerName ?? "—"}</p>
+              <p dir="ltr" className="mt-0.5 flex items-center gap-1 text-right text-[12px] text-slate-500">
+                <Smartphone className="size-3.5 shrink-0" aria-hidden="true" />
+                {profile.phone ?? "—"}
+              </p>
+            </div>
+          </div>
+          <div className="shrink-0 self-start sm:self-center">
+            <ProfileStatusChip status={status} />
+          </div>
+        </div>
+
+        {/* روزشمار عضویت — تابع مشترک وب و موبایل (بیلد 014) */}
+        <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl bg-brand-coral/5 px-3.5 py-2.5 text-[12px] font-bold text-brand-navy">
+          <span>{overview.membership.memberSinceText}</span>
+          <span className="text-slate-400">|</span>
+          <span>تاریخ عضویت: {overview.membership.memberSinceJalali}</span>
+        </div>
+      </section>
+
+      {status !== "ACTIVE" ? (
+        <ShopVerificationCard profile={profile} status={status} onSubmitted={onReload} />
+      ) : (
+        <section className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5">
+          <div className="flex items-start gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-600">
+              <BadgeCheck className="size-5" aria-hidden="true" />
+            </span>
+            <div>
+              <p className="text-sm font-black text-emerald-900">پرونده فروشگاه فعال است</p>
+              <p className="mt-1 text-[12px] leading-6 text-emerald-800">
+                احراز هویت کامل شد. نصاب‌ها می‌توانند از تب «درخواست‌های اتصال» به فروشگاه شما متصل شوند و برچسب
+                «نصاب منتخب» دریافت کنند. غرفه محصولات در گام ۹ فعال می‌شود.
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
+      <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm">
+        <h2 className="flex items-center gap-2 text-[13px] font-black text-brand-navy">
+          <ClipboardList className="size-4 text-brand-coral" aria-hidden="true" />
+          خلاصه پرونده
+        </h2>
+        <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div className="rounded-xl bg-slate-50 p-3">
+            <dt className="text-[11px] font-bold text-slate-500">کد ملی مالک</dt>
+            <dd dir="ltr" className="mt-1 text-right text-[12px] font-bold text-slate-700">{profile.nationalId}</dd>
+          </div>
+          <div className="rounded-xl bg-slate-50 p-3">
+            <dt className="text-[11px] font-bold text-slate-500">وضعیت مدارک</dt>
+            <dd className="mt-1 text-[12px] font-bold text-slate-700">
+              {status === "INCOMPLETE" ? "هنوز ارسال نشده" : status === "ACTIVE" ? "تأیید شده" : "ارسال شده — در انتظار تأیید حضوری"}
+            </dd>
+          </div>
+        </dl>
+      </section>
+    </>
+  );
+}
+
+/* ── کارت مرحله‌ای «تکمیل احراز هویت و مدارک» فروشگاه — PATCH /api/shop/me ── */
 function ShopVerificationCard({
   profile,
   status,
   onSubmitted,
 }: {
-  profile: ShopOwnProfile;
+  profile: ShopOverview["profile"];
   status: string;
   onSubmitted: () => Promise<void>;
 }) {
-  const { user, setUser } = useAuth();
-  const [editing, setEditing] = useState(status === "INCOMPLETE");
+  const [editing, setEditing] = useState(status === "INCOMPLETE" || status === "REJECTED");
   const [postalCode, setPostalCode] = useState(profile.postalCode ?? "");
   const [address, setAddress] = useState(profile.address ?? "");
   const [sheba, setSheba] = useState(profile.sheba ?? "");
@@ -220,7 +350,7 @@ function ShopVerificationCard({
 
     setSubmitting(true);
     try {
-      const result = await authRepository.submitShopDocuments({
+      const result = await submitShopDocuments({
         postalCode: normalizeDigits(postalCode).replace(/\D/g, ""),
         address: address.trim(),
         sheba: normalizeDigits(sheba).replace(/\s/g, "").toUpperCase(),
@@ -229,7 +359,6 @@ function ShopVerificationCard({
         contactPhone: normalizeDigits(contactPhone).replace(/\D/g, ""),
       });
       if (result.status === "PENDING_VERIFICATION") {
-        if (user) setUser({ ...user, profileStatus: "PENDING_VERIFICATION" });
         toast.success("مدارک ثبت شد — پرونده در انتظار تأیید حضوری است");
       }
       setEditing(false);
@@ -384,6 +513,370 @@ function ShopVerificationCard({
           پس از ارسال، وضعیت پرونده به «در انتظار تأیید حضوری» تغییر می‌کند؛ فعال شدن غرفه پس از امضای قرارداد و تحویل سفته در دفتر انجام می‌شود.
         </p>
       </form>
+    </section>
+  );
+}
+
+/* ─────────── تب ۲: نصاب‌های وابسته من ─────────── */
+
+function AffiliatedTab({ shopName }: { shopName: string }) {
+  const [installers, setInstallers] = useState<ShopAffiliatedInstaller[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setInstallers(await fetchShopInstallers());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "خطا در خواندن لیست نصاب‌ها");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (loading) {
+    return (
+      <div aria-busy="true" className="flex h-40 items-center justify-center rounded-3xl border border-slate-200/80 bg-white">
+        <Loader2 className="size-6 animate-spin text-brand-coral" aria-hidden="true" />
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <div role="alert" className="rounded-3xl border border-rose-200 bg-rose-50 p-5">
+        <p className="text-sm font-bold text-rose-800">{error}</p>
+        <button
+          type="button"
+          onClick={() => void load()}
+          className="mt-3 rounded-xl bg-rose-100 px-4 py-2 text-[12px] font-bold text-rose-800 hover:bg-rose-200"
+        >
+          تلاش مجدد
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm">
+      <h2 className="flex items-center gap-2 text-[13px] font-black text-brand-navy">
+        <Users className="size-4 text-brand-coral" aria-hidden="true" />
+        نصاب‌های وابسته به {shopName || "فروشگاه شما"}
+      </h2>
+      <p className="mt-1.5 text-[12px] leading-6 text-slate-500">
+        این نصاب‌ها با تأیید ادمین (یا رسیدگی خود شما در تب «درخواست‌های اتصال») به فروشگاه شما متصل شده‌اند و در
+        ویترین عمومی با برچسب «🏪 نصاب منتخب» نمایش داده می‌شوند.
+      </p>
+
+      {installers.length === 0 ? (
+        <div className="mt-4 rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center">
+          <HardHat className="mx-auto size-8 text-slate-300" aria-hidden="true" />
+          <p className="mt-3 text-[13px] font-bold text-slate-600">هنوز نصابی به فروشگاه شما متصل نشده است</p>
+          <p className="mt-1 text-[11px] leading-5 text-slate-400">
+            پس از ارسال درخواست اتصال توسط نصاب‌ها، آن‌ها را در تب «درخواست‌های اتصال» تأیید کنید.
+          </p>
+        </div>
+      ) : (
+        <ul className="mt-4 space-y-3">
+          {installers.map((installer) => (
+            <li key={installer.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="truncate text-[14px] font-black text-brand-navy">{installer.fullName}</p>
+                  <p className="mt-0.5 text-[11px] font-bold text-brand-teal">
+                    🔧 {installer.mainTradeLabel ?? (installer.mainTrade ? getTradeLabel(installer.mainTrade) : "شغل ثبت نشده")}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1 text-[12px] font-black text-amber-600">
+                  <Star className="size-3.5 fill-amber-500 text-amber-500" aria-hidden="true" />
+                  {toPersianDigits(installer.rating.toFixed(1).replace(".", "٫"))}
+                </div>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-slate-600 ring-1 ring-slate-200">
+                  اعتبار: {installer.trustLabel} ({toPersianDigits(installer.trustScore)} از ۱۰۰)
+                </span>
+                <span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-slate-600 ring-1 ring-slate-200">
+                  {toPersianDigits(installer.completedJobs)} نصب موفق
+                </span>
+                <span
+                  className={cn(
+                    "rounded-full px-2.5 py-1 text-[10px] font-bold ring-1",
+                    installer.collateralVerified
+                      ? "bg-amber-50 text-amber-700 ring-amber-200"
+                      : "bg-slate-50 text-slate-500 ring-slate-200",
+                  )}
+                >
+                  {installer.collateralVerified ? "🛡️ دارای ضمانت سفته" : "سفته حضوری — در انتظار"}
+                </span>
+                <span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-slate-500 ring-1 ring-slate-200">
+                  {installer.memberSinceText}
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/* ─────────── تب ۳: درخواست‌های اتصال (تأیید/رد توسط فروشگاه) ─────────── */
+
+function RequestsTab() {
+  const [requests, setRequests] = useState<ShopAffiliationRequest[]>([]);
+  const [shopName, setShopName] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await fetchShopAffiliationRequests();
+      setRequests(data.requests);
+      setShopName(data.shopName);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "خطا در خواندن درخواست‌ها");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function decide(requestId: string, decision: "approve" | "reject") {
+    setBusyId(requestId);
+    try {
+      const result = await decideShopAffiliationRequest(requestId, decision);
+      toast.success(result.message);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "عملیات ناموفق بود");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div aria-busy="true" className="flex h-40 items-center justify-center rounded-3xl border border-slate-200/80 bg-white">
+        <Loader2 className="size-6 animate-spin text-brand-coral" aria-hidden="true" />
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <div role="alert" className="rounded-3xl border border-rose-200 bg-rose-50 p-5">
+        <p className="text-sm font-bold text-rose-800">{error}</p>
+        <button
+          type="button"
+          onClick={() => void load()}
+          className="mt-3 rounded-xl bg-rose-100 px-4 py-2 text-[12px] font-bold text-rose-800 hover:bg-rose-200"
+        >
+          تلاش مجدد
+        </button>
+      </div>
+    );
+  }
+
+  const pending = requests.filter((request) => request.status === "PENDING");
+  const decided = requests.filter((request) => request.status !== "PENDING");
+
+  return (
+    <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm">
+      <h2 className="flex items-center gap-2 text-[13px] font-black text-brand-navy">
+        <ClipboardList className="size-4 text-brand-coral" aria-hidden="true" />
+        درخواست‌های اتصال نصاب‌ها به {shopName || "فروشگاه شما"}
+      </h2>
+      <p className="mt-1.5 text-[12px] leading-6 text-slate-500">
+        فروشگاه هم می‌تواند درخواست‌های اتصال را تأیید یا رد کند (هم‌زمان ادمین نیز این اختیار را دارد). هر تصمیم در
+        گزارش عملیات (Audit Log) ثبت می‌شود. با تأیید، برچسب «🏪 نصاب منتخب {shopName}» در ویترین عمومی می‌نشیند.
+      </p>
+
+      {pending.length === 0 ? (
+        <div className="mt-4 rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center">
+          <ClipboardList className="mx-auto size-8 text-slate-300" aria-hidden="true" />
+          <p className="mt-3 text-[13px] font-bold text-slate-600">درخواست بازی برای رسیدگی نیست</p>
+        </div>
+      ) : (
+        <ul className="mt-4 space-y-3">
+          {pending.map((request) => (
+            <li key={request.id} className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="truncate text-[14px] font-black text-brand-navy">{request.installerName}</p>
+                  <p className="mt-0.5 text-[11px] font-bold text-slate-500">
+                    {request.installerMainTrade ? `🔧 ${getTradeLabel(request.installerMainTrade)} — ` : ""}
+                    وضعیت پرونده: {request.installerStatus === "ACTIVE" ? "فعال" : request.installerStatus === "PENDING_VERIFICATION" ? "در انتظار تأیید" : "ناقص"}
+                  </p>
+                </div>
+                {request.installerCollateralVerified ? (
+                  <span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-amber-700 ring-1 ring-amber-200">
+                    🛡️ دارای سفته
+                  </span>
+                ) : null}
+              </div>
+              <div className="mt-3 flex gap-2">
+                <button
+                  type="button"
+                  disabled={busyId === request.id}
+                  onClick={() => void decide(request.id, "approve")}
+                  className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-[12px] font-bold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
+                >
+                  {busyId === request.id ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <BadgeCheck className="size-3.5" aria-hidden="true" />}
+                  تأیید اتصال
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId === request.id}
+                  onClick={() => void decide(request.id, "reject")}
+                  className="flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-4 py-2 text-[12px] font-bold text-rose-700 transition-colors hover:bg-rose-50 disabled:opacity-60"
+                >
+                  رد درخواست
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {decided.length > 0 ? (
+        <div className="mt-5">
+          <h3 className="text-[12px] font-black text-slate-500">تاریخچه رسیدگی‌شده‌ها</h3>
+          <ul className="mt-2 space-y-2">
+            {decided.map((request) => (
+              <li
+                key={request.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3.5 py-2.5"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-[12px] font-bold text-slate-700">{request.installerName}</p>
+                  <p className="text-[10px] text-slate-400">
+                    رسیدگی: {request.decidedByName ?? "—"}
+                  </p>
+                </div>
+                <span
+                  className={cn(
+                    "rounded-full px-2.5 py-1 text-[10px] font-black",
+                    request.status === "APPROVED" ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700",
+                  )}
+                >
+                  {request.status === "APPROVED" ? "تأیید شده" : "رد شده"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+/* ─────────── تب ۴: ویترین فروشگاه (پیش‌نمایش عمومی) ─────────── */
+
+function ShowcasePreviewTab({ overview }: { overview: ShopOverview | null }) {
+  const [installers, setInstallers] = useState<ShopAffiliatedInstaller[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const data = await fetchShopInstallers();
+        if (!cancelled) setInstallers(data);
+      } catch {
+        /* پیش‌نمایش — خطا صادقانه در خود لیست نشان داده می‌شود */
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (!overview) return null;
+  const { profile } = overview;
+  const activeInstallers = installers.filter((installer) => installer.status === "ACTIVE");
+
+  return (
+    <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm">
+      <h2 className="flex items-center gap-2 text-[13px] font-black text-brand-navy">
+        <Eye className="size-4 text-brand-coral" aria-hidden="true" />
+        پیش‌نمایش ویترین عمومی فروشگاه
+      </h2>
+      <p className="mt-1.5 text-[12px] leading-6 text-slate-500">
+        این همان چیزی است که مشتری از فروشگاه شما می‌بیند.
+      </p>
+
+      {/* کارت فروشگاه در ویترین */}
+      <div className="mt-4 rounded-2xl border border-slate-200 p-4">
+        <div className="flex items-center gap-4">
+          <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-brand-coral/10 text-brand-coral">
+            {profile.logoUrl ? (
+              <img src={profile.logoUrl} alt={`لوگوی ${profile.shopName}`} className="size-14 rounded-2xl object-cover" />
+            ) : (
+              <Store className="size-7" aria-hidden="true" />
+            )}
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-[15px] font-black text-brand-navy">{profile.shopName}</p>
+            <p className="mt-0.5 text-[11px] text-slate-500">{overview.membership.memberSinceText}</p>
+            <p className="mt-0.5 text-[11px] font-bold text-slate-600">
+              وضعیت ویترین: {profile.status === "ACTIVE" ? "فعال (قابل نمایش برای مشتری)" : "هنوز فعال نشده — پس از تأیید مدارک و قرارداد حضوری فعال می‌شود"}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* نصاب‌های زیرمجموعه با برچسب عمومی */}
+      <h3 className="mt-5 text-[12px] font-black text-slate-600">
+        نصاب‌های منتخب این فروشگاه ({toPersianDigits(activeInstallers.length)})
+      </h3>
+      {loading ? (
+        <div className="mt-3 flex h-24 items-center justify-center rounded-2xl bg-slate-50">
+          <Loader2 className="size-5 animate-spin text-slate-400" aria-hidden="true" />
+        </div>
+      ) : activeInstallers.length === 0 ? (
+        <div className="mt-3 rounded-2xl bg-slate-50 p-5 text-center">
+          <HardHat className="mx-auto size-7 text-slate-300" aria-hidden="true" />
+          <p className="mt-2 text-[12px] font-bold text-slate-500">
+            هنوز نصاب منتخبی در ویترین نیست — پس از تأیید اتصال نصاب‌های دارای پرونده فعال، اینجا با برچسب
+            «🏪 نصاب منتخب {profile.shopName}» نمایش داده می‌شوند.
+          </p>
+        </div>
+      ) : (
+        <ul className="mt-3 space-y-2">
+          {activeInstallers.map((installer) => (
+            <li key={installer.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-3.5 py-2.5">
+              <div className="min-w-0">
+                <p className="truncate text-[13px] font-black text-brand-navy">{installer.fullName}</p>
+                <p className="text-[10px] font-bold text-brand-teal">
+                  {installer.mainTradeLabel ?? (installer.mainTrade ? getTradeLabel(installer.mainTrade) : "—")}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="rounded-full bg-brand-coral/10 px-2.5 py-1 text-[10px] font-black text-brand-coral">
+                  🏪 نصاب منتخب این فروشگاه
+                </span>
+                <span className="flex items-center gap-1 text-[11px] font-black text-amber-600">
+                  <Star className="size-3 fill-amber-500 text-amber-500" aria-hidden="true" />
+                  {toPersianDigits(installer.rating.toFixed(1).replace(".", "٫"))}
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

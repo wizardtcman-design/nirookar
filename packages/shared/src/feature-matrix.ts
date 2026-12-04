@@ -272,17 +272,17 @@ export const FEATURE_MATRIX: readonly FeatureMatrixRow[] = [
     phase: "۲",
     status: "done",
     needsBackend: false,
-    note: "بیلد 013: وب با Canvas و موبایل با expo-image-manipulator — حداکثر تعداد از تنظیمات ادمین؛ ذخیره موبایل تا اتصال API نمایشی است",
+    note: "بیلد 013: وب با Canvas و موبایل با expo-image-manipulator — بیلد 014: ذخیره موبایل هم واقعی شد (POST/DELETE /api/installer/portfolio با Bearer)؛ حداکثر تعداد از تنظیمات ادمین",
   },
   {
     id: "shop-affiliation",
-    feature: "درخواست اتصال نصاب به فروشگاه + تأیید ادمین + برچسب «نصاب منتخب فروشگاه»",
+    feature: "درخواست اتصال نصاب به فروشگاه + تأیید ادمین یا خود فروشگاه + برچسب «نصاب منتخب فروشگاه»",
     mobile: "yes",
     web: "yes",
     phase: "۲",
     status: "done",
     needsBackend: false,
-    note: "بیلد 013: مدل AffiliationRequest + بخش ادمین + Audit Log؛ تأیید توسط خودِ فروشگاه در بیلد 014/015",
+    note: "بیلد 013: مدل AffiliationRequest + بخش ادمین + Audit Log — بیلد 014: فروشگاه هم تأیید/رد می‌کند (GET/POST /api/shop/affiliation-requests/[id]/approve|reject) در وب و موبایل؛ تصمیم‌گیری مشترک (src/server/affiliation.ts)",
   },
   {
     id: "orders",
@@ -312,6 +312,7 @@ export const FEATURE_MATRIX: readonly FeatureMatrixRow[] = [
     phase: "۲",
     status: "backend",
     needsBackend: true,
+    note: "بیلد 014: تب «محصولات فروشگاه» با رزرو صادقانه «🚧 در گام ۹ (غرفه محصولات + لینک معرف ۳۰ روزه) فعال می‌شود» در وب و موبایل",
   },
   {
     id: "notifications",
@@ -538,6 +539,25 @@ export const BUILD013_PRO_INSTALLER_DONE: readonly string[] = [
   "درخواست اتصال نصاب به فروشگاه: مدل جدید AffiliationRequest در Prisma (PENDING/APPROVED/REJECTED) + تب «🏪 فروشگاه وابسته» در پنل نصاب + بخش «اتصال نصاب‌ها» در پنل ادمین با تأیید/رد + Audit Log کامل — تا وقتی APPROVED نشده، پروفایل عمومی برچسب فروشگاه ندارد",
   "بازطراحی کامل پنل نصاب با ۵ تب در وب و موبایل: پروفایل من / نمونه‌کارهای من / فروشگاه وابسته / درخواست‌های مشتری (صادقانه: 🚧 بیلد 015) / کیف پول و تسویه (صادقانه: 🚧 گام ۹) + کارت احراز هویت حفظ شد",
   "Seed هم‌تراز شد: ۱۰ نصاب نمونه به ۴ شغل فعال متصل، شاخص‌های اعتبار و تاریخ عضویت واقعی‌نما + درخواست‌های اتصال APPROVED برای برچسب فروشگاه‌ها",
+];
+
+/**
+ * اقلام لقمه سوم گام ۴ — بیلد 014 (دستور مالک):
+ * پنل کامل فروشگاه ۶ تب + اتصال واقعی موبایل به API + زیرساخت استقرار.
+ */
+export const BUILD014_SHOP_PANEL_MOBILE_API_DONE: readonly string[] = [
+  "پنل فروشگاه ۶ تب در وب و موبایل (هم‌ساخت): پروفایل فروشگاه (نام، روزشمار عضویت، وضعیت احراز INCOMPLETE→PENDING→ACTIVE، کارت تکمیل مدارک کد پستی ۱۰ رقمی/شبا Mod-97/آدرس محرمانه/لوگو) / نصاب‌های وابسته من (نام، شغل اصلی، ستاره، وضعیت سفته) / درخواست‌های اتصال (تأیید/رد توسط فروشگاه + ادمین — Audit Log) / ویترین فروشگاه (پیش‌نمایش عمومی با برچسب «🏪 نصاب منتخب این فروشگاه») / محصولات فروشگاه (صادقانه: 🚧 گام ۹) / کیف پول و تسویه (صادقانه: 🚧 گام ۹)",
+  "APIهای فروشگاه با RBAC سمت سرور (نقش SHOP): GET /api/shop/me، PATCH /api/shop/me، GET /api/shop/installers، GET /api/shop/affiliation-requests، POST /api/shop/affiliation-requests/[id]/approve، POST /api/shop/affiliation-requests/[id]/reject — الگوی احراز از /api/admin/* و منطق تصمیم مشترک در src/server/affiliation.ts",
+  "احراز هویت موبایل با توکن (Bearer): POST /api/auth/mobile/login ({phone,password,role}→{token,user,role}) با نشست ۳۰ روزه و userAgent=mobile در جدول Session + GET /api/auth/mobile/me + POST /api/auth/mobile/logout (خروج کامل سمت سرور) — کاملاً جدا از کوکی httpOnly وب",
+  "خواندن توکن دوکاناله در سرور: getSessionUser هر دو هدر Authorization: Bearer (موبایل) و کوکی httpOnly (وب) را می‌پذیرد — همه endpointهای موجود (ویترین، پنل نصاب، portfolio، affiliation، منتخب‌ها، کیف پول، پنل مدیریت) بدون تغییر کد درخواست موبایل را می‌پذیرند",
+  "کلاینت API موبایل (apps/mobile/src/lib/api-client.ts): apiGet/apiPost/apiPatch/apiPut/apiDelete با توکن Bearer از expo-secure-store (کلیدهای nirookar_token / nirookar_role)، timeout ۱۵ ثانیه، خطاهای استاندارد (NETWORK/TIMEOUT/SERVER_CONFIG/HTTP) و مدیریت آدرس سرور",
+  "جایگزینی کامل داده نمایشی موبایل با API واقعی: ویترین مشتری، منتخب‌ها، کیف پول واقعی، پنل نصاب (پروفایل/شغل‌ها/نمونه‌کار/فروشگاه وابسته)، پنل فروشگاه ۶ تب و پنل مدیریت (آمار واقعی GET /api/admin/overview)",
+  "بنر قرمز صادقانه «⚠️ اتصال به سرور برقرار نیست — تلاش مجدد» + اسکلت بارگذاری (SkeletonList) در همه لیست‌های موبایل — هیچ داده جعلی به کاربر نشان داده نمی‌شود",
+  "آپلود واقعی نمونه‌کار از موبایل: POST /api/installer/portfolio با فشرده‌ساز ۲۰۰KB سمت کلاینت (expo-image-manipulator) و نشانگر شفاف حجم + حذف واقعی (DELETE)",
+  "ارسال واقعی مدارک احراز از موبایل: PUT /api/profile/documents با انتخاب عکس از گالری و فشرده‌سازی ۲۰۰KB — حذف دکمه «شبیه‌سازی تأیید مدیر» (در حالت واقعی بی‌معنا بود)",
+  "صفحه پنهان «تنظیمات توسعه‌دهنده» در موبایل: در «درباره ما» نگه‌داشتن ۳ ثانیه روی شماره نسخه → فیلد API Base URL + دکمه تست اتصال (GET /api/health با نتیجه سبز/قرمز و کد خطا) + دکمه ذخیره در SecureStore + دکمه پاک کردن توکن و خروج کامل + نمایش وضعیت ورود",
+  "GET /api/health — بررسی سلامت بدون احراز هویت: { ok, version, build, time } برای تست اتصال موبایل و مانیتورینگ استقرار",
+  "زیرساخت استقرار: Dockerfile سه‌مرحله‌ای (standalone) با docker-entrypoint.sh برای SQLite روی Volume + vercel.json + docs/DEPLOY.md (دو مسیر گام‌به‌گام فارسی: Vercel+Postgres و Render/Railway+Docker+SQLite با هشدار صریح ناپایداری SQLite روی Vercel) + .env.example کامل + EXPO_PUBLIC_API_BASE_URL از GitHub Secret در CI",
 ];
 
 /** اقلامی که عمداً در فاز ۱ ساخته نشده‌اند — نیازمند تأیید مالک برای فاز بعد */

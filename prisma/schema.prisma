@@ -234,13 +234,17 @@ model AffiliationRequest {
 }
 
 /**
- * نشست ورود — توکن تصادفی در کوکی httpOnly؛ بدون ذخیره هیچ رمزی
+ * نشست ورود — توکن تصادفی؛ وب با کوکی httpOnly و موبایل (بیلد 014) با
+ * «Authorization: Bearer» از همان جدول استفاده می‌کند؛ userAgent نشست
+ * موبایل = "mobile" و انقضای آن حداقل ۳۰ روز است.
  */
 model Session {
   id        String   @id @default(cuid())
   token     String   @unique
   userId    String
   role      String
+  /** "mobile" برای نشست‌های اپ موبایل — null برای نشست‌های کوکی وب */
+  userAgent String?
   createdAt DateTime @default(now())
   expiresAt DateTime
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)

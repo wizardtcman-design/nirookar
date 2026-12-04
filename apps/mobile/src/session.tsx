@@ -1,24 +1,41 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import type { AdminRole } from "@shared/admin-rbac";
+import type { CoreRole } from "@shared/roles-core";
+
+import {
+  apiGet,
+  apiPost,
+  apiDelete,
+  clearSessionToken,
+  connectionErrorMessage,
+  connectionErrorCode,
+  getSessionToken,
+  saveSessionToken,
+  type ApiError,
+} from "./lib/api-client";
 
 /**
- * نشست و حساب‌های آزمایشی (Sandbox) اپ موبایل — بیلد 006 همگام با گام ۳ وب.
+ * نشست اپ موبایل — بیلد 014 (دستور مالک): اتصال واقعی به API.
  *
- * اپ موبایل در این فاز سرور مستقل ندارد؛ ورود/ثبت‌نام به‌صورت کامل سمت کلاینت
- * شبیه‌سازی می‌شود تا تجربه واقعی (انتخاب نقش، اعتبارسنجی، پنل اختصاصی) روی
- * APK قابل تست باشد. شماره‌ها و رمز پیش‌فرض «123456» دقیقاً با seed وب یکی است.
+ * تا بیلد 013 ورود/ثبت‌نام موبایل سمت کلاینت شبیه‌سازی می‌شد؛ از این بیلد همه
+ * عملیات احراز هویت به سرور واقعی (endpointهای /api/auth/mobile/* و
+ * /api/auth/register و /api/auth/reset-password) متصل است:
  *
- * ⚠️ اصل شفافیت: هیچ موفقیتی جعلی نمایش داده نمی‌شود؛ هرجا اتصال سرور لازم
- * است، برچسب «نمایشی» صادقانه درج شده است.
+ *  - توکن نشست در expo-secure-store با کلیدهای nirookar_token / nirookar_role
+ *    ذخیره و در همه درخواست‌ها به‌صورت Authorization: Bearer فرستاده می‌شود؛
+ *  - هنگام اجرای اپ، نشست از سرور بازیابی می‌شود (GET /api/auth/mobile/me)؛
+ *  - خروج، نشست سمت سرور را هم حذف می‌کند (خروج کامل و واقعی)؛
+ *  - خطای شبکه هرگز با داده جعلی پوشانده نمی‌شود — وضعیت
+ *    «connection: error» برای بنر قرمز صادقانه در صفحه‌ها استفاده می‌شود.
  */
 
 /** نقش‌های دارای پنل — سه نقش اصلی + نقش‌های مدیریتی */
-export type AppRole = "customer" | "installer" | "shop" | AdminRole;
+export type AppRole = CoreRole | AdminRole;
 
 export const MAIN_ROLES: readonly ("customer" | "installer" | "shop")[] = ["customer", "installer", "shop"];
 
-/** نقش مدیریتی است؟ (فقط نمایش پنل مدیریت نمایشی) */
+/** نقش مدیریتی است؟ (پنل مدیریت موبایل با API واقعی) */
 export function isAdminRole(role: AppRole): role is AdminRole {
   return ["super_admin", "ops_manager", "finance_manager", "support_specialist", "auditor"].includes(role);
 }
@@ -27,117 +44,6 @@ export const MAIN_ROLE_LABELS: Record<"customer" | "installer" | "shop", string>
   customer: "مشتری",
   installer: "نصاب",
   shop: "فروشگاه",
-};
-
-export interface SessionUser {
-  phone: string;
-  role: AppRole;
-  displayName: string;
-  nationalId?: string;
-  /** رمز — فقط برای حساب‌های ثبت‌نام‌شده در نشست نگه‌داری می‌شود */
-  password?: string;
-  /** فیلدهای اختصاصی نقش */
-  specialtyKeys?: string[];
-  experience?: string;
-  shopName?: string;
-  /** بیلد 013 — شغل اصلی و تا ۲ شغل فرعی از رجیستری مشاغل */
-  mainTrade?: string;
-  secondaryTrades?: string[];
-  /** بیلد 013 — تاریخ عضویت (ISO) برای روزشمار عضویت */
-  createdAt?: string;
-}
-
-export interface SandboxAccount {
-  phone: string;
-  password: string;
-  role: AppRole;
-  displayName: string;
-  nationalId: string;
-  /** شرح کوتاه برای دکمه ورود سریع */
-  hint: string;
-}
-
-/**
- * رجیستری حساب‌های آماده تست — هماهنگ با seed وب (src/server/seed.ts).
- * همه با رمز پیش‌فرض 123456 (دستور مالک — نسخه 0.1.3).
- */
-export const SANDBOX_PASSWORD = "123456";
-
-export const SANDBOX_ACCOUNTS: readonly SandboxAccount[] = [
-  {
-    phone: "09120000010",
-    password: SANDBOX_PASSWORD,
-    role: "customer",
-    displayName: "سارا محمدی",
-    nationalId: "0012345679",
-    hint: "مشتری — دریافت خدمات",
-  },
-  {
-    phone: "09120000020",
-    password: SANDBOX_PASSWORD,
-    role: "installer",
-    displayName: "رضا کریمی",
-    nationalId: "3456789122",
-    hint: "نصاب — کابینت و کمد دیواری",
-  },
-  {
-    phone: "09120000030",
-    password: SANDBOX_PASSWORD,
-    role: "shop",
-    displayName: "فروشگاه آریا دکور",
-    nationalId: "4567891236",
-    hint: "فروشگاه — مدیریت غرفه",
-  },
-  {
-    phone: "09120000001",
-    password: SANDBOX_PASSWORD,
-    role: "super_admin",
-    displayName: "مدیر کل",
-    nationalId: "5678912348",
-    hint: "مدیر کل — دسترسی کامل",
-  },
-  {
-    phone: "09120000002",
-    password: SANDBOX_PASSWORD,
-    role: "ops_manager",
-    displayName: "مدیر عملیات",
-    nationalId: "6789123458",
-    hint: "مدیر عملیات — کاربران و سفارش‌ها",
-  },
-  {
-    phone: "09120000003",
-    password: SANDBOX_PASSWORD,
-    role: "finance_manager",
-    displayName: "مدیر مالی",
-    nationalId: "7891234566",
-    hint: "مدیر مالی — درآمد و تسویه",
-  },
-  {
-    phone: "09120000004",
-    password: SANDBOX_PASSWORD,
-    role: "support_specialist",
-    displayName: "کارشناس پشتیبانی",
-    nationalId: "8912345672",
-    hint: "پشتیبانی — پیگیری شکایات",
-  },
-  {
-    phone: "09120000005",
-    password: SANDBOX_PASSWORD,
-    role: "auditor",
-    displayName: "بازرس / حسابرس",
-    nationalId: "9123456787",
-    hint: "بازرس — دسترسی فقط-خواندن",
-  },
-] as const;
-
-/**
- * بیلد 011 — کدملی‌های ثابت حساب‌های Sandbox — محافظت‌شده؛ هرگز در ثبت‌نام
- * آزمایشی جایگزین نمی‌شوند (همگام با حساب‌های واقعی وب که isTest=false دارند).
- */
-export const SANDBOX_NATIONAL_IDS: Record<string, string[]> = {
-  customer: ["0012345679"],
-  installer: ["3456789122"],
-  shop: ["4567891236"],
 };
 
 /** عنوان فارسی نقش‌های مدیریتی (هماهنگ با admin-rbac) */
@@ -149,245 +55,283 @@ const ADMIN_ROLE_TITLES: Record<AdminRole, string> = {
   auditor: "بازرس / حسابرس",
 };
 
-/** نام ماسک‌شده برای نمایش تأیید هویت در بازیابی رمز — «سارا محمدی» → «سارا م.» */
-function maskNameForReset(displayName: string): string {
-  const parts = displayName.trim().split(/\s+/).filter(Boolean);
-  if (parts.length <= 1) return parts[0] ?? "کاربر";
-  return `${parts[0]} ${parts[parts.length - 1].slice(0, 1)}.`;
-}
-
 export function getRoleTitle(role: AppRole): string {
   if (isAdminRole(role)) return ADMIN_ROLE_TITLES[role];
   return MAIN_ROLE_LABELS[role];
 }
 
-export interface RegisteredUser extends SessionUser {
-  /** برچسب منبع حساب — نمایشی / Sandbox */
-  source: "sandbox" | "registered";
+/** کاربر نشست — داده واقعی از سرور */
+export interface SessionUser {
+  id: string;
+  phone: string;
+  role: AppRole;
+  displayName: string;
+  nationalId?: string | null;
+  createdAt?: string;
 }
 
+/** نام قدیمی کاربر نشست — برای سازگاری صفحه‌های بیلدهای قبلی */
+export type RegisteredUser = SessionUser;
+
+/** وضعیت اتصال سرور برای بنرهای صادقانه صفحه‌ها */
+export type ConnectionStatus = "unknown" | "ok" | "error";
+
 interface SessionContextValue {
-  user: RegisteredUser | null;
-  /** حساب‌های ثبت‌نام‌شده در طول نشست — برای ورود مجدد و قانون یکتایی */
-  registeredUsers: RegisteredUser[];
-  /** کدملی‌های ثبت‌شده به‌ازای هر نقش — برای قانون یکتایی ثبت‌نام */
-  usedNationalIds: Record<string, string[]>;
-  login: (user: SessionUser, source?: "sandbox" | "registered") => void;
-  register: (user: SessionUser) => void;
-  isNationalIdTaken: (role: AppRole, nationalId: string) => boolean;
-  /**
-   * بیلد 011 — ثبت‌نام آزمایشی با جایگزینی: حساب ثبت‌نام‌شده قبلیِ همان نقش با
-   * همان شماره یا همان کدملی حذف و حساب جدید جایگزین می‌شود (محیط تست مالک).
-   * حساب‌های ثابت Sandbox هرگز دست نمی‌خورند.
-   */
-  replaceRegisteredUser: (user: SessionUser) => void;
-  /**
-   * بیلد 011 — حذف حساب ثبت‌نام‌شده خودم (مخصوص «حذف حساب و ثبت‌نام مجدد» پنل).
-   * حساب‌های Sandbox قابل حذف نیستند؛ خروج همزمان انجام می‌شود.
-   */
-  removeRegisteredAccount: (phone: string, role: AppRole) => void;
-  /**
-   * بیلد 011 — پاک‌سازی همه حساب‌های آزمایشی ساخته‌شده در این نشست + خروج.
-   */
-  clearAllRegisteredUsers: () => void;
-  /** بیلد 010 — رمز بازنویسی‌شده حساب‌های Sandbox پس از بازیابی (کلید: شماره) */
-  sandboxPasswordOverrides: Record<string, string>;
-  /**
-   * بیلد 010 — بازیابی رمز با جفت «موبایل + کد ملی» (همگام با جریان وب).
-   * همه حساب‌های همخوان (Sandbox و ثبت‌نام‌شده) رمز جدید می‌گیرند.
-   */
-  resetPassword: (
-    phone: string,
-    nationalId: string,
-    newPassword: string,
-  ) => { ok: boolean; displayName?: string };
-  /**
-   * بیلد 010 — گام اول بازیابی رمز: فقط تأیید جفت «موبایل + کد ملی»
-   * (بدون تغییر رمز) — نام ماسک‌شده برای نمایش بازمی‌گردد.
-   */
-  verifyResetIdentity: (phone: string, nationalId: string) => { ok: boolean; displayName?: string };
-  logout: () => void;
+  user: SessionUser | null;
+  /** بازیابی نشست هنگام اجرای اپ هنوز تمام نشده */
+  bootstrapping: boolean;
+  connection: ConnectionStatus;
+  /** آخرین پیام خطای اتصال برای بنر قرمز — بدون داده جعلی */
+  connectionMessage: string | null;
+  connectionErrorCodeValue: string | null;
+  /** ورود واقعی با توکن (POST /api/auth/mobile/login) */
+  login: (phone: string, password: string, role: AppRole) => Promise<SessionUser>;
+  /** ثبت‌نام واقعی (POST /api/auth/register) + ورود خودکار با توکن */
+  register: (payload: RegisterPayload) => Promise<SessionUser>;
+  /** خروج کامل — حذف نشست سمت سرور + پاک کردن توکن از SecureStore */
+  logout: () => Promise<void>;
+  /** تلاش مجدد برای بازیابی نشست/اتصال */
+  retryConnection: () => Promise<void>;
+  /** بیلد 010 — گام اول بازیابی رمز: تأیید جفت «موبایل + کد ملی» */
+  verifyResetIdentity: (phone: string, nationalId: string) => Promise<{ ok: boolean; displayName?: string; error?: string }>;
+  /** بیلد 010 — تعیین رمز جدید پس از تأیید هویت (POST /api/auth/reset-password) */
+  resetPassword: (phone: string, nationalId: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>;
+  /** بیلد 011 — حذف حساب خودم از سرور («حذف حساب من و ثبت‌نام مجدد») + خروج */
+  deleteMyAccount: () => Promise<void>;
+  /** وضعیت پرونده نقش نصاب/فروشگاه از /me — INCOMPLETE → PENDING_VERIFICATION → ACTIVE */
+  profileStatus: string | null;
+  refreshProfileStatus: () => Promise<void>;
+}
+
+export interface RegisterPayload {
+  role: "customer" | "installer" | "shop";
+  phone: string;
+  password: string;
+  firstName: string;
+  lastName: string;
+  nationalId: string;
+  city?: string;
+  isTest?: boolean;
+  /** نصاب */
+  specialtyKeys?: string[];
+  mainTrade?: string;
+  secondaryTrades?: string[];
+  experience?: string;
+  /** فروشگاه */
+  shopName?: string;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<RegisteredUser | null>(null);
-  const [registeredUsers, setRegisteredUsers] = useState<RegisteredUser[]>([]);
-  /** بیلد 010 — رمز بازنویسی‌شده حساب‌های Sandbox پس از بازیابی (کلید: شماره) */
-  const [sandboxPasswordOverrides, setSandboxPasswordOverrides] = useState<Record<string, string>>({});
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [bootstrapping, setBootstrapping] = useState(true);
+  const [connection, setConnection] = useState<ConnectionStatus>("unknown");
+  const [connectionMessage, setConnectionMessage] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [profileStatus, setProfileStatus] = useState<string | null>(null);
+
+  const setConnectionOk = useCallback(() => {
+    setConnection("ok");
+    setConnectionMessage(null);
+    setErrorCode(null);
+  }, []);
+
+  const setConnectionError = useCallback((error: unknown) => {
+    setConnection("error");
+    setConnectionMessage(connectionErrorMessage(error));
+    setErrorCode(connectionErrorCode(error));
+  }, []);
 
   /**
-   * بیلد 011 — کدملی‌های اشغال به‌صورت مشتق‌شده محاسبه می‌شوند (کدملی‌های ثابت
-   * Sandbox + کدملی حساب‌های ثبت‌نام‌شده فعلی) تا حذف/جایگزینی همیشه همگام بماند.
+   * بازیابی نشست هنگام اجرای اپ: اگر توکن در SecureStore باشد، /me فراخوانی
+   * می‌شود. توکن نامعتبر (401) یعنی خروج واقعی — پاک می‌شود. خطای شبکه یعنی
+   * حالت «اتصال برقرار نیست» — هیچ حساب جعلی نمایش داده نمی‌شود.
    */
-  const usedNationalIds = useMemo(() => {
-    const map: Record<string, string[]> = {
-      customer: [...SANDBOX_NATIONAL_IDS.customer],
-      installer: [...SANDBOX_NATIONAL_IDS.installer],
-      shop: [...SANDBOX_NATIONAL_IDS.shop],
-    };
-    for (const entry of registeredUsers) {
-      if (!map[entry.role]) map[entry.role] = [];
-      const nid = entry.nationalId ?? "";
-      if (nid && !map[entry.role].includes(nid)) map[entry.role].push(nid);
+  const bootstrap = useCallback(async () => {
+    setBootstrapping(true);
+    try {
+      const token = await getSessionToken();
+      if (!token) {
+        setUser(null);
+        setProfileStatus(null);
+        setConnectionOk();
+        return;
+      }
+      const data = await apiGet<{
+        ok: boolean;
+        user: { id: string; phone: string; displayName: string; role: string; nationalId: string | null; createdAt: string };
+        profileStatus: string | null;
+      }>("/api/auth/mobile/me");
+      setUser({ ...data.user, role: data.user.role as AppRole, nationalId: data.user.nationalId });
+      setProfileStatus(data.profileStatus);
+      setConnectionOk();
+    } catch (error) {
+      const err = error as ApiError;
+      if (err?.name === "ApiError" && err.code === "HTTP" && err.status === 401) {
+        // توکن منقضی/نامعتبر — خروج واقعی
+        await clearSessionToken();
+        setUser(null);
+        setProfileStatus(null);
+        setConnectionOk();
+      } else {
+        setUser(null);
+        setConnectionError(error);
+      }
+    } finally {
+      setBootstrapping(false);
     }
-    return map;
-  }, [registeredUsers]);
+  }, [setConnectionError, setConnectionOk]);
 
-  const login = useCallback((next: SessionUser, source: "sandbox" | "registered" = "sandbox") => {
-    setUser({ ...next, source });
-  }, []);
+  useEffect(() => {
+    void bootstrap();
+  }, [bootstrap]);
 
-  const register = useCallback((next: SessionUser) => {
-    // بیلد 013 — تاریخ عضویت برای روزشمار عضویت ثبت می‌شود
-    const created: RegisteredUser = {
-      ...next,
-      source: "registered",
-      createdAt: next.createdAt ?? new Date().toISOString(),
-    };
-    setUser(created);
-    setRegisteredUsers((prev) => [...prev, created]);
-  }, []);
+  const refreshProfileStatus = useCallback(async () => {
+    if (!user) {
+      setProfileStatus(null);
+      return;
+    }
+    try {
+      const data = await apiGet<{ ok: boolean; profileStatus: string | null }>("/api/auth/mobile/me");
+      setProfileStatus(data.profileStatus);
+      setConnectionOk();
+    } catch (error) {
+      setConnectionError(error);
+    }
+  }, [user, setConnectionError, setConnectionOk]);
 
-  /** بیلد 011 — جایگزینی حساب آزمایشی قبلی (همان نقش + همان شماره یا همان کدملی) */
-  const replaceRegisteredUser = useCallback((next: SessionUser) => {
-    setRegisteredUsers((prev) => {
-      const kept = prev.filter(
-        (entry) =>
-          !(
-            entry.role === next.role &&
-            (entry.phone === next.phone || (entry.nationalId ?? "") === (next.nationalId ?? ""))
-          ),
-      );
-      // بیلد 013 — تاریخ عضویت حساب قبلی حفظ می‌شود (عضویت از همان روز اول است)
-      const previous = prev.find(
-        (entry) =>
-          entry.role === next.role &&
-          (entry.phone === next.phone || (entry.nationalId ?? "") === (next.nationalId ?? "")),
-      );
-      return [
-        ...kept,
-        {
-          ...next,
-          source: "registered" as const,
-          createdAt: next.createdAt ?? previous?.createdAt ?? new Date().toISOString(),
-        },
-      ];
-    });
-    setUser({ ...next, source: "registered" });
-  }, []);
-
-  /** بیلد 011 — حذف حساب ثبت‌نام‌شده خودم + خروج (محیط آزمایشی مالک) */
-  const removeRegisteredAccount = useCallback(
-    (phone: string, role: AppRole) => {
-      setRegisteredUsers((prev) =>
-        prev.filter((entry) => !(entry.phone === phone && entry.role === role)),
-      );
-      setUser(null);
+  /** ورود با توکن: POST /api/auth/mobile/login → ذخیره در SecureStore */
+  const login = useCallback(
+    async (phone: string, password: string, role: AppRole): Promise<SessionUser> => {
+      const data = await apiPost<{
+        ok: boolean;
+        token: string;
+        role: string;
+        user: { id: string; phone: string; displayName: string; role: string; createdAt: string };
+      }>("/api/auth/mobile/login", { phone, password, role });
+      await saveSessionToken(data.token, data.role);
+      const sessionUser: SessionUser = {
+        id: data.user.id,
+        phone: data.user.phone,
+        displayName: data.user.displayName,
+        role: data.user.role as AppRole,
+        createdAt: data.user.createdAt,
+      };
+      setUser(sessionUser);
+      setProfileStatus(null);
+      setConnectionOk();
+      void refreshProfileStatus();
+      return sessionUser;
     },
-    [],
+    [setConnectionOk, refreshProfileStatus],
   );
 
-  /** بیلد 011 — پاک‌سازی همه حساب‌های آزمایشی این نشست + خروج */
-  const clearAllRegisteredUsers = useCallback(() => {
-    setRegisteredUsers([]);
-    setSandboxPasswordOverrides({});
+  /** ثبت‌نام واقعی + ورود خودکار با توکن (POST /api/auth/register → mobile/login) */
+  const register = useCallback(
+    async (payload: RegisterPayload): Promise<SessionUser> => {
+      await apiPost<{ ok: true }>("/api/auth/register", payload);
+      // ثبت‌نام وب کوکی می‌سازد؛ موبایل با همان شماره/رمز توکن Bearer می‌گیرد
+      return login(payload.phone, payload.password, payload.role);
+    },
+    [login],
+  );
+
+  /** خروج کامل: حذف نشست سمت سرور + پاک کردن توکن از SecureStore */
+  const logout = useCallback(async () => {
+    try {
+      await apiPost("/api/auth/mobile/logout");
+    } catch {
+      /* حتی اگر سرور در دسترس نباشد، توکن محلی پاک می‌شود (خروج کامل محلی) */
+    }
+    await clearSessionToken();
     setUser(null);
+    setProfileStatus(null);
   }, []);
 
-  const isNationalIdTaken = useCallback(
-    (role: AppRole, nationalId: string) => {
-      const list = usedNationalIds[role] ?? [];
-      return list.includes(nationalId);
-    },
-    [usedNationalIds],
-  );
+  const retryConnection = useCallback(async () => {
+    await bootstrap();
+  }, [bootstrap]);
 
-  const logout = useCallback(() => setUser(null), []);
-
-  /** بیلد 010 — بازیابی رمز: جفت موبایل + کد ملی → رمز جدید برای همه حساب‌های همان هویت */
-  const resetPassword = useCallback(
-    (phoneRaw: string, nationalIdRaw: string, newPassword: string) => {
-      const phone = phoneRaw.replace(/\D/g, "");
-      const nid = nationalIdRaw.replace(/\D/g, "");
-      const registeredMatches = registeredUsers.filter(
-        (entry) => entry.phone === phone && (entry.nationalId ?? "") === nid,
-      );
-      const sandboxMatches = SANDBOX_ACCOUNTS.filter(
-        (account) => account.phone === phone && account.nationalId === nid,
-      );
-      if (registeredMatches.length === 0 && sandboxMatches.length === 0) {
-        return { ok: false };
-      }
-      if (registeredMatches.length > 0) {
-        setRegisteredUsers((prev) =>
-          prev.map((entry) =>
-            entry.phone === phone && (entry.nationalId ?? "") === nid
-              ? { ...entry, password: newPassword }
-              : entry,
-          ),
-        );
-      }
-      if (sandboxMatches.length > 0) {
-        setSandboxPasswordOverrides((prev) => ({ ...prev, [phone]: newPassword }));
-      }
-      const displayName = registeredMatches[0]?.displayName ?? sandboxMatches[0]?.displayName ?? "کاربر";
-      return { ok: true, displayName: maskNameForReset(displayName) };
-    },
-    [registeredUsers],
-  );
-
-  /** بیلد 010 — گام اول بازیابی: فقط تأیید جفت هویت، بدون تغییر رمز */
+  /** بازیابی رمز — گام ۱: تأیید جفت هویت (POST /api/auth/reset-password action=verify) */
   const verifyResetIdentity = useCallback(
-    (phoneRaw: string, nationalIdRaw: string) => {
-      const phone = phoneRaw.replace(/\D/g, "");
-      const nid = nationalIdRaw.replace(/\D/g, "");
-      const registeredMatch = registeredUsers.find(
-        (entry) => entry.phone === phone && (entry.nationalId ?? "") === nid,
-      );
-      const sandboxMatch = SANDBOX_ACCOUNTS.find(
-        (account) => account.phone === phone && account.nationalId === nid,
-      );
-      const displayName = registeredMatch?.displayName ?? sandboxMatch?.displayName;
-      if (!displayName) {
-        return { ok: false };
+    async (phone: string, nationalId: string) => {
+      try {
+        const data = await apiPost<{
+          ok: boolean;
+          maskedName?: string;
+          displayName?: string;
+        }>("/api/auth/reset-password", { action: "verify", phone, nationalId });
+        setConnectionOk();
+        return { ok: true, displayName: data.displayName ?? data.maskedName ?? "کاربر" };
+      } catch (error) {
+        setConnectionError(error);
+        return { ok: false, error: connectionErrorMessage(error) };
       }
-      return { ok: true, displayName: maskNameForReset(displayName) };
     },
-    [registeredUsers],
+    [setConnectionError, setConnectionOk],
   );
+
+  /** بازیابی رمز — گام ۲: تعیین رمز جدید (action=confirm) — همه نقش‌های هم‌هویت */
+  const resetPassword = useCallback(
+    async (phone: string, nationalId: string, newPassword: string) => {
+      try {
+        await apiPost<{ ok: boolean }>("/api/auth/reset-password", {
+          action: "confirm",
+          phone,
+          nationalId,
+          newPassword,
+        });
+        setConnectionOk();
+        return { ok: true };
+      } catch (error) {
+        setConnectionError(error);
+        return { ok: false, error: connectionErrorMessage(error) };
+      }
+    },
+    [setConnectionError, setConnectionOk],
+  );
+
+  /** حذف حساب خودم از سرور + خروج (DELETE /api/auth/account) */
+  const deleteMyAccount = useCallback(async () => {
+    await apiDelete("/api/auth/account");
+    await clearSessionToken();
+    setUser(null);
+    setProfileStatus(null);
+  }, []);
 
   const value = useMemo<SessionContextValue>(
     () => ({
       user,
-      registeredUsers,
-      usedNationalIds,
-      sandboxPasswordOverrides,
+      bootstrapping,
+      connection,
+      connectionMessage,
+      connectionErrorCodeValue: errorCode,
       login,
       register,
-      replaceRegisteredUser,
-      removeRegisteredAccount,
-      clearAllRegisteredUsers,
-      isNationalIdTaken,
-      resetPassword,
-      verifyResetIdentity,
       logout,
+      retryConnection,
+      verifyResetIdentity,
+      resetPassword,
+      deleteMyAccount,
+      profileStatus,
+      refreshProfileStatus,
     }),
     [
       user,
-      registeredUsers,
-      usedNationalIds,
-      sandboxPasswordOverrides,
+      bootstrapping,
+      connection,
+      connectionMessage,
+      errorCode,
       login,
       register,
-      replaceRegisteredUser,
-      removeRegisteredAccount,
-      clearAllRegisteredUsers,
-      isNationalIdTaken,
-      resetPassword,
-      verifyResetIdentity,
       logout,
+      retryConnection,
+      verifyResetIdentity,
+      resetPassword,
+      deleteMyAccount,
+      profileStatus,
+      refreshProfileStatus,
     ],
   );
 
@@ -400,10 +344,4 @@ export function useSession(): SessionContextValue {
     throw new Error("useSession باید داخل SessionProvider استفاده شود");
   }
   return context;
-}
-
-/** یافتن حساب Sandbox با شماره موبایل */
-export function findSandboxAccount(phone: string): SandboxAccount | undefined {
-  const normalized = phone.replace(/\D/g, "");
-  return SANDBOX_ACCOUNTS.find((account) => account.phone === normalized);
 }

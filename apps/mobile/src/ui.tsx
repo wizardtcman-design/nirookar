@@ -169,6 +169,67 @@ export function HonestNotice({ title, body }: { title: string; body: string }) {
   );
 }
 
+/* ─────────── بیلد 014 — بنر قرمز اتصال + اسکلت بارگذاری ─────────── */
+
+/**
+ * بنر قرمز صادقانه «اتصال به سرور برقرار نیست» — قانون مالک: هیچ داده‌ای که
+ * واقعی نیست به کاربر نشان داده نشود. هر لیست/بخش متصل به API در حالت خطا
+ * همین بنر را با دکمه «تلاش مجدد» نشان می‌دهد.
+ */
+export function ConnectionBanner({
+  message,
+  onRetry,
+  busy = false,
+}: {
+  message: string;
+  onRetry: () => void;
+  busy?: boolean;
+}) {
+  return (
+    <View style={styles.connectionBanner}>
+      <Ionicons name="cloud-offline-outline" size={18} color="#b91c1c" />
+      <View style={{ flex: 1 }}>
+        <Text style={styles.connectionBannerText}>⚠️ {message}</Text>
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="تلاش مجدد برای اتصال"
+        onPress={onRetry}
+        disabled={busy}
+        style={({ pressed }) => [
+          styles.connectionRetryButton,
+          pressed && { opacity: 0.85 },
+          busy && { opacity: 0.6 },
+        ]}
+      >
+        <Ionicons name="refresh-outline" size={13} color="#ffffff" />
+        <Text style={styles.connectionRetryText}>{busy ? "..." : "تلاش مجدد"}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+/** اسکلت بارگذاری لیست‌ها — حالت Loading استاندارد همه بخش‌های متصل به API */
+export function SkeletonList({ rows = 3 }: { rows?: number }) {
+  return (
+    <View style={styles.skeletonWrap} accessibilityLabel="در حال بارگذاری" accessibilityLiveRegion="polite">
+      {Array.from({ length: rows }).map((_, index) => (
+        <View key={index} style={styles.skeletonCard}>
+          <View style={styles.skeletonRow}>
+            <View style={styles.skeletonCircle} />
+            <View style={{ flex: 1 }}>
+              <View style={[styles.skeletonLine, { width: "55%" }]} />
+              <View style={[styles.skeletonLine, { width: "85%", height: 10 }]} />
+              <View style={[styles.skeletonLine, { width: "40%", height: 9 }]} />
+            </View>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+
 /* ─────────── سربرگ صفحات داخلی ─────────── */
 
 export function SubPageHeader({ title, onBack }: { title: string; onBack: () => void }) {
@@ -629,4 +690,44 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   sandboxBadgeText: { fontSize: 10, fontWeight: "800", color: COLORS.tealDark },
+
+  /* بیلد 014 — بنر قرمز اتصال + اسکلت بارگذاری */
+  connectionBanner: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    gap: SPACING.sm + 2,
+    backgroundColor: "#fef2f2",
+    borderColor: "#fecaca",
+    borderWidth: 1,
+    borderRadius: RADII.lg,
+    padding: SPACING.md,
+  },
+  connectionBannerText: { fontSize: 12.5, fontWeight: "800", color: "#b91c1c", lineHeight: 19 },
+  connectionRetryButton: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#dc2626",
+    borderRadius: RADII.md,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  connectionRetryText: { fontSize: 11, fontWeight: "900", color: "#ffffff" },
+
+  skeletonWrap: { gap: SPACING.sm },
+  skeletonCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: SPACING.lg,
+  },
+  skeletonRow: { flexDirection: "row-reverse", alignItems: "center", gap: SPACING.md },
+  skeletonCircle: { width: 44, height: 44, borderRadius: 22, backgroundColor: "#e2e8f0" },
+  skeletonLine: {
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: "#e2e8f0",
+    marginBottom: 6,
+  },
 });

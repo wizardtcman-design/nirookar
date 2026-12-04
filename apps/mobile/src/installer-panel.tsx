@@ -1,12 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { Pressable, StyleSheet, Text, View, Image } from "react-native";
-import { useMemo, useState, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 
-import { AppTextField, HonestNotice, PrimaryButton, SegmentedTabs, StatusChip, type ProfileStatus } from "./ui";
+import { AppTextField, ConnectionBanner, HonestNotice, PrimaryButton, SegmentedTabs, SkeletonList, StatusChip, type ProfileStatus } from "./ui";
 import { COLORS, RADII, SPACING } from "./theme";
 import { tradeLabels } from "./use-auth-form";
 import { compressImageTo200KB } from "./image-compressor";
+import { apiDelete, apiGet, apiPatch, apiPost, connectionErrorMessage } from "./lib/api-client";
 import type { RegisteredUser } from "./session";
 import {
   AVAILABLE_TRADES,
@@ -14,19 +15,17 @@ import {
   isAvailableTradeKey,
   MAX_SECONDARY_TRADES,
 } from "@shared/trades";
-import { formatMembershipDuration } from "@shared/membership";
-import { calculateInstallerRating, TRUST_SCORE_FA, type TrustScoreKey } from "@shared/rating";
-import { toPersianDigits, SEED_SHOWCASE_SHOPS } from "@shared/installer-catalog";
-import { DEFAULT_PLATFORM_SETTINGS } from "@shared/platform-settings";
+import { toPersianDigits } from "@shared/installer-catalog";
+import { TRUST_SCORE_FA, type TrustScoreKey } from "@shared/rating";
 
 /**
- * پنل نصاب موبایل — بیلد 013 (دستور مالک): بازطراحی کامل با تب‌بندی،
- * هم‌تراز با نسخه وب:
+ * پنل نصاب موبایل — بیلد 014 (دستور مالک): اتصال واقعی به API، هم‌تراز با وب:
  *
- *  ۱) پروفایل من — نام، موبایل، روزشمار عضویت، وضعیت احراز هویت، شغل اصلی +
- *     تا ۲ شغل فرعی از رجیستری، سه شاخص اعتبار و ستاره موتور رتبه‌بندی
- *  ۲) نمونه‌کارهای من — افزودن با فشرده‌ساز تضمینی ۲۰۰KB + حذف (نمایشی تا اتصال API)
- *  ۳) فروشگاه وابسته — لیست فروشگاه‌ها و درخواست اتصال (تأیید این بیلد فقط با ادمین وب)
+ *  ۱) پروفایل من — داده واقعی از GET /api/profile + ذخیره واقعی شغل‌ها (PATCH)
+ *     + شاخص‌های اعتبار واقعی از موتور رتبه‌بندی سرور
+ *  ۲) نمونه‌کارهای من — GET/POST/DELETE /api/installer/portfolio واقعی
+ *     (فشرده‌ساز تضمینی ۲۰۰KB سمت کلاینت پیش از ارسال)
+ *  ۳) فروشگاه وابسته — GET/POST /api/installer/affiliation واقعی
  *  ۴) درخواست‌های مشتری — صادقانه: 🚧 در بیلد 015 فعال می‌شود
  *  ۵) کیف پول و تسویه — صادقانه: 🚧 در گام ۹ (کیف پول دفتری) فعال می‌شود
  */
@@ -87,7 +86,25 @@ export function InstallerDashboard({ user, docStatus, documentsCard }: Installer
   );
 }
 
-/* ─────────── تب ۱: پروفایل من ─────────── */
+/* ─────────── تب ۱: پروفایل من — داده واقعی از سرور ─────────── */
+
+/** داده واقعی GET /api/profile (نقش نصاب) — بیلد 014 */
+interface InstallerProfileData {
+  fullName: string;
+  phone: string;
+  city: string;
+  specialties: string[];
+  mainTrade: string | null;
+  secondaryTrades: string[];
+  trustScore: number;
+  trustLabel: string;
+  trustStars: number;
+  punctualityScore: number | null;
+  satisfactionScore: number | null;
+  qualityScore: number | null;
+  memberSince: { jalaliDate: string; durationText: string; totalDays: number };
+  portfolioCount: number;
+}
 
 function ProfileTab({
   user,
@@ -98,31 +115,46 @@ function ProfileTab({
   docStatus: ProfileStatus;
   documentsCard: ReactNode;
 }) {
-  // روزشمار عضویت — از تاریخ عضویت حساب (بیلد 013)
-  const membership = useMemo(
-    () => formatMembershipDuration(user.createdAt ?? new Date().toISOString()),
-    [user.createdAt],
-  );
+  // داده واقعی پرونده نصاب از سرور (بیلد 014)
+  const [profile, setProfile] = useState<InstallerProfileData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  // شغل‌ها — نمایشی در نشست؛ پس از اتصال API از سرور خوانده می‌شود
-  const [mainTrade, setMainTrade] = useState(user.mainTrade ?? "");
-  const [secondaryTrades, setSecondaryTrades] = useState<string[]>(user.secondaryTrades ?? []);
+  const loadProfile = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await apiGet<{ ok: boolean; role: string; profile: InstallerProfileData }>("/api/profile");
+      if (data.role === "installer") {
+        setProfile(data.profile);
+      }
+    } catch (err) {
+      setError(connectionErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadProfile();
+  }, [loadProfile]);
+
+  // شغل‌ها — پس از بارگذاری پرونده واقعی مقداردهی می‌شود
+  const [mainTrade, setMainTrade] = useState("");
+  const [secondaryTrades, setSecondaryTrades] = useState<string[]>([]);
+  const [savingTrades, setSavingTrades] = useState(false);
   const [tradesSavedNote, setTradesSavedNote] = useState(false);
+  const [tradesError, setTradesError] = useState<string | null>(null);
 
-  // موتور رتبه‌بندی — همان موتور مشترک وب با تنظیمات پیش‌فرض پلتفرم
-  const rating = useMemo(
-    () =>
-      calculateInstallerRating(
-        { punctualityScore: 90, satisfactionScore: 88, qualityScore: 86 },
-        DEFAULT_PLATFORM_SETTINGS,
-      ),
-    [],
-  );
-  const trustItems: { key: TrustScoreKey; value: number }[] = [
-    { key: "punctuality", value: 90 },
-    { key: "satisfaction", value: 88 },
-    { key: "quality", value: 86 },
-  ];
+  // همگام‌سازی وضعیت فرم با داده واقعی سرور (فقط بار اول پس از بارگذاری)
+  const [initialized, setInitialized] = useState(false);
+  useEffect(() => {
+    if (profile && !initialized) {
+      setMainTrade(profile.mainTrade ?? "");
+      setSecondaryTrades(profile.secondaryTrades);
+      setInitialized(true);
+    }
+  }, [profile, initialized]);
 
   function toggleSecondary(key: string) {
     setTradesSavedNote(false);
@@ -140,18 +172,52 @@ function ProfileTab({
     setSecondaryTrades((prev) => prev.filter((entry) => entry !== key));
   }
 
+  /** ذخیره واقعی شغل‌ها — PATCH /api/profile (بیلد 014) */
+  async function saveTrades() {
+    if (!mainTrade) return;
+    setSavingTrades(true);
+    setTradesError(null);
+    try {
+      const data = await apiPatch<{ ok: boolean; mainTrade: string; secondaryTrades: string[] }>(
+        "/api/profile",
+        { mainTrade, secondaryTrades },
+      );
+      setMainTrade(data.mainTrade);
+      setSecondaryTrades(data.secondaryTrades);
+      setTradesSavedNote(true);
+      await loadProfile();
+    } catch (err) {
+      setTradesError(connectionErrorMessage(err));
+    } finally {
+      setSavingTrades(false);
+    }
+  }
+
+  // شاخص‌های اعتبار واقعی از موتور رتبه‌بندی سرور
+  const trustItems: { key: TrustScoreKey; value: number }[] = [
+    { key: "punctuality", value: profile?.punctualityScore ?? 0 },
+    { key: "satisfaction", value: profile?.satisfactionScore ?? 0 },
+    { key: "quality", value: profile?.qualityScore ?? 0 },
+  ];
+
+  if (loading) {
+    return <SkeletonList rows={2} />;
+  }
+
   return (
     <>
-      {/* کارت هویت + روزشمار عضویت */}
+      {error ? <ConnectionBanner message={error} onRetry={() => void loadProfile()} busy={loading} /> : null}
+
+      {/* کارت هویت + روزشمار عضویت — داده واقعی سرور */}
       <View style={styles.sectionCard}>
         <View style={styles.sectionHeaderRow}>
           <Ionicons name="person-circle-outline" size={18} color={COLORS.navy} />
           <Text style={styles.sectionCardTitle}>پروفایل من</Text>
         </View>
-        <Text style={styles.profileName}>{user.displayName}</Text>
+        <Text style={styles.profileName}>{profile?.fullName ?? user.displayName}</Text>
         <Text style={styles.profilePhone}>{user.phone}</Text>
-        <Text style={styles.membershipLine}>{membership.durationText}</Text>
-        <Text style={styles.membershipJalali}>تاریخ عضویت: {membership.jalaliDate}</Text>
+        <Text style={styles.membershipLine}>{profile?.memberSince.durationText ?? "⏳ عضو نیروکار"}</Text>
+        <Text style={styles.membershipJalali}>تاریخ عضویت: {profile?.memberSince.jalaliDate ?? "—"}</Text>
         <View style={styles.statusChipWrap}>
           <StatusChip status={docStatus} />
         </View>
@@ -226,29 +292,27 @@ function ProfileTab({
         {!isAvailableTradeKey(mainTrade) && mainTrade !== "" ? (
           <Text style={styles.tradeWarning}>شغل ذخیره‌شده قبلی شما دیگر فعال نیست؛ شغل جدید انتخاب کنید.</Text>
         ) : null}
+        {tradesError ? <Text style={styles.fieldInlineError}>{tradesError}</Text> : null}
         <Text style={styles.tradesSummary}>
           خلاصه: {mainTrade ? tradeLabels(mainTrade, secondaryTrades) : "— شغل اصلی را انتخاب کنید"}
         </Text>
         <PrimaryButton
-          label={tradesSavedNote ? "✓ شغل‌ها ثبت شد (نمایشی)" : "ذخیره شغل‌ها"}
+          label={tradesSavedNote ? "✓ شغل‌ها در پرونده شما ثبت شد" : savingTrades ? "در حال ذخیره..." : "ذخیره شغل‌ها"}
           color={COLORS.teal}
-          onPress={() => setTradesSavedNote(true)}
-          disabled={!mainTrade}
+          onPress={() => void saveTrades()}
+          disabled={!mainTrade || savingTrades}
         />
-        <Text style={styles.demoNote}>
-          ذخیره در این نسخه نمایشی است؛ پس از اتصال موبایل به API، شغل‌ها در پرونده واقعی شما ذخیره می‌شود.
-        </Text>
       </View>
 
-      {/* شاخص‌های اعتبار و ستاره — موتور رتبه‌بندی مشترک */}
+      {/* شاخص‌های اعتبار و ستاره — داده واقعی موتور رتبه‌بندی سرور (بیلد 014) */}
       <View style={styles.sectionCard}>
         <View style={styles.sectionHeaderRow}>
           <Ionicons name="star" size={16} color="#f59e0b" />
           <Text style={styles.sectionCardTitle}>شاخص‌های اعتبار من</Text>
         </View>
         <Text style={styles.trustSummary}>
-          ستاره: {toPersianDigits(rating.stars.toFixed(1).replace(".", "٫"))} از ۵ — {rating.label} (
-          {toPersianDigits(rating.score)})
+          ستاره: {toPersianDigits((profile?.trustStars ?? 0).toFixed(1).replace(".", "٫"))} از ۵ — {profile?.trustLabel ?? "—"} (
+          {toPersianDigits(profile?.trustScore ?? 0)})
         </Text>
         <View style={styles.trustBars}>
           {trustItems.map((item) => (
@@ -269,27 +333,50 @@ function ProfileTab({
   );
 }
 
-/* ─────────── تب ۲: نمونه‌کارهای من (فشرده‌ساز تضمینی ۲۰۰KB) ─────────── */
+/* ─────────── تب ۲: نمونه‌کارهای من — API واقعی (بیلد 014) ─────────── */
 
-interface DemoPortfolioItem {
+interface ApiPortfolioItem {
   id: string;
   title: string;
-  tradeId: string;
+  tradeId: string | null;
   description: string;
   imageUrl: string | null;
   imageKb: number | null;
 }
 
-const MAX_PORTFOLIO_ITEMS = DEFAULT_PLATFORM_SETTINGS.maxPortfolioItems;
-
 function PortfolioTab() {
-  const [items, setItems] = useState<DemoPortfolioItem[]>([]);
+  // داده واقعی از سرور (GET /api/installer/portfolio)
+  const [items, setItems] = useState<ApiPortfolioItem[]>([]);
+  const [maxItems, setMaxItems] = useState(12);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [tradeId, setTradeId] = useState("");
   const [description, setDescription] = useState("");
   const [image, setImage] = useState<{ dataUrl: string; originalKb: number; compressedKb: number } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [errors, setErrors] = useState<{ title?: string; tradeId?: string; description?: string }>({});
+  const [errors, setErrors] = useState<{ title?: string; tradeId?: string; description?: string; form?: string }>({});
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const data = await apiGet<{ ok: boolean; maxItems: number; items: ApiPortfolioItem[] }>(
+        "/api/installer/portfolio",
+      );
+      setItems(data.items);
+      setMaxItems(data.maxItems);
+    } catch (err) {
+      setLoadError(connectionErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   async function pickImage() {
     setBusy(true);
@@ -317,49 +404,74 @@ function PortfolioTab() {
     }
   }
 
-  function handleAdd() {
+  /** ثبت واقعی نمونه‌کار — POST /api/installer/portfolio (بیلد 014) */
+  async function handleAdd() {
     const nextErrors: typeof errors = {};
     if (title.trim().length < 3) nextErrors.title = "عنوان نمونه‌کار را کامل بنویسید";
     if (!tradeId) nextErrors.tradeId = "شغل مرتبط را انتخاب کنید";
     if (description.trim().length < 5) nextErrors.description = "توضیح کوتاه را کامل بنویسید";
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
-    if (items.length >= MAX_PORTFOLIO_ITEMS) return;
+    if (items.length >= maxItems) return;
 
-    setItems((prev) => [
-      ...prev,
-      {
-        id: `demo-${Date.now()}`,
+    setBusy(true);
+    setErrors((prev) => ({ ...prev, form: undefined }));
+    try {
+      const data = await apiPost<{ ok: boolean; item: ApiPortfolioItem }>("/api/installer/portfolio", {
         title: title.trim(),
         tradeId,
         description: description.trim(),
         imageUrl: image?.dataUrl ?? null,
         imageKb: image?.compressedKb ?? null,
-      },
-    ]);
-    setTitle("");
-    setTradeId("");
-    setDescription("");
-    setImage(null);
+      });
+      setItems((prev) => [...prev, data.item]);
+      setTitle("");
+      setTradeId("");
+      setDescription("");
+      setImage(null);
+    } catch (err) {
+      setErrors((prev) => ({ ...prev, form: connectionErrorMessage(err) }));
+    } finally {
+      setBusy(false);
+    }
   }
 
-  const full = items.length >= MAX_PORTFOLIO_ITEMS;
+  /** حذف واقعی نمونه‌کار — DELETE /api/installer/portfolio?id=... (بیلد 014) */
+  async function handleDelete(itemId: string) {
+    setDeletingId(itemId);
+    try {
+      await apiDelete(`/api/installer/portfolio?id=${encodeURIComponent(itemId)}`);
+      setItems((prev) => prev.filter((entry) => entry.id !== itemId));
+    } catch {
+      /* خطا صادقانه — آیتم باقی می‌ماند */
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  const full = items.length >= maxItems;
+
+  if (loading) {
+    return <SkeletonList rows={2} />;
+  }
 
   return (
     <>
+      {loadError ? <ConnectionBanner message={loadError} onRetry={() => void load()} busy={loading} /> : null}
+
       <View style={styles.sectionCard}>
         <View style={styles.sectionHeaderRow}>
           <Ionicons name="images-outline" size={16} color={COLORS.navy} />
           <Text style={styles.sectionCardTitle}>📸 نمونه‌کارهای من</Text>
           <View style={styles.counterChip}>
             <Text style={styles.counterText}>
-              {toPersianDigits(items.length)} از {toPersianDigits(MAX_PORTFOLIO_ITEMS)}
+              {toPersianDigits(items.length)} از {toPersianDigits(maxItems)}
             </Text>
           </View>
         </View>
         <Text style={styles.fieldHint}>
           نمونه‌کارهای این بخش در پروفایل عمومی شما نمایش داده می‌شود. تصویر به‌صورت خودکار به زیر ۲۰۰ کیلوبایت فشرده
-          می‌شود.
+          می‌شود و واقعاً در سرور ذخیره می‌گردد.
         </Text>
       </View>
 
@@ -383,14 +495,15 @@ function PortfolioTab() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`حذف نمونه‌کار ${item.title}`}
-                  onPress={() => setItems((prev) => prev.filter((entry) => entry.id !== item.id))}
-                  style={({ pressed }) => [styles.deleteButton, pressed && { opacity: 0.8 }]}
+                  onPress={() => void handleDelete(item.id)}
+                  disabled={deletingId === item.id}
+                  style={({ pressed }) => [styles.deleteButton, pressed && { opacity: 0.8 }, deletingId === item.id && { opacity: 0.5 }]}
                 >
                   <Ionicons name="trash-outline" size={16} color={COLORS.danger} />
                 </Pressable>
               </View>
               <Text style={styles.portfolioTrade}>
-                🔧 {getTradeLabel(item.tradeId)}
+                🔧 {item.tradeId ? getTradeLabel(item.tradeId) : "شغل ثبت نشده"}
                 {item.imageKb ? ` — فشرده‌شده: ${toPersianDigits(item.imageKb)}KB ✅` : ""}
               </Text>
               <Text style={styles.portfolioDescription}>{item.description}</Text>
@@ -477,60 +590,152 @@ function PortfolioTab() {
           <Text style={styles.tradeWarning}>سقف نمونه‌کارها پر شده است؛ ابتدا یکی را حذف کنید.</Text>
         ) : null}
 
-        <PrimaryButton label="ثبت نمونه‌کار" color={COLORS.teal} onPress={handleAdd} disabled={full || busy} />
+        {errors.form ? <Text style={styles.fieldInlineError}>{errors.form}</Text> : null}
+        <PrimaryButton
+          label={busy ? "در حال ثبت..." : "ثبت نمونه‌کار"}
+          color={COLORS.teal}
+          onPress={() => void handleAdd()}
+          disabled={full || busy}
+        />
         <Text style={styles.demoNote}>
-          ذخیره در این نسخه نمایشی (در همین نشست) است؛ پس از اتصال موبایل به API، نمونه‌کارها در پروفایل عمومی واقعی
-          شما منتشر می‌شود.
+          نمونه‌کار واقعاً در سرور ذخیره می‌شود و بلافاصله در پروفایل عمومی شما (ویترین) منتشر می‌گردد.
         </Text>
       </View>
     </>
   );
 }
 
-/* ─────────── تب ۳: فروشگاه وابسته (درخواست اتصال) ─────────── */
+/* ─────────── تب ۳: فروشگاه وابسته — API واقعی (بیلد 014) ─────────── */
+
+interface ApiAffiliationShop {
+  id: string;
+  shopName: string;
+}
+
+interface ApiAffiliationRequest {
+  id: string;
+  shopId: string;
+  shopName: string;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  createdAt: string;
+  decidedAt: string | null;
+}
 
 function ShopTab() {
-  const [requests, setRequests] = useState<Record<string, "PENDING">>({});
+  const [shops, setShops] = useState<ApiAffiliationShop[]>([]);
+  const [requests, setRequests] = useState<ApiAffiliationRequest[]>([]);
+  const [currentShopName, setCurrentShopName] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await apiGet<{
+        ok: boolean;
+        shops: ApiAffiliationShop[];
+        currentAffiliatedShopName: string | null;
+        requests: ApiAffiliationRequest[];
+      }>("/api/installer/affiliation");
+      setShops(data.shops);
+      setRequests(data.requests);
+      setCurrentShopName(data.currentAffiliatedShopName);
+    } catch (err) {
+      setError(connectionErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  /** ارسال واقعی درخواست اتصال — POST /api/installer/affiliation (بیلد 014) */
+  async function sendRequest(shopId: string) {
+    setBusy(true);
+    setFormError(null);
+    try {
+      await apiPost("/api/installer/affiliation", { shopId });
+      await load();
+    } catch (err) {
+      setFormError(connectionErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loading) {
+    return <SkeletonList rows={2} />;
+  }
+
+  const pendingShopIds = new Set(
+    requests.filter((request) => request.status === "PENDING").map((request) => request.shopId),
+  );
 
   return (
     <>
+      {error ? <ConnectionBanner message={error} onRetry={() => void load()} busy={loading} /> : null}
+
       <HonestNotice
         title="چطور کار می‌کند؟"
-        body="فروشگاه مورد نظر را انتخاب و درخواست اتصال بفرستید. تأیید نهایی در این نسخه فقط توسط ادمین (نسخه وب) انجام می‌شود؛ پس از تأیید، برچسب «🏪 نصاب منتخب [فروشگاه]» در پروفایل عمومی شما می‌نشیند. تا وقتی تأیید نشده، پروفایل شما برچسب فروشگاه ندارد."
+        body="فروشگاه مورد نظر را انتخاب و درخواست اتصال بفرستید. تأیید توسط ادمین یا خود فروشگاه انجام می‌شود؛ پس از تأیید، برچسب «🏪 نصاب منتخب [فروشگاه]» در پروفایل عمومی شما می‌نشیند. تا وقتی تأیید نشده، پروفایل شما برچسب فروشگاه ندارد."
       />
+
+      {currentShopName ? (
+        <View style={styles.sectionCard}>
+          <View style={styles.sectionHeaderRow}>
+            <Ionicons name="checkmark-circle" size={16} color="#047857" />
+            <Text style={styles.sectionCardTitle}>فروشگاه وابسته فعلی شما: {currentShopName}</Text>
+          </View>
+          <Text style={styles.shopDescription}>
+            برچسب «🏪 نصاب منتخب {currentShopName}» در پروفایل عمومی شما فعال است. تغییر اتصال فقط با رسیدگی ادمین یا فروشگاه ممکن است.
+          </Text>
+        </View>
+      ) : null}
 
       <View style={styles.sectionCard}>
         <View style={styles.sectionHeaderRow}>
           <Ionicons name="storefront-outline" size={16} color={COLORS.navy} />
           <Text style={styles.sectionCardTitle}>فروشگاه‌های همکار نیروکار</Text>
         </View>
-        {SEED_SHOWCASE_SHOPS.map((shop) => {
-          const pending = requests[shop.shopId] === "PENDING";
-          return (
-            <View key={shop.shopId} style={styles.shopRow}>
-              <View style={styles.shopInfo}>
-                <Text style={styles.shopName}>🏪 {shop.shopName}</Text>
-                <Text style={styles.shopDescription} numberOfLines={2}>
-                  {shop.description}
-                </Text>
-              </View>
-              {pending ? (
-                <View style={styles.pendingChip}>
-                  <Text style={styles.pendingChipText}>در انتظار تأیید ادمین</Text>
+        {formError ? <Text style={styles.fieldInlineError}>{formError}</Text> : null}
+        {shops.length === 0 ? (
+          <Text style={styles.shopDescription}>هنوز فروشگاه فعالی در سیستم نیست.</Text>
+        ) : (
+          shops.map((shop) => {
+            const pending = pendingShopIds.has(shop.id) || requests.some((r) => r.shopId === shop.id && r.status === "PENDING");
+            return (
+              <View key={shop.id} style={styles.shopRow}>
+                <View style={styles.shopInfo}>
+                  <Text style={styles.shopName}>🏪 {shop.shopName}</Text>
                 </View>
-              ) : (
-                <PrimaryButton
-                  label="درخواست اتصال"
-                  color={COLORS.teal}
-                  onPress={() => setRequests((prev) => ({ ...prev, [shop.shopId]: "PENDING" }))}
-                  style={styles.requestButton}
-                />
-              )}
-            </View>
-          );
-        })}
+                {currentShopName === shop.shopName ? (
+                  <View style={styles.connectedChip}>
+                    <Text style={styles.connectedChipText}>متصل</Text>
+                  </View>
+                ) : pending ? (
+                  <View style={styles.pendingChip}>
+                    <Text style={styles.pendingChipText}>در انتظار تأیید</Text>
+                  </View>
+                ) : (
+                  <PrimaryButton
+                    label={busy ? "..." : "درخواست اتصال"}
+                    color={COLORS.teal}
+                    onPress={() => void sendRequest(shop.id)}
+                    disabled={busy || !!currentShopName}
+                    style={styles.requestButton}
+                  />
+                )}
+              </View>
+            );
+          })
+        )}
         <Text style={styles.demoNote}>
-          لیست و درخواست در این نسخه نمایشی است؛ پس از اتصال موبایل به API، درخواست واقعی برای ادمین ارسال می‌شود.
+          درخواست اتصال واقعاً برای ادمین و فروشگاه ارسال می‌شود و در گزارش عملیات ثبت می‌گردد.
         </Text>
       </View>
     </>
@@ -666,6 +871,15 @@ const styles = StyleSheet.create({
   shopName: { fontSize: 13, fontWeight: "900", color: COLORS.navy, textAlign: "right" },
   shopDescription: { fontSize: 10.5, lineHeight: 17, color: COLORS.textSecondary, textAlign: "right" },
   requestButton: { height: 40, paddingHorizontal: 12 },
+  connectedChip: {
+    backgroundColor: "#ecfdf5",
+    borderWidth: 1,
+    borderColor: "#a7f3d0",
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  connectedChipText: { fontSize: 10.5, fontWeight: "800", color: "#047857" },
   pendingChip: {
     backgroundColor: COLORS.amberBg,
     borderColor: COLORS.amberBorder,

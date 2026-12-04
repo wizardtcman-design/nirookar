@@ -39,6 +39,8 @@ export default function RootLayout() {
             <Stack.Screen name="guide" />
             <Stack.Screen name="about" />
             <Stack.Screen name="installer" />
+            {/* بیلد 014 — صفحه پنهان تنظیمات توسعه‌دهنده (ورود با نگه‌داشتن نسخه در «درباره ما») */}
+            <Stack.Screen name="dev-settings" />
           </Stack>
         </ShowcaseProvider>
       </SessionProvider>

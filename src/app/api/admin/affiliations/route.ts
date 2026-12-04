@@ -1,18 +1,19 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/server/guards";
-import { writeAudit } from "@/server/audit";
+import { decideAffiliationRequest } from "@/server/affiliation";
 
 /**
- * رسیدگی به درخواست‌های اتصال نصاب‌ها — بیلد 013 (دستور مالک).
+ * رسیدگی به درخواست‌های اتصال نصاب‌ها — بیلد 013، به‌روزرسانی بیلد 014.
  *
  * GET  — لیست همه درخواست‌ها با نام نصاب و فروشگاه (مجوز installers.view)
- * POST — تأیید (APPROVED) یا رد (REJECTED) { id, decision } (مجوز installers.manage):
+ * POST — تأیید (APPROVED) یا رد (REJECTED) { id, decision } (مجوز installers.manage)
+ *        منطق مشترک تصمیم‌گیری از src/server/affiliation.ts — همان منطقی که
+ *        فروشگاه (بیلد 014) در POST /api/shop/affiliation-requests/[id]/approve|reject
+ *        استفاده می‌کند؛ هر تصمیم در Audit Log ثبت می‌شود.
  *        با تأیید، affiliatedShopName پرونده نصاب پر می‌شود و برچسب
  *        «نصاب منتخب [فروشگاه]» در ویترین می‌نشیند؛ اگر نصاب اتصال قبلیِ
  *        تأییدشده داشته باشد، آن اتصال شفاف REJECTED می‌شود.
- *        هر تصمیم در Audit Log ثبت می‌شود.
- *        (تأیید توسط خودِ فروشگاه در بیلد 014/015 اضافه می‌شود.)
  */
 
 export async function GET() {
@@ -66,78 +67,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "تصمیم باید APPROVED یا REJECTED باشد" }, { status: 400 });
   }
 
-  const affiliation = await db.affiliationRequest.findUnique({
-    where: { id },
-    include: {
-      installerProfile: { select: { id: true, fullName: true } },
-      shopProfile: { select: { id: true, shopName: true, status: true } },
-    },
+  const result = await decideAffiliationRequest({
+    requestId: id,
+    decision,
+    decider: { id: guard.user.id, displayName: guard.user.displayName, role: guard.adminRole },
   });
-  if (!affiliation) {
-    return NextResponse.json({ ok: false, error: "درخواست اتصال یافت نشد." }, { status: 404 });
-  }
-  if (affiliation.status !== "PENDING") {
-    return NextResponse.json({ ok: false, error: "این درخواست قبلاً رسیدگی شده است." }, { status: 400 });
-  }
+  if (!result.ok) return result.response;
 
-  const now = new Date();
-
-  const updated = await db.affiliationRequest.update({
-    where: { id },
-    data: {
-      status: decision,
-      decidedAt: now,
-      decidedByUserId: guard.user.id,
-      decidedByName: guard.user.displayName,
-    },
+  return NextResponse.json({
+    ok: true,
+    status: result.request.status,
+    installerName: result.request.installerName,
+    shopName: result.request.shopName,
   });
-
-  if (decision === "APPROVED") {
-    // هر نصاب فقط یک اتصال APPROVED دارد — اتصال قبلی شفاف رد می‌شود
-    const previousApproved = await db.affiliationRequest.findMany({
-      where: { installerId: affiliation.installerId, status: "APPROVED", id: { not: id } },
-    });
-    if (previousApproved.length > 0) {
-      await db.affiliationRequest.updateMany({
-        where: { id: { in: previousApproved.map((entry) => entry.id) } },
-        data: { status: "REJECTED", decidedAt: now, decidedByUserId: guard.user.id, decidedByName: guard.user.displayName },
-      });
-    }
-
-    await db.installerProfile.update({
-      where: { id: affiliation.installerId },
-      data: { affiliatedShopName: affiliation.shopProfile.shopName },
-    });
-
-    await writeAudit({
-      actorId: guard.user.id,
-      actorName: guard.user.displayName,
-      actorRole: guard.adminRole,
-      action: "AFFILIATION_APPROVED",
-      entityType: "AffiliationRequest",
-      entityId: id,
-      details: {
-        installerName: affiliation.installerProfile.fullName,
-        shopName: affiliation.shopProfile.shopName,
-        replacedPreviousCount: previousApproved.length,
-      },
-    });
-  } else {
-    // ردِ درخواست PENDING برچسب فعلی نصاب را تغییر نمی‌دهد؛ اتصال APPROVED قبلی
-    // (اگر باشد) پابرجا می‌ماند و فقط این درخواست جدید رد می‌شود.
-    await writeAudit({
-      actorId: guard.user.id,
-      actorName: guard.user.displayName,
-      actorRole: guard.adminRole,
-      action: "AFFILIATION_REJECTED",
-      entityType: "AffiliationRequest",
-      entityId: id,
-      details: {
-        installerName: affiliation.installerProfile.fullName,
-        shopName: affiliation.shopProfile.shopName,
-      },
-    });
-  }
-
-  return NextResponse.json({ ok: true, status: updated.status });
 }

@@ -124,10 +124,17 @@ jobs:
         working-directory: apps/mobile
         env:
           EXPO_NO_TELEMETRY: 1
+          # بیلد 014: آدرس API سرور در APK از GitHub Secret خوانده می‌شود؛
+          # اگر ست نشده باشد خالی می‌ماند و کاربر آدرس را از صفحه پنهان
+          # «تنظیمات توسعه‌دهنده» (درباره ما → نگه‌داشتن نسخه ۳ ثانیه) وارد می‌کند
+          EXPO_PUBLIC_API_BASE_URL: ${{ secrets.EXPO_PUBLIC_API_BASE_URL }}
         run: npx expo prebuild -p android --no-install
 
       - name: ساخت APK
         working-directory: apps/mobile/android
+        env:
+          # بیلد 014 — همگام با prebuild؛ همان آدرس سرور در باندل جاسازی می‌شود
+          EXPO_PUBLIC_API_BASE_URL: ${{ secrets.EXPO_PUBLIC_API_BASE_URL }}
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon

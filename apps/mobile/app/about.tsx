@@ -1,5 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
-import { StyleSheet, Text, View } from "react-native";
+import { useRouter } from "expo-router";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useRef, useState } from "react";
 
 import { AppShell } from "../src/ui";
 import { COLORS, RADII, SPACING } from "../src/theme";
@@ -13,8 +15,38 @@ const ABOUT_ROWS = [
   { label: "پلتفرم‌ها", value: APP_PLATFORMS },
 ] as const;
 
+/** مدت نگه‌داشتن نسخه برای باز شدن صفحه پنهان توسعه‌دهنده — ۳ ثانیه (دستور مالک) */
+const DEV_LONG_PRESS_MS = 3000;
+
 /** صفحه درباره ما — شفاف درباره وضعیت نسخه و مسیر توسعه (بیلد 006) */
 export default function AboutScreen() {
+  const router = useRouter();
+  const [progress, setProgress] = useState(0);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  /** بخش ۴ بیلد 014 — نگه‌داشتن ۳ ثانیه‌ای روی نسخه → صفحه پنهان تنظیمات توسعه‌دهنده */
+  function startLongPress() {
+    if (timerRef.current) return;
+    const started = Date.now();
+    timerRef.current = setInterval(() => {
+      const elapsed = Date.now() - started;
+      if (elapsed >= DEV_LONG_PRESS_MS) {
+        stopLongPress();
+        router.push("/dev-settings");
+        return;
+      }
+      setProgress(elapsed / DEV_LONG_PRESS_MS);
+    }, 50);
+  }
+
+  function stopLongPress() {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    setProgress(0);
+  }
+
   return (
     <AppShell active="home" title="درباره ما">
       <View style={styles.brandCard}>
@@ -35,7 +67,26 @@ export default function AboutScreen() {
       </View>
 
       <View style={styles.rowsCard}>
-        {ABOUT_ROWS.map((row) => (
+        {/* بخش ۴ بیلد 014 — نگه‌داشتن ۳ ثانیه روی شماره نسخه → تنظیمات توسعه‌دهنده */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="نسخه محصول — نگه‌داشتن برای تنظیمات توسعه‌دهنده"
+          onPressIn={startLongPress}
+          onPressOut={stopLongPress}
+          onLongPress={() => router.push("/dev-settings")}
+          delayLongPress={DEV_LONG_PRESS_MS}
+        >
+          <View style={styles.row}>
+            <Text style={styles.rowLabel}>نسخه محصول (پیش‌انتشار)</Text>
+            <Text style={styles.rowValue}>{APP_VERSION}</Text>
+          </View>
+          {progress > 0 ? (
+            <View style={styles.devProgressTrack}>
+              <View style={[styles.devProgressFill, { width: `${Math.round(progress * 100)}%` }]} />
+            </View>
+          ) : null}
+        </Pressable>
+        {ABOUT_ROWS.filter((row) => row.label !== "نسخه محصول (پیش‌انتشار)").map((row) => (
           <View key={row.label} style={styles.row}>
             <Text style={styles.rowLabel}>{row.label}</Text>
             <Text style={styles.rowValue}>{row.value}</Text>
@@ -112,6 +163,16 @@ const styles = StyleSheet.create({
   },
   rowLabel: { fontSize: 13, fontWeight: "800", color: COLORS.navy },
   rowValue: { fontSize: 12, color: COLORS.textSecondary, flexShrink: 1, textAlign: "left" },
+  /* بیلد 014 — نوار پیشرفت نگه‌داشتن نسخه برای ورود به تنظیمات توسعه‌دهنده */
+  devProgressTrack: {
+    height: 3,
+    backgroundColor: COLORS.slateLight,
+    borderRadius: 999,
+    marginHorizontal: SPACING.lg,
+    marginBottom: 8,
+    overflow: "hidden",
+  },
+  devProgressFill: { height: "100%", backgroundColor: COLORS.tealDark },
   footerNote: {
     flexDirection: "row-reverse",
     alignItems: "center",

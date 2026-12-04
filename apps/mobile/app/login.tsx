@@ -110,16 +110,20 @@ export default function LoginScreen() {
     }
     setForgotSubmitting(true);
     setForgotError(null);
-    const result = verifyResetIdentity(phone, nid);
-    setForgotSubmitting(false);
-    if (!result.ok) {
-      setForgotError(
-        "این ترکیب شماره موبایل و کد ملی با هیچ حسابی همخوانی ندارد. با ثبت‌نام، حساب خود را بسازید.",
-      );
-      return;
-    }
-    setForgotVerifiedName(result.displayName ?? "کاربر");
-    setForgotPhase("set");
+    // بیلد 014 — تأیید واقعی هویت با سرور (POST /api/auth/reset-password action=verify)
+    void verifyResetIdentity(phone, nid)
+      .then((result) => {
+        if (!result.ok) {
+          setForgotError(
+            result.error ??
+              "این ترکیب شماره موبایل و کد ملی با هیچ حسابی همخوانی ندارد. با ثبت‌نام، حساب خود را بسازید.",
+          );
+          return;
+        }
+        setForgotVerifiedName(result.displayName ?? "کاربر");
+        setForgotPhase("set");
+      })
+      .finally(() => setForgotSubmitting(false));
   }, [forgotPhone, forgotNid, verifyResetIdentity]);
 
   const handleForgotConfirm = useCallback(() => {
@@ -136,16 +140,20 @@ export default function LoginScreen() {
     }
     setForgotSubmitting(true);
     setForgotError(null);
-    const result = resetPassword(phone, nid, forgotPass);
-    setForgotSubmitting(false);
-    if (!result.ok) {
-      setForgotError(
-        "این ترکیب شماره موبایل و کد ملی با هیچ حسابی همخوانی ندارد. با ثبت‌نام، حساب خود را بسازید.",
-      );
-      return;
-    }
-    setResetSuccess(`رمز عبور ${result.displayName ?? "شما"} با موفقیت تغییر کرد — با رمز جدید وارد شوید`);
-    closeForgot(phone);
+    // بیلد 014 — تعیین رمز جدید واقعی روی سرور (action=confirm)
+    void resetPassword(phone, nid, forgotPass)
+      .then((result) => {
+        if (!result.ok) {
+          setForgotError(
+            result.error ??
+              "این ترکیب شماره موبایل و کد ملی با هیچ حسابی همخوانی ندارد. با ثبت‌نام، حساب خود را بسازید.",
+          );
+          return;
+        }
+        setResetSuccess(`رمز عبور با موفقیت تغییر کرد — با رمز جدید وارد شوید`);
+        closeForgot(phone);
+      })
+      .finally(() => setForgotSubmitting(false));
   }, [forgotPhone, forgotNid, forgotPass, forgotConfirm, resetPassword, closeForgot]);
 
   // کاربر واردشده — خلاصه نشست با دکمه رفتن به پنل
@@ -313,9 +321,10 @@ export default function LoginScreen() {
             {form.errors.form ? <Text style={styles.formError}>{form.errors.form}</Text> : null}
 
             <PrimaryButton
-              label={submitLabel(selectedRole)}
+              label={form.submittingLogin ? "در حال ورود..." : submitLabel(selectedRole)}
               color={appearance.color}
               onPress={form.handleLogin}
+              disabled={form.submittingLogin}
             />
 
             <Pressable
@@ -492,9 +501,10 @@ export default function LoginScreen() {
           {form.errors.form ? <Text style={styles.formError}>{form.errors.form}</Text> : null}
 
           <PrimaryButton
-            label={registerSubmitLabel(selectedRole)}
+            label={form.submittingRegister ? "در حال ثبت‌نام..." : registerSubmitLabel(selectedRole)}
             color={appearance.color}
             onPress={form.handleRegister}
+            disabled={form.submittingRegister}
           />
 
           <Text style={styles.registerNote}>

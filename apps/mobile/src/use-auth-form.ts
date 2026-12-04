@@ -10,23 +10,19 @@ import {
   type FieldValidation,
 } from "@shared/validation";
 
-import { SANDBOX_ACCOUNTS, findSandboxAccount, useSession, type AppRole, type SessionUser } from "./session";
+import { useSession, type AppRole, type RegisterPayload, type SessionUser } from "./session";
 
 /**
- * منطق فرم‌های احراز هویت موبایل — بیلد 008.
+ * منطق فرم‌های احراز هویت موبایل — بیلد 014 (دستور مالک): اتصال واقعی به API.
  *
- * ⚠️ بیلد 008 (دستور مالک): استقلال کامل ورودی‌ها به‌ازای هر نقش.
- *   هر تب (مشتری / نصاب / فروشگاه) وضعیت فرم «مخصوص خودش» را دارد؛ تایپ در
- *   فرم مشتری هرگز در فرم نصاب یا فروشگاه ظاهر نمی‌شود و خطاها هم نقش‌به‌نقش
- *   جدا هستند. هیچ حالت مشترکی بین نقش‌ها وجود ندارد.
+ * تا بیلد 013 ورود/ثبت‌نام سمت کلاینت شبیه‌سازی می‌شد؛ از این بیلد:
+ *  - «ورود» → POST /api/auth/mobile/login (توکن Bearer در expo-secure-store)
+ *  - «ثبت‌نام مستقیم» → POST /api/auth/register + ورود خودکار با توکن
+ *  - همه پیام‌های خطای سرور (کد ملی تکراری، شماره تکراری و ...) مستقیم و
+ *    صادقانه از پاسخ سرور نمایش داده می‌شود — هیچ پیام جعلی وجود ندارد.
  *
- * دو حالته (طبق دستور مالک):
- *  - «ورود»: شماره موبایل + رمز عبور (حساب‌های Sandbox با رمز پیش‌فرض 123456)
- *  - «ثبت‌نام مستقیم (بدون پیامک)»: موبایل + کد ملی ۱۰ رقمی (اعتبارسنجی ریاضی
- *    و یکتا به‌ازای هر نقش) + نام و نام خانوادگی + رمز عبور + فیلد اختصاصی نقش
- *    (نصاب: تخصص و سابقه / فروشگاه: نام فروشگاه)
- *
- * پس از موفقیت، کاربر بلافاصله به پنل اختصاصی نقش هدایت می‌شود.
+ * بیلد 008 (حفظ‌شده): استقلال کامل ورودی‌ها به‌ازای هر نقش — هر تب (مشتری /
+ * نصاب / فروشگاه) وضعیت فرم «مخصوص خودش» را دارد.
  */
 
 export type AuthTab = "login" | "register";
@@ -65,8 +61,8 @@ interface RoleFormState {
   mainTrade: string;
   secondaryTrades: string[];
   /**
-   * بیلد 011 — حالت آزمایشی: حساب ثبت‌نام‌شده قبلیِ همان کدملی/شماره در همین
-   * نشست پاک و جایگزین می‌شود تا مالک بتواند بارها ثبت‌نام و تست کند.
+   * بیلد 011 — حالت آزمایشی: حساب قبلی همان نقش با همان کدملی/شماره در سرور
+   * پاک و جایگزین می‌شود (isTest) تا مالک بتواند بارها ثبت‌نام و تست کند.
    */
   testMode: boolean;
   errors: AuthFormErrors;
@@ -152,7 +148,9 @@ export interface AuthFormApi {
   password: string;
   setPhone: (value: string) => void;
   setPassword: (value: string) => void;
-  handleLogin: () => void;
+  /** بیلد 014 — ورود واقعی (async)؛ خطا در errors.form نمایش داده می‌شود */
+  handleLogin: () => Promise<void>;
+  submittingLogin: boolean;
 
   /* ثبت‌نام مستقیم */
   registerStep: "form" | "password";
@@ -179,7 +177,9 @@ export interface AuthFormApi {
   /** بیلد 013 — انتخاب شغل اصلی و شغل‌های فرعی از رجیستری */
   setMainTrade: (key: string) => void;
   toggleSecondaryTrade: (key: string) => void;
-  handleRegister: () => void;
+  /** بیلد 014 — ثبت‌نام واقعی (async)؛ خطا در errors.form نمایش داده می‌شود */
+  handleRegister: () => Promise<void>;
+  submittingRegister: boolean;
 
   /* بیلد 011 — سوئیچ حالت آزمایشی فرم ثبت‌نام */
   testMode: boolean;
@@ -195,13 +195,15 @@ export function useAuthForm(
   role: AppRole,
   onSuccess: (user: SessionUser) => void,
 ): AuthFormApi {
-  const { login, register, replaceRegisteredUser, registeredUsers, isNationalIdTaken, sandboxPasswordOverrides } = useSession();
+  const { login, register } = useSession();
 
   /* ── وضعیت مستقل هر نقش (بیلد 008) ──
    * به‌جای یک حالت مشترک، هر نقش نمونهٔ کامل فرم خودش را دارد.
    * کلید record نقش است؛ بنابراین ورودی‌ها، خطاها و تخصص‌های انتخابی
    * هر تب فقط در همان تب باقی می‌مانند. */
   const [roleStates, setRoleStates] = useState<Record<string, RoleFormState>>({});
+  const [submittingLogin, setSubmittingLogin] = useState(false);
+  const [submittingRegister, setSubmittingRegister] = useState(false);
   const state = roleStates[role] ?? EMPTY_ROLE_STATE;
 
   /** به‌روزرسانی وضعیت «فقط نقش داده‌شده» — بدون دست‌زدن بقیه نقش‌ها */
@@ -238,7 +240,7 @@ export function useAuthForm(
     [role, updateRole],
   );
 
-  const handleLogin = useCallback(() => {
+  const handleLogin = useCallback(async () => {
     const s = roleStates[role] ?? createEmptyRoleState();
     const fail = (errors: AuthFormErrors) =>
       updateRole(role, (cur) => ({ ...cur, errors, notice: null }));
@@ -254,55 +256,17 @@ export function useAuthForm(
       return;
     }
 
-    // ۱) حساب Sandbox آماده؟ — رمزِ بازنویسی‌شده با بازیابی رمز اولویت دارد (بیلد 010)
-    const sandbox = findSandboxAccount(normalized);
-    if (sandbox && sandbox.role === role) {
-      const effectivePassword = sandboxPasswordOverrides[sandbox.phone] ?? sandbox.password;
-      if (effectivePassword !== s.password) {
-        fail({ password: "رمز عبور نادرست است" });
-        return;
-      }
-      login({
-        phone: sandbox.phone,
-        role: sandbox.role,
-        displayName: sandbox.displayName,
-        nationalId: sandbox.nationalId,
-      });
+    setSubmittingLogin(true);
+    try {
+      const user = await login(normalized, s.password, role);
       updateRole(role, (cur) => ({ ...cur, errors: {}, notice: null }));
-      onSuccess({
-        phone: sandbox.phone,
-        role: sandbox.role,
-        displayName: sandbox.displayName,
-        nationalId: sandbox.nationalId,
-      });
-      return;
+      onSuccess(user);
+    } catch (error) {
+      fail({ form: error instanceof Error ? error.message : "اتصال به سرور برقرار نیست" });
+    } finally {
+      setSubmittingLogin(false);
     }
-
-    // ۲) حساب ثبت‌نام‌شده در همین نشست؟
-    const registered = registeredUsers.find((entry) => entry.phone === normalized && entry.role === role);
-    if (registered) {
-      if (registered.password !== s.password) {
-        fail({ password: "رمز عبور نادرست است" });
-        return;
-      }
-      login({ ...registered, role: registered.role }, "registered");
-      updateRole(role, (cur) => ({ ...cur, errors: {}, notice: null }));
-      onSuccess({ ...registered, role: registered.role });
-      return;
-    }
-
-    // ۳) حساب Sandbox با نقش دیگر؟ — پیام صادقانه
-    if (sandbox && sandbox.role !== role) {
-      fail({
-        form: "این شماره متعلق به حسابی با نقش دیگری است. برای ورود با این شماره، از صفحه خانه کارت نقش درست را انتخاب کنید.",
-      });
-      return;
-    }
-
-    fail({
-      form: "حسابی با این شماره در نقش انتخابی یافت نشد. با تب «ثبت‌نام مستقیم» حساب خود را بسازید.",
-    });
-  }, [role, roleStates, registeredUsers, sandboxPasswordOverrides, login, onSuccess, updateRole]);
+  }, [role, roleStates, login, onSuccess, updateRole]);
 
   /* ── ثبت‌نام مستقیم ── */
   const setNationalId = useCallback(
@@ -431,7 +395,7 @@ export function useAuthForm(
   const isInstaller = role === "installer";
   const isShop = role === "shop";
 
-  const handleRegister = useCallback(() => {
+  const handleRegister = useCallback(async () => {
     const s = roleStates[role] ?? createEmptyRoleState();
     const fail = (errors: AuthFormErrors) =>
       updateRole(role, (cur) => ({ ...cur, errors, notice: null }));
@@ -478,17 +442,17 @@ export function useAuthForm(
 
     const normalizedNationalId = s.nationalId.replace(/\D/g, "");
 
-    const displayName = isShop
-      ? s.shopName.trim()
-      : `${s.firstName.trim()} ${s.lastName.trim()}`;
-
-    const created: SessionUser = {
+    const payload: RegisterPayload = {
+      role: isInstaller ? "installer" : isShop ? "shop" : "customer",
       phone: normalized,
-      role,
-      displayName,
+      password: s.regPassword,
+      firstName: s.firstName.trim(),
+      lastName: s.lastName.trim(),
       nationalId: normalizedNationalId,
+      isTest: s.testMode,
       ...(isInstaller
         ? {
+            specialtyKeys: [...s.specialtyKeys],
             mainTrade: s.mainTrade,
             secondaryTrades: [...s.secondaryTrades],
             experience: s.experience.trim(),
@@ -497,57 +461,17 @@ export function useAuthForm(
       ...(isShop ? { shopName: s.shopName.trim() } : {}),
     };
 
-    // ── قانون یکتایی کد ملی به‌ازای هر نقش (دستور مالک) + محیط آزمایشی بیلد 011 ──
-    if (isNationalIdTaken(role, normalizedNationalId)) {
-      // ۱) حساب ثابت Sandbox؟ — همیشه محافظت‌شده؛ هرگز جایگزین نمی‌شود
-      const sandboxNid = SANDBOX_ACCOUNTS.some(
-        (account) => account.role === role && account.nationalId === normalizedNationalId,
-      );
-      if (sandboxNid) {
-        fail({ nationalId: "این کد ملی متعلق به حساب ثابت Sandbox است؛ کد ملی دیگری وارد کنید" });
-        return;
-      }
-
-      // ۲) حساب ثبت‌نام‌شده همین نشست؟ — در حالت آزمایشی جایگزین می‌شود
-      const registeredConflict = registeredUsers.some(
-        (entry) =>
-          entry.role === role &&
-          ((entry.nationalId ?? "") === normalizedNationalId || entry.phone === normalized),
-      );
-      if (registeredConflict && !s.testMode) {
-        fail({ nationalId: "این کد ملی قبلاً در سیستم ثبت شده است" });
-        return;
-      }
-      if (registeredConflict && s.testMode) {
-        replaceRegisteredUser(created);
-        updateRole(role, (cur) => ({ ...cur, errors: {}, notice: null }));
-        onSuccess(created);
-        return;
-      }
-
-      fail({ nationalId: "این کد ملی قبلاً در سیستم ثبت شده است" });
-      return;
-    }
-
-    // شماره موبایل تکراری در همان نقش هم در حالت آزمایشی جایگزین می‌شود
-    const phoneConflict = registeredUsers.some(
-      (entry) => entry.role === role && entry.phone === normalized,
-    );
-    if (phoneConflict && !s.testMode) {
-      fail({ phone: "این شماره قبلاً برای همین نقش ثبت شده است" });
-      return;
-    }
-    if (phoneConflict && s.testMode) {
-      replaceRegisteredUser(created);
+    setSubmittingRegister(true);
+    try {
+      const user = await register(payload);
       updateRole(role, (cur) => ({ ...cur, errors: {}, notice: null }));
-      onSuccess(created);
-      return;
+      onSuccess(user);
+    } catch (error) {
+      fail({ form: error instanceof Error ? error.message : "اتصال به سرور برقرار نیست" });
+    } finally {
+      setSubmittingRegister(false);
     }
-
-    register(created);
-    updateRole(role, (cur) => ({ ...cur, errors: {}, notice: null }));
-    onSuccess(created);
-  }, [role, roleStates, isInstaller, isShop, registeredUsers, isNationalIdTaken, register, replaceRegisteredUser, onSuccess, updateRole]);
+  }, [role, roleStates, isInstaller, isShop, register, onSuccess, updateRole]);
 
   const clearErrors = useCallback(
     () => updateRole(role, (cur) => ({ ...cur, errors: {} })),
@@ -560,6 +484,7 @@ export function useAuthForm(
     setPhone,
     setPassword,
     handleLogin,
+    submittingLogin,
     registerStep: state.registerStep,
     firstName: state.firstName,
     lastName: state.lastName,
@@ -582,6 +507,7 @@ export function useAuthForm(
     setMainTrade,
     toggleSecondaryTrade,
     handleRegister,
+    submittingRegister,
     testMode: state.testMode,
     setTestMode,
     errors: state.errors,

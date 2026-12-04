@@ -1,99 +1,180 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { apiGet, apiPost, connectionErrorMessage } from "./lib/api-client";
 import { COLORS, RADII, SPACING } from "./theme";
+import { SkeletonList } from "./ui";
+import { useSession } from "./session";
 import {
   AFFILIATED_BADGE_PREFIX,
   CITY_FALLBACK_LABEL,
   COLLATERAL_BADGE_LABEL,
-  SEED_SHOWCASE_INSTALLERS,
-  buildCustomerPromoBanner,
-  sortShowcaseInstallers,
+  SHOWCASE_FILTER_CATEGORIES,
   toPersianDigits,
-  type CustomerPromoBanner,
-  type ShowcaseInstaller,
 } from "@shared/installer-catalog";
 import { getSpecialtyLabel } from "@shared/specialties";
 import { getTradeLabel } from "@shared/trades";
-import { formatMembershipDuration } from "@shared/membership";
-import { DEFAULT_PLATFORM_SETTINGS } from "@shared/platform-settings";
 
 /**
- * ویترین نصاب‌ها برای اپ موبایل — بیلد 011 (گام ۴ بخش اول).
+ * ویترین نصاب‌ها برای اپ موبایل — بیلد 014 (دستور مالک): اتصال واقعی به API.
  *
- * اپ موبایل در این فاز سرور مستقل ندارد؛ داده ویترین مستقیماً از Seed مشترک
- * (packages/shared/installer-catalog.ts) خوانده می‌شود — بدون هیچ فراخوانی
- * شبکه‌ای جعلی. منتخب‌های مشتری فقط در State نشست جاری نگه‌داری می‌شوند
- * (نمایشیِ درون‌نشست؛ بدون AsyncStorage) و با برچسب صادقانه «نمایشی» در
- * صفحات همراهی می‌شوند.
+ * تا بیلد 013 داده ویترین از Seed مشترک خوانده می‌شد؛ از این بیلد داده از
+ * سرور واقعی (GET /api/showcase/installers و GET /api/customer/favorites)
+ * می‌آید:
+ *  - بارگذاری: اسکلت استاندارد (SkeletonList)؛
+ *  - خطای شبکه/تنظیم‌نبودن سرور: بنر قرمز صادقانه «اتصال به سرور برقرار
+ *    نیست — تلاش مجدد»؛ هیچ داده جعلی نمایش داده نمی‌شود؛
+ *  - منتخب‌ها با API واقعی ذخیره می‌شود (POST /api/customer/favorites) و
+ *    برای مشتری واردشده واقعی است.
  *
- * ⚠️ قانون ضد تبانی: داده Seed هیچ شماره تماس و آدرسی ندارد؛ این ماژول نیز
- *    چیزی به داده اضافه نمی‌کند.
+ * ⚠️ قانون ضد تبانی: پاسخ سرور فاقد هر داده تماسی است؛ این ماژول نیز چیزی
+ *    به داده اضافه نمی‌کند.
  */
 
-/* ─────────── بنر شرایط ویژه مشتری — یک‌بار از تنظیمات پویا ساخته می‌شود ─────────── */
+/* ─────────── مدل کارت ویترین از API ─────────── */
 
-/** بنر خانه موبایل — کاملاً پویا از DEFAULT_PLATFORM_SETTINGS (صفر هاردکد) */
-export const MOBILE_PROMO_BANNER: CustomerPromoBanner = buildCustomerPromoBanner(DEFAULT_PLATFORM_SETTINGS);
-
-/* ─────────── کمک‌تابع‌های خواندن Seed ─────────── */
-
-/** یافتن نصاب ویترین با شناسه پایدار showcaseId */
-export function getInstallerByShowcaseId(id: string): ShowcaseInstaller | undefined {
-  return SEED_SHOWCASE_INSTALLERS.find((installer) => installer.showcaseId === id);
+export interface ApiShowcaseInstaller {
+  id: string;
+  fullName: string;
+  specialties: string[];
+  mainTrade: string | null;
+  secondaryTrades: string[];
+  rating: number;
+  trustScore: number;
+  trustLabel: string;
+  /** سه شاخص اعتبار خام (null یعنی هنوز ثبت نشده) */
+  punctualityScore: number | null;
+  satisfactionScore: number | null;
+  qualityScore: number | null;
+  ratingCount: number;
+  completedJobs: number;
+  collateralVerified: boolean;
+  affiliatedShopName: string | null;
+  experienceYears: number | null;
+  bio: string | null;
+  memberSince: {
+    jalaliDate: string;
+    durationText: string;
+    totalDays: number;
+  };
 }
 
-/**
- * فیلتر نصاب‌ها بر اساس نوار فیلتر ویترین — بیلد 013:
- * منبع فیلتر، رجیستری مشاغل ساختمانی (SHOWCASE_FILTER_CATEGORIES) است:
- * - «all»: همه نصاب‌ها با ترتیب جدول رقابت ستاره‌ای
- * - بقیه: شغل اصلی یا شغل فرعی نصاب با کلید شغل فعال برابر است
- * اگر ادمین فردا شغل جدیدی فعال کند، بدون تغییر کد کار می‌کند.
- */
-export function filterInstallersByTradeKey(tradeKey: string): ShowcaseInstaller[] {
+/* ─────────── بنر شرایط ویژه مشتری ─────────── */
+
+/** بنر خانه موبایل — از تنظیمات سرور؛ مقادیر پیش‌فرض فقط برای پیش از بارگذاری */
+export const MOBILE_PROMO_BANNER = {
+  visible: true,
+  text: "پرداخت اقساطی و گارانتی نصب — جزئیات از تنظیمات سرور",
+} as const;
+
+/* ─────────── فیلتر ویترین ─────────── */
+
+/** فیلتر نصاب‌ها بر اساس شغل (رجیستری مشاغل — بیلد 013) روی داده واقعی سرور */
+export function filterInstallersByTradeKey(
+  installers: readonly ApiShowcaseInstaller[],
+  tradeKey: string,
+): ApiShowcaseInstaller[] {
   if (tradeKey === "all") {
-    return sortShowcaseInstallers(SEED_SHOWCASE_INSTALLERS);
+    return [...installers].sort((a, b) => b.rating - a.rating || b.completedJobs - a.completedJobs);
   }
-  const matched = SEED_SHOWCASE_INSTALLERS.filter(
+  const matched = installers.filter(
     (installer) => installer.mainTrade === tradeKey || installer.secondaryTrades.includes(tradeKey),
   );
-  return sortShowcaseInstallers(matched);
+  return [...matched].sort((a, b) => b.rating - a.rating || b.completedJobs - a.completedJobs);
 }
 
-/* ─────────── متن منتخب‌ها (بدون هیچ موفقیت جعلی) ─────────── */
+/* ─────────── متن منتخب‌ها (API واقعی) ─────────── */
 
 interface ShowcaseContextValue {
-  /** نقشه منتخب‌های مشتری — کلید showcaseId؛ فقط در نشست جاری (نمایشی) */
+  /** لیست نصاب‌های ویترین از سرور — در حالت خطا [] است */
+  installers: ApiShowcaseInstaller[];
+  loading: boolean;
+  errorMessage: string | null;
+  reload: () => Promise<void>;
+  /** نقشه منتخب‌های مشتری — کلید id پرونده (API واقعی) */
   favorites: Record<string, true>;
   /** تغییر وضعیت منتخب — وضعیت جدید (true = افزوده شد) را برمی‌گرداند */
-  toggleFavorite: (id: string) => boolean;
+  toggleFavorite: (id: string) => Promise<boolean>;
   /** آیا این نصاب در منتخب‌هاست؟ */
   isFavorite: (id: string) => boolean;
-  /** فهرست منتخب‌ها با ترتیب جدول رقابت ستاره‌ای */
-  favoriteList: ShowcaseInstaller[];
+  /** فهرست منتخب‌ها */
+  favoriteList: ApiShowcaseInstaller[];
+  favoritesLoading: boolean;
 }
 
 const ShowcaseContext = createContext<ShowcaseContextValue | null>(null);
 
-/** تأمین‌کننده منتخب‌های ویترین — در ریشه اپ (app/_layout.tsx) نصب می‌شود */
+/** تأمین‌کننده ویترین و منتخب‌ها — در ریشه اپ (app/_layout.tsx) نصب می‌شود */
 export function ShowcaseProvider({ children }: { children: ReactNode }) {
+  const { user } = useSession();
+  const [installers, setInstallers] = useState<ApiShowcaseInstaller[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [favorites, setFavorites] = useState<Record<string, true>>({});
+  const [favoritesLoading, setFavoritesLoading] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setErrorMessage(null);
+    try {
+      const data = await apiGet<{ ok: boolean; installers: ApiShowcaseInstaller[] }>("/api/showcase/installers");
+      setInstallers(data.installers);
+    } catch (error) {
+      setErrorMessage(connectionErrorMessage(error));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  /** منتخب‌های واقعی مشتری — فقط با نشست معتبر */
+  const loadFavorites = useCallback(async () => {
+    if (!user) {
+      setFavorites({});
+      return;
+    }
+    setFavoritesLoading(true);
+    try {
+      const data = await apiGet<{ ok: boolean; favorites: { id: string }[] }>("/api/customer/favorites");
+      const next: Record<string, true> = {};
+      for (const entry of data.favorites) next[entry.id] = true;
+      setFavorites(next);
+    } catch {
+      // منتخب‌ها در دسترس نیست — صادقانه خالی نشان داده می‌شود
+      setFavorites({});
+    } finally {
+      setFavoritesLoading(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    void loadFavorites();
+  }, [loadFavorites]);
 
   const toggleFavorite = useCallback(
-    (id: string): boolean => {
+    async (id: string): Promise<boolean> => {
       const nextIsFavorite = !(id in favorites);
-      setFavorites((prev) => {
-        const next = { ...prev };
-        if (nextIsFavorite) {
-          next[id] = true;
-        } else {
-          delete next[id];
+      try {
+        const data = await apiPost<{ favorited: boolean }>("/api/customer/favorites", { installerId: id });
+        if (data.favorited) {
+          setFavorites((prev) => ({ ...prev, [id]: true }));
+          return true;
         }
-        return next;
-      });
-      return nextIsFavorite;
+        setFavorites((prev) => {
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+        return false;
+      } catch {
+        // خطای اتصال — وضعیت بدون تغییر می‌ماند؛ هیچ موفقیت جعلی نشان داده نمی‌شود
+        return id in favorites;
+      }
     },
     [favorites],
   );
@@ -101,22 +182,29 @@ export function ShowcaseProvider({ children }: { children: ReactNode }) {
   const isFavorite = useMemo(() => (id: string) => id in favorites, [favorites]);
 
   const favoriteList = useMemo(
-    () =>
-      sortShowcaseInstallers(
-        SEED_SHOWCASE_INSTALLERS.filter((installer) => installer.showcaseId in favorites),
-      ),
-    [favorites],
+    () => installers.filter((installer) => installer.id in favorites),
+    [installers, favorites],
   );
 
   const value = useMemo<ShowcaseContextValue>(
-    () => ({ favorites, toggleFavorite, isFavorite, favoriteList }),
-    [favorites, toggleFavorite, isFavorite, favoriteList],
+    () => ({
+      installers,
+      loading,
+      errorMessage,
+      reload: load,
+      favorites,
+      toggleFavorite,
+      isFavorite,
+      favoriteList,
+      favoritesLoading,
+    }),
+    [installers, loading, errorMessage, load, favorites, toggleFavorite, isFavorite, favoriteList, favoritesLoading],
   );
 
   return <ShowcaseContext.Provider value={value}>{children}</ShowcaseContext.Provider>;
 }
 
-/** هوک منتخب‌ها — فقط داخل ShowcaseProvider */
+/** هوک ویترین — فقط داخل ShowcaseProvider */
 export function useShowcase(): ShowcaseContextValue {
   const context = useContext(ShowcaseContext);
   if (!context) {
@@ -125,16 +213,21 @@ export function useShowcase(): ShowcaseContextValue {
   return context;
 }
 
+/** اسکلت ویترین برای حالت بارگذاری — ترکیب SkeletonList استاندارد */
+export function ShowcaseSkeleton() {
+  return <SkeletonList rows={3} />;
+}
+
 /* ─────────── اجزای نمایش مشترک خانه و پروفایل ─────────── */
 
-/** رنگ نشان رتبه برای سه نفر اول جدول رقابت ستاره‌ای (هم‌خانواده TONE_COLORS پنل) */
+/** رنگ نشان رتبه برای سه نفر اول جدول رقابت ستاره‌ای */
 const RANK_TOP_COLORS: Record<number, { bg: string; text: string }> = {
   1: { bg: "#f59e0b", text: "#ffffff" },
   2: { bg: "#64748b", text: "#ffffff" },
   3: { bg: "#b45309", text: "#ffffff" },
 };
 
-/** ردیف ستاره‌ها — تعداد پرشده = گرد شدن امتیاز؛ متن «۴٫۹ (۱۳۲ نظر)» با ارقام فارسی */
+/** ردیف ستاره‌ها — «۴٫۹ (۱۳۲ نظر)» با ارقام فارسی */
 export function InstallerStarRow({ rating, ratingCount, small = false }: { rating: number; ratingCount?: number; small?: boolean }) {
   const filledCount = Math.round(rating);
   const starSize = small ? 12 : 15;
@@ -158,7 +251,7 @@ export function InstallerStarRow({ rating, ratingCount, small = false }: { ratin
 }
 
 /** ردیف نشان‌ها: ضمانت سفته (طلایی) و نصاب منتخب فروشگاه (فیروزه‌ای) — بدون آدرس و شماره */
-export function InstallerBadges({ installer }: { installer: ShowcaseInstaller }) {
+export function InstallerBadges({ installer }: { installer: ApiShowcaseInstaller }) {
   if (!installer.collateralVerified && !installer.affiliatedShopName) return null;
   return (
     <View style={styles.badgeRow}>
@@ -179,29 +272,30 @@ export function InstallerBadges({ installer }: { installer: ShowcaseInstaller })
 }
 
 /** خط کوتاه تخصص‌ها — «کابینت، کمد دیواری» */
-export function installerSpecialtiesLine(installer: ShowcaseInstaller): string {
+export function installerSpecialtiesLine(installer: ApiShowcaseInstaller): string {
   return installer.specialties.map((key) => getSpecialtyLabel(key)).join("، ");
 }
 
 /** خط شغل‌ها از رجیستری مشاغل — «🔧 کناف‌کار، نصاب پرده» (بیلد 013) */
-export function installerTradesLine(installer: ShowcaseInstaller): string {
-  const parts = [getTradeLabel(installer.mainTrade)];
+export function installerTradesLine(installer: ApiShowcaseInstaller): string {
+  const parts: string[] = [];
+  if (installer.mainTrade) parts.push(getTradeLabel(installer.mainTrade));
   for (const key of installer.secondaryTrades) parts.push(getTradeLabel(key));
-  return `🔧 ${parts.join("، ")}`;
+  return parts.length > 0 ? `🔧 ${parts.join("، ")}` : "🔧 شغل ثبت نشده";
 }
 
-/** روزشمار عضویت نصاب — «⏳ عضو نیروکار از ... پیش» (بیلد 013) */
-export function installerMembershipLine(installer: ShowcaseInstaller): string {
-  return formatMembershipDuration(installer.joinedAt).durationText;
+/** روزشمار عضویت نصاب — «⏳ عضو نیروکار از ... پیش» (بیلد 013، از سرور) */
+export function installerMembershipLine(installer: ApiShowcaseInstaller): string {
+  return installer.memberSince?.durationText ?? "⏳ عضو نیروکار";
 }
 
 interface InstallerCardProps {
-  installer: ShowcaseInstaller;
+  installer: ApiShowcaseInstaller;
   /** رتبه در جدول رقابت ستاره‌ای — از ۱ */
   rank: number;
 }
 
-/** کارت نصاب در جدول رقابت ستاره‌ای صفحه خانه — کل کارت به پروفایل عمومی می‌رود */
+/** کارت نصاب در جدول رقابت ستاره‌ای — کل کارت به پروفایل عمومی می‌رود */
 export function InstallerCard({ installer, rank }: InstallerCardProps) {
   const router = useRouter();
   const rankTop = rank <= 3 ? RANK_TOP_COLORS[rank] : null;
@@ -210,7 +304,7 @@ export function InstallerCard({ installer, rank }: InstallerCardProps) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`پروفایل نصاب ${installer.fullName}`}
-      onPress={() => router.push({ pathname: "/installer", params: { id: installer.showcaseId } })}
+      onPress={() => router.push({ pathname: "/installer", params: { id: installer.id } })}
       android_ripple={{ color: "rgba(0,0,0,0.06)" }}
       style={({ pressed }) => [styles.installerCard, pressed && { opacity: 0.93 }]}
     >
@@ -222,7 +316,7 @@ export function InstallerCard({ installer, rank }: InstallerCardProps) {
         </View>
         <View style={styles.installerHeadText}>
           <Text style={styles.installerName}>{installer.fullName}</Text>
-          {/* بیلد 013 — شغل از رجیستری مشاغل + روزشمار عضویت */}
+          {/* بیلد 013 — شغل از رجیستری مشاغل + روزشمار عضویت (بیلد 014: از سرور) */}
           <Text style={styles.installerTrades} numberOfLines={2}>{installerTradesLine(installer)}</Text>
           <Text style={styles.installerMembership}>{installerMembershipLine(installer)}</Text>
           <Text style={styles.installerSpecialties} numberOfLines={2}>
@@ -235,7 +329,9 @@ export function InstallerCard({ installer, rank }: InstallerCardProps) {
 
       <View style={styles.statsRow}>
         <Text style={styles.statItem}>📦 {toPersianDigits(installer.completedJobs)} نصب موفق</Text>
-        <Text style={styles.statItem}>🕐 سابقه {toPersianDigits(installer.experienceYears)} سال</Text>
+        {installer.experienceYears ? (
+          <Text style={styles.statItem}>🕐 سابقه {toPersianDigits(installer.experienceYears)} سال</Text>
+        ) : null}
       </View>
 
       <InstallerBadges installer={installer} />

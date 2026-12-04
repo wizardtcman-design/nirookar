@@ -1,47 +1,85 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, Text, View } from "react-native";
+import { useState } from "react";
 
-import { AppShell, HonestNotice, ROLE_APPEARANCE, SandboxButton, StatusChip } from "../src/ui";
+import { AppShell, ConnectionBanner, HonestNotice, ROLE_APPEARANCE, SandboxButton, SkeletonList, StatusChip } from "../src/ui";
 import { COLORS, RADII, SPACING } from "../src/theme";
-import { SANDBOX_PASSWORD, SANDBOX_ACCOUNTS, getRoleTitle, useSession, type SessionUser } from "../src/session";
+import { apiPost, connectionErrorMessage } from "../src/lib/api-client";
+import { useSession, type AppRole } from "../src/session";
 
 /**
- * صفحه «آزمایش نقش‌ها» — بیلد 006 (دستور مالک).
+ * صفحه «آزمایش نقش‌ها» — بیلد 014 (دستور مالک): ورود واقعی با API.
  *
- * دکمه‌های ورود سریع به همهٔ اکانت‌های آماده تست Sandbox (مشتری، نصاب، فروشگاه
- * و پنج مدیر) با رمز پیش‌فرض 123456 — هماهنگ با seed وب (src/server/seed.ts).
- * با هر ورود، کاربر بلافاصله به پنل اختصاصی همان نقش هدایت می‌شود.
+ * دکمه‌های ورود سریع به همه حساب‌های آماده تست (مشتری، نصاب، فروشگاه و پنج
+ * مدیر) با رمز پیش‌فرض 123456 — دقیقاً همان حساب‌های Seed وب. با لمس هر دکمه،
+ * POST /api/auth/mobile/login واقعی اجرا می‌شود، توکن Bearer در
+ * expo-secure-store ذخیره و کاربر به پنل اختصاصی همان نقش هدایت می‌شود.
+ *
+ * ⚠️ شفافیت: اگر سرور در دسترس نباشد، بنر قرمز صادقانه نشان داده می‌شود و
+ *    هیچ ورود جعلی انجام نمی‌شود.
  */
 
-const SECTION_ORDER = ["customer", "installer", "shop"] as const;
+const SANDBOX_PASSWORD = "123456";
 
+interface SandboxAccount {
+  phone: string;
+  role: AppRole;
+  displayName: string;
+  hint: string;
+}
+
+const SANDBOX_ACCOUNTS: readonly SandboxAccount[] = [
+  { phone: "09120000010", role: "customer", displayName: "سارا محمدی", hint: "مشتری — دریافت خدمات" },
+  { phone: "09120000101", role: "installer", displayName: "رضا کریمی", hint: "نصاب — نصاب دیوار تی‌وی (ویترین)" },
+  { phone: "09120000201", role: "shop", displayName: "انبار مرکزی دکوراسیون", hint: "فروشگاه — ۳ نصاب وابسته" },
+  { phone: "09120000203", role: "shop", displayName: "فروشگاه آریا دکور", hint: "فروشگاه — پرونده فعال" },
+  { phone: "09120000001", role: "super_admin", displayName: "مدیر کل", hint: "مدیر کل — دسترسی کامل" },
+  { phone: "09120000002", role: "ops_manager", displayName: "مدیر عملیات", hint: "مدیر عملیات — کاربران و سفارش‌ها" },
+  { phone: "09120000003", role: "finance_manager", displayName: "مدیر مالی", hint: "مدیر مالی — درآمد و تسویه" },
+  { phone: "09120000004", role: "support_specialist", displayName: "کارشناس پشتیبانی", hint: "پشتیبانی — پیگیری شکایات" },
+  { phone: "09120000005", role: "auditor", displayName: "بازرس / حسابرس", hint: "بازرس — دسترسی فقط-خواندن" },
+];
+
+const SECTION_ORDER = ["customer", "installer", "shop"] as const;
 const ADMIN_ORDER = ["super_admin", "ops_manager", "finance_manager", "support_specialist", "auditor"] as const;
 
 export default function SandboxScreen() {
   const router = useRouter();
-  const { login, clearAllRegisteredUsers } = useSession();
+  const { login, refreshProfileStatus } = useSession();
+  const [busyPhone, setBusyPhone] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  function quickLogin(account: (typeof SANDBOX_ACCOUNTS)[number]) {
-    const sessionUser: SessionUser = {
-      phone: account.phone,
-      role: account.role,
-      displayName: account.displayName,
-      nationalId: account.nationalId,
-    };
-    login(sessionUser);
-    router.replace("/panel");
+  /** ورود واقعی با سرور — POST /api/auth/mobile/login (بیلد 014) */
+  function quickLogin(account: SandboxAccount) {
+    setBusyPhone(account.phone);
+    setError(null);
+    apiPost<{ ok: boolean; token: string; role: string; user: { id: string; phone: string; displayName: string; role: string; createdAt: string } }>(
+      "/api/auth/mobile/login",
+      { phone: account.phone, password: SANDBOX_PASSWORD, role: account.role },
+    )
+      .then(async (data) => {
+        // توکن را در SecureStore ذخیره و نشست را کامل کن — با API خود login
+        await login(account.phone, SANDBOX_PASSWORD, account.role);
+        void refreshProfileStatus();
+        router.replace("/panel");
+      })
+      .catch((err) => {
+        setError(connectionErrorMessage(err));
+      })
+      .finally(() => setBusyPhone(null));
   }
 
-  const mainAccounts = SECTION_ORDER.map((role) => SANDBOX_ACCOUNTS.find((account) => account.role === role)!);
+  const mainAccounts = SECTION_ORDER.map((role) => SANDBOX_ACCOUNTS.filter((account) => account.role === role)).flat();
   const adminAccounts = ADMIN_ORDER.map((role) => SANDBOX_ACCOUNTS.find((account) => account.role === role)!);
 
   return (
     <AppShell active="sandbox" title="آزمایش نقش‌ها">
       <Text style={styles.intro}>
-        با یک لمس وارد هر نقش شوید و پنل اختصاصی آن را ببینید؛ این حساب‌ها دقیقاً همان حساب‌های Sandbox وب با رمز
-        پیش‌فرض 123456 هستند.
+        با یک لمس وارد هر نقش شوید — ورود واقعی با سرور انجام می‌شود (همان حساب‌های Seed وب با رمز پیش‌فرض 123456).
       </Text>
+
+      {error ? <ConnectionBanner message={error} onRetry={() => setError(null)} busy={busyPhone !== null} /> : null}
 
       <View style={styles.passwordBanner}>
         <Ionicons name="key-outline" size={16} color={COLORS.amberText} />
@@ -58,7 +96,7 @@ export default function SandboxScreen() {
             <SandboxButton
               key={account.phone}
               title={account.displayName}
-              hint={`${getRoleTitle(account.role)} — ${account.hint}`}
+              hint={`${account.hint}`}
               phone={account.phone}
               color={appearance.color}
               softColor={appearance.soft}
@@ -69,9 +107,10 @@ export default function SandboxScreen() {
         })}
       </View>
 
-      <Text style={styles.sectionTitle}>مدیران پلتفرم (پنل مدیریت مخفی)</Text>
+      <Text style={styles.sectionTitle}>مدیران پلتفرم (آمار واقعی سرور)</Text>
       <Text style={styles.sectionHint}>
-        ورود با هر نقش مدیریتی، داشبورد مدیریتی نمایشی را باز می‌کند — ماتریس دسترسی همان RBAC وب است.
+        ورود با هر نقش مدیریتی، داشبورد با آمار واقعی سرور (GET /api/admin/overview) را باز می‌کند — ماتریس
+        دسترسی همان RBAC وب است.
       </Text>
       <View style={styles.list}>
         {adminAccounts.map((account) => {
@@ -80,7 +119,7 @@ export default function SandboxScreen() {
             <SandboxButton
               key={account.phone}
               title={account.displayName}
-              hint={`${getRoleTitle(account.role)} — ${account.hint}`}
+              hint={`${account.hint}`}
               phone={account.phone}
               color={appearance.color}
               softColor={appearance.soft}
@@ -92,54 +131,22 @@ export default function SandboxScreen() {
       </View>
 
       <HonestNotice
-        title="حالت نمایشی"
-        body="اپ موبایل در این فاز سرور مستقل ندارد؛ حساب‌ها و داده‌های پنل‌ها سمت کلاینت شبیه‌سازی شده‌اند تا طراحی کامل قابل تست باشد. اتصال به API همان بک‌اند وب در فاز Backend اضافه می‌شود."
+        title="ورود واقعی"
+        body="همه ورودها با POST /api/auth/mobile/login واقعی انجام می‌شود؛ توکن در expo-secure-store ذخیره می‌گردد. اگر سرور در دسترس نباشد، هیچ ورود جعلی انجام نمی‌شود."
       />
 
-      {/* بیلد 011 — پاک‌سازی همه حساب‌های آزمایشی ساخته‌شده در این نشست */}
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => {
-          Alert.alert(
-            "پاک‌سازی داده‌های آزمایشی",
-            "همه حساب‌هایی که در این نشست با «ثبت‌نام مستقیم» ساخته شده‌اند پاک می‌شوند و بعد از آن می‌توانید با هر کد ملی دوباره ثبت‌نام کنید. حساب‌های ثابت Sandbox باقی می‌مانند.",
-            [
-              { text: "انصراف", style: "cancel" },
-              {
-                text: "بله، پاک کن",
-                style: "destructive",
-                onPress: () => {
-                  clearAllRegisteredUsers();
-                  router.replace("/sandbox");
-                },
-              },
-            ],
-          );
-        }}
-        style={({ pressed }) => [styles.purgeButton, pressed && { opacity: 0.85 }]}
-      >
-        <Ionicons name="trash-outline" size={16} color={COLORS.danger} />
-        <Text style={styles.purgeButtonText}>پاک‌سازی داده‌های آزمایشی این نشست</Text>
-      </Pressable>
-
-      {isAdminTip()}
-    </AppShell>
-  );
-}
-
-function isAdminTip() {
-  return (
-    <View style={styles.tipCard}>
-      <View style={styles.tipRow}>
-        <StatusChip status="INCOMPLETE" />
-        <StatusChip status="PENDING_VERIFICATION" />
-        <StatusChip status="ACTIVE" />
+      <View style={styles.tipCard}>
+        <View style={styles.tipRow}>
+          <StatusChip status="INCOMPLETE" />
+          <StatusChip status="PENDING_VERIFICATION" />
+          <StatusChip status="ACTIVE" />
+        </View>
+        <Text style={styles.tipText}>
+          نصاب و فروشگاه پس از ورود، کارت «تکمیل احراز هویت و مدارک» را می‌بینند: کد پستی ۱۰ رقمی، آدرس محرمانه، شبا
+          (الگوریتم Mod-97) و پیوست مدارک — ارسال واقعی با PUT /api/profile/documents.
+        </Text>
       </View>
-      <Text style={styles.tipText}>
-        نصاب و فروشگاه پس از ورود، کارت «تکمیل احراز هویت و مدارک» را می‌بینند: کد پستی ۱۰ رقمی، آدرس محرمانه، شبا
-        (الگوریتم Mod-97) و پیوست مدارک.
-      </Text>
-    </View>
+    </AppShell>
   );
 }
 
@@ -173,18 +180,4 @@ const styles = StyleSheet.create({
   },
   tipRow: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 8 },
   tipText: { fontSize: 11, lineHeight: 19, color: COLORS.textSecondary, textAlign: "right" },
-  /* بیلد 011 — دکمه پاک‌سازی داده‌های آزمایشی */
-  purgeButton: {
-    flexDirection: "row-reverse",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    marginTop: SPACING.md,
-    paddingVertical: 12,
-    borderRadius: RADII.md,
-    backgroundColor: "#fef2f2",
-    borderWidth: 1,
-    borderColor: "#fecaca",
-  },
-  purgeButtonText: { fontSize: 13, fontWeight: "800", color: COLORS.danger },
 });

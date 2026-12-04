@@ -1,37 +1,44 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-import { AppShell, HonestNotice, PrimaryButton } from "../src/ui";
+import { AppShell, ConnectionBanner, HonestNotice, PrimaryButton, SkeletonList } from "../src/ui";
 import { COLORS, RADII, SPACING } from "../src/theme";
 import { useSession } from "../src/session";
+import { apiGet, connectionErrorMessage } from "../src/lib/api-client";
 import {
   InstallerBadges,
   InstallerStarRow,
-  getInstallerByShowcaseId,
   installerMembershipLine,
   installerSpecialtiesLine,
   installerTradesLine,
   useShowcase,
+  type ApiShowcaseInstaller,
 } from "../src/showcase";
-import { CITY_FALLBACK_LABEL, COLLUSION_LOCK_MESSAGE, toPersianDigits } from "@shared/installer-catalog";
+import { COLLUSION_LOCK_MESSAGE, toPersianDigits } from "@shared/installer-catalog";
 import { getTradeEmoji, getTradeLabel } from "@shared/trades";
-import { calculateInstallerRating, TRUST_SCORE_FA } from "@shared/rating";
-import { DEFAULT_PLATFORM_SETTINGS } from "@shared/platform-settings";
+import { TRUST_SCORE_FA, type TrustScoreKey } from "@shared/rating";
 
 /**
- * پروفایل عمومی نصاب — بیلد 011 (گام ۴ بخش اول).
+ * پروفایل عمومی نصاب — بیلد 014: داده واقعی از سرور (GET /api/showcase/installers/[id]).
  *
  * ویترین عمومی مشتری: نمونه‌کار، نظرات و نشان‌ها بدون هیچ داده تماسی.
  *
  * ⚠️ قفل ضد تبانی (دستور مالک): شماره تماس و آدرس نصاب هرگز در این صفحه
  *    نمایش داده نمی‌شود؛ متن قفل COLLUSION_LOCK_MESSAGE فقط پس از ثبت سفارش
  *    و پرداخت امانی باز می‌شود.
- *
- * ⚠️ شفافیت: دکمه «درخواست نصب» هیچ موفقیتی جعلی نشان نمی‌دهد — ثبت درخواست
- *    در گام ۵ فعال می‌شود (نقشه راه تأییدشده).
  */
+
+/** پروفایل عمومی کامل از سرور — هم‌ساخت ShowcaseInstallerProfile وب */
+interface InstallerProfileData extends ApiShowcaseInstaller {
+  workHistory: string;
+  portfolio: { id: string; title: string; description: string; tradeId: string | null; imageUrl: string | null; imageKb: number | null }[];
+  reviews: { id: string; authorName: string; rating: number; text: string }[];
+  warrantyEnabled: boolean;
+  warrantyMonths: number | null;
+  cityLabel: string;
+}
 
 export default function InstallerScreen() {
   const router = useRouter();
@@ -41,49 +48,71 @@ export default function InstallerScreen() {
 
   const [orderNotice, setOrderNotice] = useState(false);
   const [loginHint, setLoginHint] = useState(false);
+  const [profile, setProfile] = useState<InstallerProfileData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const installer = getInstallerByShowcaseId(String(id ?? ""));
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await apiGet<{ ok: boolean } & InstallerProfileData>(
+        `/api/showcase/installers/${encodeURIComponent(String(id ?? ""))}`,
+      );
+      setProfile(data);
+    } catch (err) {
+      setError(connectionErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
 
-  if (!installer) {
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (loading) {
     return (
       <AppShell active="home" title="پروفایل نصاب">
-        <View style={styles.notFoundCard}>
-          <Ionicons name="search-outline" size={28} color={COLORS.textMuted} />
-          <Text style={styles.notFoundText}>نصاب یافت نشد</Text>
-          <Text style={styles.notFoundHint}>این نصاب ممکن است از ویترین حذف شده باشد.</Text>
-          <PrimaryButton label="بازگشت به خانه" onPress={() => router.replace("/")} />
-        </View>
+        <SkeletonList rows={3} />
+      </AppShell>
+    );
+  }
+
+  if (error || !profile) {
+    return (
+      <AppShell active="home" title="پروفایل نصاب">
+        {error ? (
+          <ConnectionBanner message={error} onRetry={() => void load()} busy={loading} />
+        ) : (
+          <View style={styles.notFoundCard}>
+            <Ionicons name="search-outline" size={28} color={COLORS.textMuted} />
+            <Text style={styles.notFoundText}>نصاب یافت نشد</Text>
+            <Text style={styles.notFoundHint}>این نصاب ممکن است از ویترین حذف شده باشد.</Text>
+            <PrimaryButton label="بازگشت به خانه" onPress={() => router.replace("/")} />
+          </View>
+        )}
       </AppShell>
     );
   }
 
   const isCustomer = user?.role === "customer";
-  const favorite = isFavorite(installer.showcaseId);
+  const favorite = isFavorite(profile.id);
 
-  // بیلد 013 — ستاره و شاخص‌های اعتبار با موتور مشترک و تنظیمات پلتفرم
-  const trustRating = calculateInstallerRating(
-    {
-      punctualityScore: installer.punctualityScore,
-      satisfactionScore: installer.satisfactionScore,
-      qualityScore: installer.qualityScore,
-    },
-    DEFAULT_PLATFORM_SETTINGS,
-  );
+  // شاخص‌های اعتبار واقعی از موتور رتبه‌بندی سرور
   const trustItems = [
-    { key: TRUST_SCORE_FA.punctuality, value: installer.punctualityScore },
-    { key: TRUST_SCORE_FA.satisfaction, value: installer.satisfactionScore },
-    { key: TRUST_SCORE_FA.quality, value: installer.qualityScore },
+    { key: TRUST_SCORE_FA.punctuality, value: profile.punctualityScore ?? 0 },
+    { key: TRUST_SCORE_FA.satisfaction, value: profile.satisfactionScore ?? 0 },
+    { key: TRUST_SCORE_FA.quality, value: profile.qualityScore ?? 0 },
   ] as const;
 
-  // گارانتی نصب — کاملاً پویا از تنظیمات پلتفرم؛ هیچ ماه هاردکد نشده است
-  const warrantyMonths = DEFAULT_PLATFORM_SETTINGS.warrantyCategories.length
-    ? Math.max(...DEFAULT_PLATFORM_SETTINGS.warrantyCategories.map((category) => category.months))
-    : null;
-  const warrantyText = !DEFAULT_PLATFORM_SETTINGS.warrantyEnabled
-    ? null
-    : warrantyMonths && warrantyMonths > 0
-      ? `گارانتی نصب تا ${toPersianDigits(warrantyMonths)} ماه`
-      : "گارانتی نصب طبق تنظیمات پلتفرم";
+  // گارانتی نصب — پویا از تنظیمات سرور (بیلد 014)
+  const warrantyText =
+    profile.warrantyEnabled && profile.warrantyMonths && profile.warrantyMonths > 0
+      ? `گارانتی نصب تا ${toPersianDigits(profile.warrantyMonths)} ماه`
+      : profile.warrantyEnabled
+        ? "گارانتی نصب طبق تنظیمات پلتفرم"
+        : null;
 
   const handleOrderPress = () => {
     // هیچ سفارش جعلی ثبت نمی‌شود — فقط اعلان صادقانه نقشه راه نمایش داده می‌شود
@@ -95,33 +124,33 @@ export default function InstallerScreen() {
       setLoginHint(true);
       return;
     }
-    toggleFavorite(installer.showcaseId);
+    void toggleFavorite(profile.id);
   };
 
   return (
-    <AppShell active="home" title={installer.fullName}>
-      {/* ۱) کارت معرفی */}
+    <AppShell active="home" title={profile.fullName}>
+      {/* ۱) کارت معرفی — داده واقعی سرور */}
       <View style={styles.headerCard}>
         <View style={styles.avatarWrap}>
           <Ionicons name="person" size={30} color={COLORS.navy} />
         </View>
-        <Text style={styles.fullName}>{installer.fullName}</Text>
-        {/* بیلد 013 — شغل از رجیستری مشاغل */}
-        <Text style={styles.tradesLine}>{installerTradesLine(installer)}</Text>
-        {/* بیلد 013 — روزشمار عضویت */}
-        <Text style={styles.membershipLine}>{installerMembershipLine(installer)}</Text>
-        <Text style={styles.specialtiesLine}>{installerSpecialtiesLine(installer)}</Text>
-        <InstallerStarRow rating={trustRating.stars} ratingCount={installer.ratingCount} />
+        <Text style={styles.fullName}>{profile.fullName}</Text>
+        <Text style={styles.tradesLine}>{installerTradesLine(profile)}</Text>
+        <Text style={styles.membershipLine}>{installerMembershipLine(profile)}</Text>
+        <Text style={styles.specialtiesLine}>{installerSpecialtiesLine(profile)}</Text>
+        <InstallerStarRow rating={profile.rating} ratingCount={profile.ratingCount} />
         <View style={styles.headerStatsRow}>
-          <Text style={styles.headerStat}>📦 {toPersianDigits(installer.completedJobs)} نصب موفق</Text>
-          <Text style={styles.headerStat}>🕐 سابقه {toPersianDigits(installer.experienceYears)} سال</Text>
-          <Text style={styles.headerStat}>📍 {CITY_FALLBACK_LABEL}</Text>
+          <Text style={styles.headerStat}>📦 {toPersianDigits(profile.completedJobs)} نصب موفق</Text>
+          {profile.experienceYears ? (
+            <Text style={styles.headerStat}>🕐 سابقه {toPersianDigits(profile.experienceYears)} سال</Text>
+          ) : null}
+          <Text style={styles.headerStat}>📍 {profile.cityLabel}</Text>
         </View>
       </View>
 
       {/* ۲) نشان ضمانت سفته + نصاب منتخب فروشگاه */}
       <View style={styles.badgesWrap}>
-        <InstallerBadges installer={installer} />
+        <InstallerBadges installer={profile} />
       </View>
 
       {/* ۳) درباره نصاب — بدون هیچ شماره و آدرس */}
@@ -130,19 +159,21 @@ export default function InstallerScreen() {
           <Ionicons name="document-text-outline" size={16} color={COLORS.navy} />
           <Text style={styles.sectionTitle}>درباره نصاب</Text>
         </View>
-        <Text style={styles.bioText}>{installer.bio}</Text>
-        <Text style={styles.bioWorkNote}>
-          سابقه کار: {toPersianDigits(installer.experienceYears)} سال فعالیت حرفه‌ای در نصب و دکوراسیون داخلی.
-        </Text>
+        <Text style={styles.bioText}>{profile.bio ?? profile.workHistory ?? "بیوگرافی ثبت نشده است."}</Text>
+        {profile.experienceYears ? (
+          <Text style={styles.bioWorkNote}>
+            سابقه کار: {toPersianDigits(profile.experienceYears)} سال فعالیت حرفه‌ای در نصب و دکوراسیون داخلی.
+          </Text>
+        ) : null}
       </View>
 
-      {/* ۳-ب) شاخص‌های اعتبار — Trust Score Engine (بیلد 013) */}
+      {/* ۳-ب) شاخص‌های اعتبار — داده واقعی موتور رتبه‌بندی سرور */}
       <View style={styles.sectionCard}>
         <View style={styles.sectionHeaderRow}>
           <Ionicons name="star" size={16} color="#f59e0b" />
           <Text style={styles.sectionTitle}>شاخص‌های اعتبار</Text>
           <Text style={styles.trustScoreBadge}>
-            {trustRating.label} — {toPersianDigits(trustRating.score)} از ۱۰۰
+            {profile.trustLabel} — {toPersianDigits(profile.trustScore)} از ۱۰۰
           </Text>
         </View>
         <View style={styles.trustBars}>
@@ -171,7 +202,7 @@ export default function InstallerScreen() {
         <Text style={styles.collusionLockSecretLine}>🔒 آدرس و شماره تماس نصاب محرمانه است</Text>
       </View>
 
-      {/* ۵) خط گارانتی — پویا از تنظیمات پلتفرم */}
+      {/* ۵) خط گارانتی — پویا از تنظیمات سرور */}
       {warrantyText ? (
         <View style={styles.warrantyRow}>
           <Ionicons name="checkmark-circle" size={16} color={COLORS.tealDark} />
@@ -179,55 +210,63 @@ export default function InstallerScreen() {
         </View>
       ) : null}
 
-      {/* ۶) نمونه‌کارها — گالری واقعی با تصاویر فشرده‌شده ۲۰۰KB (بیلد 013) */}
+      {/* ۶) نمونه‌کارها — گالری واقعی از سرور (بیلد 014) */}
       <View style={styles.sectionCard}>
         <View style={styles.sectionHeaderRow}>
           <Ionicons name="images-outline" size={16} color={COLORS.navy} />
           <Text style={styles.sectionTitle}>نمونه‌کارها</Text>
         </View>
-        <View style={styles.portfolioList}>
-          {installer.portfolio.map((item) => (
-            <View key={item.title} style={styles.portfolioItem}>
-              {item.imageUrl ? (
-                <Image source={{ uri: item.imageUrl }} style={styles.portfolioImage} resizeMode="cover" />
-              ) : (
-                <View style={styles.portfolioPlaceholder}>
-                  <Text style={styles.portfolioPlaceholderEmoji}>{getTradeEmoji(item.tradeId ?? "") || "📸"}</Text>
+        {profile.portfolio.length === 0 ? (
+          <Text style={styles.reviewText}>هنوز نمونه‌کاری ثبت نشده است.</Text>
+        ) : (
+          <View style={styles.portfolioList}>
+            {profile.portfolio.map((item) => (
+              <View key={item.id} style={styles.portfolioItem}>
+                {item.imageUrl ? (
+                  <Image source={{ uri: item.imageUrl }} style={styles.portfolioImage} resizeMode="cover" />
+                ) : (
+                  <View style={styles.portfolioPlaceholder}>
+                    <Text style={styles.portfolioPlaceholderEmoji}>{getTradeEmoji(item.tradeId ?? "") || "📸"}</Text>
+                  </View>
+                )}
+                <View style={styles.portfolioBody}>
+                  <View style={styles.portfolioHeadRow}>
+                    <Text style={styles.portfolioTitle}>{item.title}</Text>
+                    {item.tradeId ? (
+                      <Text style={styles.portfolioTrade}>
+                        {getTradeEmoji(item.tradeId)} {getTradeLabel(item.tradeId)}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <Text style={styles.portfolioDescription}>{item.description}</Text>
                 </View>
-              )}
-              <View style={styles.portfolioBody}>
-                <View style={styles.portfolioHeadRow}>
-                  <Text style={styles.portfolioTitle}>{item.title}</Text>
-                  {item.tradeId ? (
-                    <Text style={styles.portfolioTrade}>
-                      {getTradeEmoji(item.tradeId)} {getTradeLabel(item.tradeId)}
-                    </Text>
-                  ) : null}
-                </View>
-                <Text style={styles.portfolioDescription}>{item.description}</Text>
               </View>
-            </View>
-          ))}
-        </View>
+            ))}
+          </View>
+        )}
       </View>
 
-      {/* ۷) نظرات مشتریان قبلی */}
+      {/* ۷) نظرات مشتریان قبلی — از سرور */}
       <View style={styles.sectionCard}>
         <View style={styles.sectionHeaderRow}>
           <Ionicons name="chatbubble-ellipses-outline" size={16} color={COLORS.navy} />
           <Text style={styles.sectionTitle}>نظرات مشتریان قبلی</Text>
         </View>
-        <View style={styles.reviewList}>
-          {installer.reviews.map((review) => (
-            <View key={review.authorName} style={styles.reviewItem}>
-              <View style={styles.reviewHeadRow}>
-                <Text style={styles.reviewAuthor}>{review.authorName}</Text>
-                <InstallerStarRow rating={review.rating} small />
+        {profile.reviews.length === 0 ? (
+          <Text style={styles.reviewText}>هنوز نظری ثبت نشده است.</Text>
+        ) : (
+          <View style={styles.reviewList}>
+            {profile.reviews.map((review) => (
+              <View key={review.id} style={styles.reviewItem}>
+                <View style={styles.reviewHeadRow}>
+                  <Text style={styles.reviewAuthor}>{review.authorName}</Text>
+                  <InstallerStarRow rating={review.rating} small />
+                </View>
+                <Text style={styles.reviewText}>{review.text}</Text>
               </View>
-              <Text style={styles.reviewText}>{review.text}</Text>
-            </View>
-          ))}
-        </View>
+            ))}
+          </View>
+        )}
       </View>
 
       {/* اعلان صادقانه ثبت درخواست — بدون هیچ موفقیت جعلی */}
@@ -235,7 +274,7 @@ export default function InstallerScreen() {
         <View style={styles.actionNotice}>
           <HonestNotice
             title="نقشه راه"
-            body="ثبت درخواست نصب در گام ۵ فعال می‌شود — طبق نقشه راه تأییدشده"
+            body="ثبت درخواست نصب در بیلد 015 فعال می‌شود — طبق نقشه راه تأییدشده"
           />
         </View>
       ) : null}
