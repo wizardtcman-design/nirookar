@@ -20,9 +20,24 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     include: {
       customer: { select: { displayName: true, phone: true } },
       installer: {
-        select: { displayName: true, installerProfile: { select: { fullName: true } } },
+        select: { displayName: true, phone: true, installerProfile: { select: { fullName: true } } },
       },
       events: true,
+      paymentIntents: {
+        orderBy: { createdAt: "desc" },
+        select: { id: true, amount: true, kind: true, status: true, gateway: true, refId: true, cardMask: true, createdAt: true, capturedAt: true },
+      },
+      supplementaryInvoices: {
+        orderBy: { createdAt: "desc" },
+        select: { id: true, amount: true, reason: true, status: true, createdAt: true, decidedAt: true },
+      },
+      objections: {
+        orderBy: { createdAt: "desc" },
+        select: { id: true, reason: true, status: true, createdAt: true },
+      },
+      escrowHold: {
+        select: { id: true, amountCaptured: true, amountReleased: true, status: true, platformShareAmount: true, shopShareAmount: true, installerShareAmount: true, forfeitPlatformAmount: true, forfeitInstallerAmount: true, commissionPercentSnapshot: true, shopSharePercentSnapshot: true, releasedAt: true, refundedAt: true },
+      },
     },
   });
   if (!order) {
@@ -37,9 +52,37 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
         installer: {
           displayName: order.installer?.displayName ?? null,
           fullName: order.installer?.installerProfile?.fullName ?? null,
+          phone: order.installer?.phone ?? null,
         },
       },
       "admin",
     ),
+    payments: order.paymentIntents.map((intent) => ({
+      id: intent.id,
+      amount: intent.amount,
+      kind: intent.kind,
+      status: intent.status,
+      gateway: intent.gateway,
+      refId: intent.refId,
+      cardMask: intent.cardMask,
+      createdAt: intent.createdAt.toISOString(),
+      capturedAt: intent.capturedAt?.toISOString() ?? null,
+    })),
+    supplementaryInvoices: order.supplementaryInvoices.map((invoice) => ({
+      id: invoice.id,
+      amount: invoice.amount,
+      reason: invoice.reason,
+      status: invoice.status,
+      createdAt: invoice.createdAt.toISOString(),
+      decidedAt: invoice.decidedAt?.toISOString() ?? null,
+      installerName: order.installer?.installerProfile?.fullName ?? null,
+    })),
+    objections: order.objections.map((objection) => ({
+      id: objection.id,
+      reason: objection.reason,
+      status: objection.status,
+      createdAt: objection.createdAt.toISOString(),
+    })),
+    escrowHold: order.escrowHold,
   });
 }

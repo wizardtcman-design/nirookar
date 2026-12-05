@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarCheck2, CalendarX2, Loader2, Mailbox, RefreshCw, Timer, Zap } from "lucide-react";
+import { CalendarCheck2, CalendarX2, FileText, Loader2, Mailbox, RefreshCw, Timer, Zap } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -158,6 +158,27 @@ export function ReportsSection() {
             ))}
           </ul>
         )}
+      </section>
+
+      {/* ── گزارش فاکتورهای متمم — بیلد 017 ── */}
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2 text-sm font-extrabold text-brand-navy">
+            <FileText className="size-4 text-brand-teal" aria-hidden="true" />
+            فاکتورهای متمم (بیلد 017)
+          </h2>
+          <LiveBadge />
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-xl border border-teal-200/80 bg-teal-50/60 p-4">
+            <p className="text-xl font-black text-brand-navy">{toPersianDigits(reportsData?.supplementaryReports?.totalIssued ?? 0)}</p>
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">تعداد فاکتورهای متمم صادرشده</p>
+          </div>
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4">
+            <p className="text-xl font-black text-brand-navy">{formatToman(reportsData?.supplementaryReports?.averageAmount ?? 0)}</p>
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">میانگین مبلغ متمم</p>
+          </div>
+        </div>
       </section>
 
       {/* ── گزارش قانون ۲ ساعته اولویت فروشگاه — بیلد 016 ── */}

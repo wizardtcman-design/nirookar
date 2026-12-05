@@ -34,6 +34,9 @@ export async function GET() {
     activeInstallers,
     slotsThisWeek,
     ordersTotal,
+    // ── بیلد 017 — فاکتور متمم ──
+    supplementaryTotal,
+    supplementaryAvg,
   ] = await Promise.all([
     db.priceProposal.count({ where: { createdAt: { gte: since24h } } }),
     db.priceProposal.groupBy({
@@ -52,6 +55,8 @@ export async function GET() {
       _count: { _all: true },
     }),
     db.order.count(),
+    db.supplementaryInvoice.count(),
+    db.supplementaryInvoice.aggregate({ _avg: { amount: true } }),
   ]);
 
   /* میانگین قیمت پیشنهادی هر شغل — join از Order برای tradeCode */
@@ -77,6 +82,12 @@ export async function GET() {
   const withSlots = new Set(slotsThisWeek.map((row) => row.installerId));
   const withSlotsCount = activeInstallers.filter((installer) => withSlots.has(installer.userId)).length;
 
+  /* بیلد 017 — دو گزارش جدید فاکتور متمم (دستور مالک) */
+  const supplementaryReports = {
+    totalIssued: supplementaryTotal,
+    averageAmount: Math.round(supplementaryAvg._avg.amount ?? 0),
+  };
+
   return NextResponse.json({
     ok: true,
     reports: {
@@ -97,6 +108,8 @@ export async function GET() {
         withoutSlotsThisWeek: activeInstallers.length - withSlotsCount,
       },
       ordersTotal,
+      /* بیلد 017 — فاکتور متمم */
+      supplementaryReports,
       generatedAt: new Date().toISOString(),
     },
   });

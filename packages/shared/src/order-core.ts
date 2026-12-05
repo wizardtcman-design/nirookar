@@ -71,7 +71,13 @@ export function isOrderActiveStatus(status: string): status is OrderStatus {
 
 /** لغو سفارش توسط مشتری فقط تا قبل از پذیرش نصاب ممکن است (دستور مالک بیلد 015) */
 export function canCustomerCancel(status: string): boolean {
-  return status === "AWAITING_INSTALLER";
+  // بیلد 017: مشتری تا «قبل از شروع کار» می‌تواند لغو کند — اگر امانی HELD
+  // باشد، تسویه شفاف بیعانه در مسیر لغو انجام می‌شود (بخش ۱۰ سند بیلد 017).
+  return (
+    status === "AWAITING_INSTALLER" ||
+    status === "INSTALLER_ACCEPTED" ||
+    status === "SCHEDULED"
+  );
 }
 
 /* ─────────── روش‌های قیمت‌گذاری ─────────── */
@@ -441,6 +447,21 @@ export const ORDER_EVENT_TYPES = [
   "PRIORITY_EXPIRED",
   "SLOT_ASSIGNED",
   "CANCELLED",
+  // ── بیلد 017 — پرداخت امانی ──
+  "ESCROW_HELD",
+  "IN_PROGRESS_STARTED",
+  "PHOTOS_BEFORE_UPLOADED",
+  "PHOTOS_AFTER_UPLOADED",
+  "CUSTOMER_APPROVED",
+  "AUTO_APPROVED",
+  "ESCROW_RELEASED",
+  "ESCROW_REFUNDED",
+  "WARRANTY_ISSUED",
+  "SUPPLEMENTARY_REQUESTED",
+  "SUPPLEMENTARY_APPROVED",
+  "SUPPLEMENTARY_REJECTED",
+  "OBJECTION_OPENED",
+  "CANCELLED_BY_INSTALLER",
 ] as const;
 
 export type OrderEventType = (typeof ORDER_EVENT_TYPES)[number];
@@ -457,6 +478,21 @@ export const ORDER_EVENT_FA: Record<OrderEventType, { emoji: string; label: stri
   PRIORITY_EXPIRED: { emoji: "🌐", label: "اولویت فروشگاه به پایان رسید" },
   SLOT_ASSIGNED: { emoji: "📅", label: "زمان‌بندی ثبت شد" },
   CANCELLED: { emoji: "⛔", label: "سفارش لغو شد" },
+  // ── بیلد 017 — پرداخت امانی ──
+  ESCROW_HELD: { emoji: "🔒", label: "پرداخت امانی انجام شد" },
+  IN_PROGRESS_STARTED: { emoji: "🛠️", label: "کار شروع شد" },
+  PHOTOS_BEFORE_UPLOADED: { emoji: "📸", label: "عکس‌های قبل از کار ثبت شد" },
+  PHOTOS_AFTER_UPLOADED: { emoji: "🖼️", label: "عکس‌های پایان کار ثبت شد" },
+  CUSTOMER_APPROVED: { emoji: "✅", label: "مشتری کار را تأیید کرد" },
+  AUTO_APPROVED: { emoji: "⏱️", label: "تأیید خودکار (پایان مهلت)" },
+  ESCROW_RELEASED: { emoji: "💰", label: "مبلغ امانی تسویه شد" },
+  ESCROW_REFUNDED: { emoji: "↩️", label: "مبلغ امانی بازگشت داده شد" },
+  WARRANTY_ISSUED: { emoji: "🛡️", label: "گواهی گارانتی صادر شد" },
+  SUPPLEMENTARY_REQUESTED: { emoji: "📝", label: "فاکتور متمم درخواست شد" },
+  SUPPLEMENTARY_APPROVED: { emoji: "✅", label: "فاکتور متمم تأیید شد" },
+  SUPPLEMENTARY_REJECTED: { emoji: "❌", label: "فاکتور متمم رد شد" },
+  OBJECTION_OPENED: { emoji: "⚠️", label: "اعتراض مشتری ثبت شد" },
+  CANCELLED_BY_INSTALLER: { emoji: "🚫", label: "سفارش توسط نصاب لغو شد" },
 };
 
 /** خط راهنمای ۲ ساعته پنل مشتری — نام فروشگاه پویا از تنظیمات/دیتای سفارش */
@@ -471,3 +507,159 @@ export function shopPriorityCustomerHintFA(shopName: string | null, minutes: num
 /** پیام هشدار نصاب بدون شیفت آزاد */
 export const NO_SLOT_WARNING_FA =
   "برای قبول سفارش، حداقل یک شیفت آزاد در تقویم ظرفیت داشته باشید — ابتدا از تب «تقویم ظرفیت» شیفت تعریف کنید.";
+
+/* ═══════════ بیلد 017 — پرداخت امانی (Escrow) ═══════════ */
+
+/** وضعیت امانی سفارش */
+export const ORDER_ESCROW_STATUSES = ["NONE", "HELD", "RELEASED", "REFUNDED"] as const;
+
+export type OrderEscrowStatus = (typeof ORDER_ESCROW_STATUSES)[number];
+
+/** برچسب فارسی وضعیت امانی */
+export const ORDER_ESCROW_STATUS_FA: Record<OrderEscrowStatus, string> = {
+  NONE: "بدون پرداخت امانی",
+  HELD: "در حساب امانی",
+  RELEASED: "تسویه‌شده",
+  REFUNDED: "بازگشت‌داده‌شده",
+};
+
+/** Badge وضعیت امانی — بدون آبی/ایندگو (قانون طراحی) */
+export const ORDER_ESCROW_STATUS_BADGE_CLASS: Record<OrderEscrowStatus, string> = {
+  NONE: "border-slate-200 bg-slate-50 text-slate-600",
+  HELD: "border-amber-200 bg-amber-50 text-amber-700",
+  RELEASED: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  REFUNDED: "border-rose-200 bg-rose-50 text-rose-700",
+};
+
+/** آیا حساب امانی این سفارش «باز» است (آدرس/شماره قفل‌گشایی) */
+export function isEscrowUnlocked(escrowStatus: string | null | undefined): boolean {
+  return escrowStatus === "HELD" || escrowStatus === "RELEASED";
+}
+
+/** انواع نیت پرداخت */
+export const PAYMENT_INTENT_KINDS = ["VISIT_DEPOSIT", "FINAL_SETTLEMENT", "SUPPLEMENTARY"] as const;
+export type PaymentIntentKind = (typeof PAYMENT_INTENT_KINDS)[number];
+
+export const PAYMENT_KIND_FA: Record<PaymentIntentKind, string> = {
+  VISIT_DEPOSIT: "بیعانه بازدید حضوری",
+  FINAL_SETTLEMENT: "پرداخت امانی سفارش",
+  SUPPLEMENTARY: "فاکتور متمم",
+};
+
+/** وضعیت‌های نیت پرداخت */
+export const PAYMENT_INTENT_STATUSES = ["INITIATED", "AUTHORIZED", "CAPTURED", "REFUNDED", "FAILED", "CANCELLED"] as const;
+export type PaymentIntentStatus = (typeof PAYMENT_INTENT_STATUSES)[number];
+
+export const PAYMENT_STATUS_FA: Record<PaymentIntentStatus, string> = {
+  INITIATED: "آغاز شده",
+  AUTHORIZED: "تأیید بانک",
+  CAPTURED: "پرداخت موفق",
+  REFUNDED: "بازگشت‌شده",
+  FAILED: "ناموفق",
+  CANCELLED: "لغوشده",
+};
+
+export const PAYMENT_STATUS_BADGE_CLASS: Record<PaymentIntentStatus, string> = {
+  INITIATED: "border-slate-200 bg-slate-50 text-slate-600",
+  AUTHORIZED: "border-violet-200 bg-violet-50 text-violet-700",
+  CAPTURED: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  REFUNDED: "border-rose-200 bg-rose-50 text-rose-700",
+  FAILED: "border-rose-200 bg-rose-50 text-rose-700",
+  CANCELLED: "border-slate-200 bg-slate-50 text-slate-600",
+};
+
+/** انواع دفتر تراکنش کیف پول */
+export const WALLET_LEDGER_KINDS = ["ESCROW_CREDIT", "FORFEIT_CREDIT", "WITHDRAWAL", "REFUND", "ADJUSTMENT"] as const;
+export type WalletLedgerKind = (typeof WALLET_LEDGER_KINDS)[number];
+
+export const WALLET_LEDGER_KIND_FA: Record<WalletLedgerKind, string> = {
+  ESCROW_CREDIT: "تسویه امانی سفارش",
+  FORFEIT_CREDIT: "سهم بیعانه سوخته",
+  WITHDRAWAL: "برداشت",
+  REFUND: "بازگشت وجه",
+  ADJUSTMENT: "اصلاح حساب",
+};
+
+/** انواع اعلان درون‌برنامه‌ای — بیلد 017 */
+export const NOTIFICATION_TYPES = [
+  "ESCROW_HELD",
+  "PHOTOS_BEFORE_UPLOADED",
+  "PHOTOS_AFTER_UPLOADED",
+  "APPROVAL_REMINDER_12H",
+  "AUTO_APPROVED",
+  "CUSTOMER_APPROVED",
+  "SUPPLEMENTARY_REQUESTED",
+  "SUPPLEMENTARY_APPROVED",
+  "SUPPLEMENTARY_REJECTED",
+  "WARRANTY_ISSUED",
+  "CANCELLED_BY_INSTALLER",
+  "ESCROW_REFUNDED",
+] as const;
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
+
+export const NOTIFICATION_TYPE_FA: Record<NotificationType, { emoji: string; title: string }> = {
+  ESCROW_HELD: { emoji: "🔒", title: "پرداخت امانی انجام شد" },
+  PHOTOS_BEFORE_UPLOADED: { emoji: "📸", title: "عکس‌های قبل از کار ثبت شد" },
+  PHOTOS_AFTER_UPLOADED: { emoji: "🖼️", title: "عکس‌های پایان کار ثبت شد" },
+  APPROVAL_REMINDER_12H: { emoji: "⏳", title: "یادآوری تأیید کار" },
+  AUTO_APPROVED: { emoji: "⏱️", title: "تأیید خودکار سفارش" },
+  CUSTOMER_APPROVED: { emoji: "✅", title: "مشتری کار را تأیید کرد" },
+  SUPPLEMENTARY_REQUESTED: { emoji: "📝", title: "درخواست فاکتور متمم" },
+  SUPPLEMENTARY_APPROVED: { emoji: "✅", title: "فاکتور متمم تأیید شد" },
+  SUPPLEMENTARY_REJECTED: { emoji: "❌", title: "فاکتور متمم رد شد" },
+  WARRANTY_ISSUED: { emoji: "🛡️", title: "گواهی گارانتی صادر شد" },
+  CANCELLED_BY_INSTALLER: { emoji: "🚫", title: "لغو سفارش توسط نصاب" },
+  ESCROW_REFUNDED: { emoji: "↩️", title: "بازگشت مبلغ امانی" },
+};
+
+/**
+ * قالب‌بندی شمارش معکوس مهلت تأیید — «۲۳:۱۵:۴۲» با ارقام فارسی.
+ * منبع حقیقت deadline سرور است؛ کلاینت فقط نمایش می‌دهد.
+ */
+export function formatApprovalCountdownFA(deadlineIso: string | null | undefined, now: number = Date.now()): string | null {
+  if (!deadlineIso) return null;
+  const deadline = new Date(deadlineIso).getTime();
+  const diff = deadline - now;
+  if (diff <= 0) return null;
+  const totalSeconds = Math.floor(diff / 1000);
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(h).replace(/[0-9]/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)])}:${pad(m).replace(/[0-9]/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)])}:${pad(s).replace(/[0-9]/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)])}`;
+}
+
+/** باکس شفاف‌سازی قانون امانی — صفحه پرداخت (عیناً طبق دستور مالک) */
+export const ESCROW_TRANSPARENCY_FA =
+  "🔒 مبلغ شما در حساب امانی نیروکار نگهداری می‌شود. تا زمانی که شما کار را تأیید نکنید (یا مهلت تأیید خودکار بدون پاسخ نگذرد)، این مبلغ به نصاب پرداخت نمی‌شود.";
+
+/** جمله اضافه روش بازدید حضوری — صفحه پرداخت */
+export const ESCROW_DEPOSIT_UNLOCK_FA =
+  "🔓 با این پرداخت، آدرس دقیق و شماره تماس شما برای نصاب باز می‌شود. اگر در محل توافق کردید، این مبلغ از فاکتور نهایی کسر می‌شود.";
+
+/** پیام قفل تماس مشتری ← نصاب */
+export const ESCROW_CONTACT_LOCK_INSTALLER_FA = "🔒 آدرس و شماره تماس مشتری پس از پرداخت امانی باز می‌شود";
+
+/** پیام قفل تماس نصاب ← مشتری */
+export const ESCROW_CONTACT_LOCK_CUSTOMER_FA = "🔒 شماره تماس نصاب پس از پرداخت امانی باز می‌شود";
+
+/** پیام قفل برای پنل مشتری روی کارت پرداخت */
+export const ESCROW_PAY_PROMPT_FA = "برای باز شدن آدرس و شماره تماس، پرداخت امانی را انجام دهید.";
+
+/** پیام پذیرش موفق پیشنهاد — گام بعدی صادقانه */
+export const ESCROW_NEXT_STEP_AFTER_ACCEPT_FA =
+  "مرحله بعد: پرداخت امانی برای باز شدن آدرس و شروع کار";
+
+/** هشدار نصاب بدون عکس قبل از کار (HTTP 422) */
+export const PHOTOS_BEFORE_REQUIRED_FA =
+  "بدون عکس «قبل از کار» نمی‌توانید وضعیت را به «در حال انجام» ببرید — ابتدا حداقل تعداد عکس لازم را از مودال عکس‌های قبل از کار بارگذاری کنید.";
+
+/** هشدار نصاب بدون عکس پایان کار (HTTP 422) */
+export const PHOTOS_AFTER_REQUIRED_FA =
+  "بدون عکس «پایان کار» نمی‌توانید سفارش را به «تحویل‌شده» ببرید — ابتدا حداقل تعداد عکس لازم را بارگذاری کنید.";
+
+/** برچسب رزرو صادقانه کیف پول — دکمه تسویه شبا (بیلد 019) */
+export const WALLET_PAYOUT_LOCKED_FA = "🚧 تسویه به شبا در بیلد 019 فعال می‌شود";
+
+/** محدودیت حداکثر عکس قبل/بعد هر سفارش (سقف ثبت؛ حداقل از تنظیمات) */
+export const ORDER_PHOTOS_MAX = 5;

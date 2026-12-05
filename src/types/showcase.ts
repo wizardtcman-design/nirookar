@@ -106,4 +106,19 @@ export interface CustomerWalletData {
     label: string;
     approved: boolean;
   };
+  /** بیلد 017 — تاریخچه پرداخت‌های سندباکس مشتری */
+  payments: {
+    id: string;
+    orderNumber: string;
+    amount: number;
+    kind: string;
+    status: string;
+    gateway: string;
+    refId: string | null;
+    cardMask: string | null;
+    createdAt: string;
+    capturedAt: string | null;
+  }[];
+  totalPaid: number;
+  totalRefunded: number;
 }

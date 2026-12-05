@@ -3,6 +3,7 @@ import { isOrderActiveStatus } from "@shared/order-core";
 import { db } from "@/lib/db";
 import { expireShopPriorities, expireStaleProposals } from "@/server/build016";
 import { serializeOrderCard } from "@/server/orders";
+import { runAutoApprovalSweep } from "@/server/escrow";
 import { getSessionUser } from "@/server/session";
 
 /**
@@ -22,6 +23,7 @@ export async function GET() {
 
   await expireShopPriorities();
   await expireStaleProposals();
+  await runAutoApprovalSweep();
 
   const orders = await db.order.findMany({
     where: { customerId: session.id },

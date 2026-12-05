@@ -43,7 +43,9 @@ import { AccountResetCard } from "@/components/nirookar/account-reset-card";
 import { AppTextField } from "@/components/nirookar/app-text-field";
 import { HonestNotice } from "@/components/nirookar/honest-notice";
 import { ImageUploadField } from "@/components/nirookar/image-upload-field";
+import { NotificationsBell } from "@/components/nirookar/notifications-bell";
 import { PrimaryButton } from "@/components/nirookar/primary-button";
+import { InstallerWalletTab } from "@/components/nirookar/wallet/installer-wallet-tab";
 import { useAuth } from "@/hooks/use-auth";
 import { navigateToView } from "@/lib/navigation";
 import { installerApi, type PortfolioItemData } from "@/services/installer-api";
@@ -62,7 +64,7 @@ import { cn } from "@/lib/utils";
  *  ۲) نمونه‌کارهای من — افزودن/حذف با فشرده‌ساز تضمینی ۲۰۰KB
  *  ۳) فروشگاه وابسته — لیست فروشگاه‌ها و درخواست اتصال (تأیید این بیلد فقط با ادمین)
  *  ۴) درخواست‌های مشتری (کارتابل) — بیلد 015: لیست AWAITING_INSTALLER + قبول/رد + قفل آدرس/شماره
- *  ۵) کیف پول و تسویه — صادقانه: در گام ۹ (کیف پول دفتری) فعال می‌شود
+ *  ۵) کیف پول و تسویه — بیلد 017: سه کارت موجودی + دفتر تراکنش واقعی (Append-Only)؛ تسویه شبا رزرو بیلد 019
  *
  * کارت «تکمیل احراز هویت و مدارک» تا ACTIVE بالای تب پروفایل می‌ماند.
  */
@@ -114,7 +116,13 @@ export function InstallerPanelView() {
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-5">
-      <PanelHeader title="پنل نصاب" />
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <PanelHeader title="پنل نصاب" />
+        </div>
+        {/* بیلد 017 — زنگ اعلان‌های درون‌برنامه‌ای (هر ۴۵ ثانیه) */}
+        <NotificationsBell className="mt-1 shrink-0" />
+      </div>
 
       {/* ── نوار تب‌های پنل نصاب (بیلد 013) ── */}
       <div
@@ -168,15 +176,7 @@ export function InstallerPanelView() {
         </div>
       ) : null}
 
-      {activeTab === "wallet" ? (
-        <section className="rounded-3xl border border-dashed border-slate-300 bg-white p-6 text-center">
-          <p className="text-2xl" aria-hidden="true">🚧</p>
-          <p className="mt-2 text-sm font-black text-brand-navy">کیف پول و تسویه در گام ۹ (کیف پول دفتری) فعال می‌شود</p>
-          <p className="mt-1.5 text-[12px] leading-6 text-slate-500">
-            تسویه سفارش‌ها به شبا تأییدشده شما پس از فعال شدن سیستم سفارش و کیف پول دفتری انجام می‌شود.
-          </p>
-        </section>
-      ) : null}
+      {activeTab === "wallet" ? <InstallerWalletTab /> : null}
 
       {/* بیلد 011 — حذف حساب من و ثبت‌نام مجدد (محیط آزمایشی مالک) */}
       <AccountResetCard />

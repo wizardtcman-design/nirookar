@@ -105,6 +105,46 @@ export interface AvailabilitySettings {
   advanceBookingDays: number;
 }
 
+/* ═══════════ بیلد 017 — پرداخت امانی، درگاه پرداخت، گارانتی ═══════════ */
+
+/** شناسه درگاه پرداخت — سندباکس پیش‌فرض؛ درگاه‌های واقعی با Credentials فعال می‌شوند */
+export type PaymentGatewayId = "SANDBOX" | "ZARINPAL" | "IDPAY" | "NEXTPAY";
+
+/** تنظیمات درگاه پرداخت — بیلد 017 (لایه انتزاعی؛ تا Credentials واقعی فقط سندباکس) */
+export interface PaymentSettings {
+  /** SANDBOX = همه پرداخت‌ها شبیه‌سازی‌شده | LIVE = درگاه واقعی (تا پیکربندی غیرفعال) */
+  mode: "SANDBOX" | "LIVE";
+  gateway: PaymentGatewayId;
+  /** شناسه پذیرندگی — خالی تا پیکربندی واقعی */
+  merchantId: string;
+  /** پایه آدرس callback — خالی؛ از NEXT_PUBLIC_APP_URL پر می‌شود */
+  callbackBaseUrl: string;
+  /** انقضای نیت پرداخت به دقیقه — بدون هاردکد */
+  intentExpiryMinutes: number;
+}
+
+/** تنظیمات پرداخت امانی — بیلد 017 (صفر هاردکد) */
+export interface EscrowSettings {
+  /** تقسیم بیعانه سوخته در لغو مشتری (روش بازدید حضوری) — درصد */
+  forfeitSplitOnCancel: { platform: number; installer: number };
+  /** پنجره تأیید خودکار مشتری به ساعت — پیش‌فرض ۲۴ */
+  approvalWindowHours: number;
+  /** حداقل تعداد عکس قبل/بعد */
+  photoRequirements: { beforeMin: number; afterMin: number };
+  /** سقف فاکتور متمم فعال روی هر سفارش — پیش‌فرض ۲ */
+  maxSupplementaryInvoices: number;
+  /** آستانه جریمه لغو نصاب در ۳۰ روز — اجرای واقعی در بیلد 020 */
+  installerCancelPenaltyThreshold: number;
+}
+
+/** تنظیمات گارانتی نصب — بیلد 017؛ مدت به‌ازای کلید شغل TRADES_REGISTRY */
+export interface WarrantySettings {
+  enabled: boolean;
+  perTradeMonths: Record<string, number>;
+  /** پیشوند سریال گواهی — پیش‌فرض NK-WRT */
+  serialPrefix: string;
+}
+
 /** پیکربندی گارانتی برای یک دسته شغلی */
 export interface WarrantyCategoryConfig {
   /** کلید دسته شغلی — همان کلیدهای تخصص‌ها (specialties) */
@@ -226,6 +266,14 @@ export interface PlatformSettings {
   proposal: ProposalSettings;
   /** تقویم ظرفیت خالی نصاب */
   availability: AvailabilitySettings;
+
+  // ── بیلد 017 — پرداخت امانی + درگاه + گارانتی ──
+  /** درگاه پرداخت (سندباکس تا پیکربندی واقعی) */
+  payment: PaymentSettings;
+  /** پرداخت امانی */
+  escrow: EscrowSettings;
+  /** گارانتی نصب به‌ازای هر شغل */
+  warranty: WarrantySettings;
 }
 
 /** مقادیر پیش‌فرض — فقط مقدار اولیه سیستم؛ ادمین می‌تواند همه را زنده تغییر دهد */
@@ -306,6 +354,33 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   orderPriority: { shopPriorityMinutes: 120, customerCanOverridePriority: false },
   proposal: { enabled: true, maxActivePerOrder: 10, validityHours: 24, minAmountSpreadPercent: 0 },
   availability: { maxSlotsPerDay: 4, slotDurationMinutes: 120, advanceBookingDays: 30 },
+
+  // ── بیلد 017 — پرداخت امانی + درگاه سندباکس + گارانتی؛ ادمین همه را زنده
+  //    از پنل (تنظیمات → درگاه پرداخت / پرداخت امانی و گارانتی) تغییر می‌دهد.
+  payment: {
+    mode: "SANDBOX",
+    gateway: "SANDBOX",
+    merchantId: "",
+    callbackBaseUrl: "",
+    intentExpiryMinutes: 60,
+  },
+  escrow: {
+    forfeitSplitOnCancel: { platform: 50, installer: 50 },
+    approvalWindowHours: 24,
+    photoRequirements: { beforeMin: 1, afterMin: 1 },
+    maxSupplementaryInvoices: 2,
+    installerCancelPenaltyThreshold: 3,
+  },
+  warranty: {
+    enabled: true,
+    perTradeMonths: {
+      knauf_worker: 6,
+      wallpaper_worker: 3,
+      curtain_installer: 6,
+      tv_wall_installer: 3,
+    },
+    serialPrefix: "NK-WRT",
+  },
 };
 
 /**
@@ -420,6 +495,13 @@ export const PLATFORM_SETTINGS_LIMITS = {
   proposalAmount: { min: 0, max: 10_000_000_000 },
   proposalDurationMinutes: { min: 15, max: 2880 },
   proposalIntroLength: { min: 0, max: 300 },
+  // ── بیلد 017 — پرداخت امانی / درگاه / گارانتی ──
+  intentExpiryMinutes: { min: 5, max: 1440 },
+  maxSupplementaryInvoices: { min: 0, max: 10 },
+  photoMinCount: { min: 0, max: 5 },
+  approvalWindowHoursEscrow: { min: 1, max: 720 },
+  installerCancelPenaltyThreshold: { min: 1, max: 20 },
+  serialPrefixMaxLen: 24,
 } as const;
 
 /** محدود کردن عدد ورودی به بازه مجاز — در پنل ادمین و سرور یکسان استفاده می‌شود */
@@ -528,7 +610,82 @@ export function sanitizePlatformSettings(input: Partial<PlatformSettings>): Plat
 
     // ── بیلد 016 — قانون ۲ ساعته + پیشنهاد قیمت + تقویم ظرفیت ──
     ...sanitizeBuild016Settings(input, base),
+
+    // ── بیلد 017 — درگاه پرداخت + امانی + گارانتی ──
+    ...sanitizeBuild017Settings(input, base),
   };
+}
+
+/** پاک‌سازی تنظیمات بیلد 017 — درگاه پرداخت، امانی، گارانتی (صفر هاردکد) */
+function sanitizeBuild017Settings(
+  input: Partial<PlatformSettings>,
+  base: PlatformSettings,
+): { payment: PaymentSettings; escrow: EscrowSettings; warranty: WarrantySettings } {
+  const limits = PLATFORM_SETTINGS_LIMITS;
+
+  const payment: PaymentSettings = {
+    mode: input.payment?.mode === "LIVE" ? "LIVE" : "SANDBOX",
+    gateway:
+      input.payment?.gateway && ["SANDBOX", "ZARINPAL", "IDPAY", "NEXTPAY"].includes(input.payment.gateway)
+        ? input.payment.gateway
+        : base.payment.gateway,
+    merchantId: String(input.payment?.merchantId ?? base.payment.merchantId ?? "").trim().slice(0, 128),
+    callbackBaseUrl: String(input.payment?.callbackBaseUrl ?? base.payment.callbackBaseUrl ?? "")
+      .trim()
+      .slice(0, 300),
+    intentExpiryMinutes: clampToRange(
+      Math.round(Number(input.payment?.intentExpiryMinutes ?? base.payment.intentExpiryMinutes)),
+      limits.intentExpiryMinutes,
+    ),
+  };
+
+  const split = input.escrow?.forfeitSplitOnCancel ?? base.escrow.forfeitSplitOnCancel;
+  const platformSplit = clampToRange(Number(split.platform), limits.percentage);
+  const escrow: EscrowSettings = {
+    forfeitSplitOnCancel: {
+      platform: platformSplit,
+      installer: clampToRange(Number(split.installer), limits.percentage),
+    },
+    approvalWindowHours: clampToRange(
+      Number(input.escrow?.approvalWindowHours ?? base.escrow.approvalWindowHours),
+      limits.approvalWindowHoursEscrow,
+    ),
+    photoRequirements: {
+      beforeMin: clampToRange(
+        Math.round(Number(input.escrow?.photoRequirements?.beforeMin ?? base.escrow.photoRequirements.beforeMin)),
+        limits.photoMinCount,
+      ),
+      afterMin: clampToRange(
+        Math.round(Number(input.escrow?.photoRequirements?.afterMin ?? base.escrow.photoRequirements.afterMin)),
+        limits.photoMinCount,
+      ),
+    },
+    maxSupplementaryInvoices: clampToRange(
+      Math.round(Number(input.escrow?.maxSupplementaryInvoices ?? base.escrow.maxSupplementaryInvoices)),
+      limits.maxSupplementaryInvoices,
+    ),
+    installerCancelPenaltyThreshold: clampToRange(
+      Math.round(Number(input.escrow?.installerCancelPenaltyThreshold ?? base.escrow.installerCancelPenaltyThreshold)),
+      limits.installerCancelPenaltyThreshold,
+    ),
+  };
+
+  const perTradeMonths: Record<string, number> = {};
+  const monthsInput = input.warranty?.perTradeMonths ?? base.warranty.perTradeMonths;
+  for (const trade of TRADES_REGISTRY) {
+    const raw = Number(monthsInput?.[trade.key] ?? base.warranty.perTradeMonths[trade.key] ?? 0);
+    perTradeMonths[trade.key] = clampToRange(Math.round(raw), limits.warrantyMonths);
+  }
+  const warranty: WarrantySettings = {
+    enabled: Boolean(input.warranty?.enabled ?? base.warranty.enabled),
+    perTradeMonths,
+    serialPrefix:
+      String(input.warranty?.serialPrefix ?? base.warranty.serialPrefix ?? "NK-WRT")
+        .trim()
+        .slice(0, limits.serialPrefixMaxLen) || "NK-WRT",
+  };
+
+  return { payment, escrow, warranty };
 }
 
 /** پاک‌سازی سه بلوک تنظیمات بیلد 016 — همه اعداد clamp به بازه مجاز */

@@ -5,6 +5,8 @@ import { db } from "@/lib/db";
 import { expireShopPriorities } from "@/server/build016";
 import { requireAdmin } from "@/server/guards";
 import { serializeOrderCard } from "@/server/orders";
+import { runAutoApprovalSweep } from "@/server/escrow";
+import { ORDER_ESCROW_STATUSES } from "@shared/order-core";
 import { ensureSeed } from "@/server/seed";
 
 /**
@@ -19,6 +21,7 @@ export async function GET(request: Request) {
   if (!guard.ok) return guard.response;
 
   await expireShopPriorities();
+  await runAutoApprovalSweep();
 
   const url = new URL(request.url);
   const status = url.searchParams.get("status") ?? "";
@@ -27,12 +30,17 @@ export async function GET(request: Request) {
   const from = url.searchParams.get("from") ?? "";
   const to = url.searchParams.get("to") ?? "";
   const priorityStatus = url.searchParams.get("priorityStatus") ?? "";
+  const escrowStatus = url.searchParams.get("escrowStatus") ?? "";
+  const hasOpenObjection = url.searchParams.get("hasOpenObjection") ?? "";
 
   const where: Record<string, unknown> = {};
   if ((ORDER_STATUSES as readonly string[]).includes(status)) where.status = status;
   if (TRADES_REGISTRY.some((trade) => trade.key === tradeCode)) where.tradeCode = tradeCode;
   if ((ORDER_PRICING_METHODS as readonly string[]).includes(pricingMethod)) where.pricingMethod = pricingMethod;
   if (["SHOP_EXCLUSIVE", "CITY_WIDE", "ALL"].includes(priorityStatus)) where.priorityStatus = priorityStatus;
+  // بیلد 017 — فیلترهای امانی: در انتظار پرداخت / در امانت / تأییدشده-خودکار / بازگشتی
+  if ((ORDER_ESCROW_STATUSES as readonly string[]).includes(escrowStatus)) where.escrowStatus = escrowStatus;
+  if (hasOpenObjection === "1") where.objections = { some: { status: "OPEN" } };
   const createdAt: { gte?: Date; lte?: Date } = {};
   if (from) {
     const fromDate = new Date(`${from}T00:00:00`);

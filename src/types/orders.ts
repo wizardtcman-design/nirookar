@@ -1,4 +1,11 @@
-import type { OrderPricingMethod, OrderPricingPayload, OrderPriorityStatus, OrderStatus, OrderTimelineEvent } from "@shared/order-core";
+import type {
+  OrderEscrowStatus,
+  OrderPricingMethod,
+  OrderPricingPayload,
+  OrderPriorityStatus,
+  OrderStatus,
+  OrderTimelineEvent,
+} from "@shared/order-core";
 
 /**
  * مدل‌های سفارش سمت کلاینت وب — بیلد 015 + بیلد 016.
@@ -36,6 +43,92 @@ export interface OrderCardData {
   referringShopId: string | null;
   scheduledSlotLabel: string | null;
   scheduledSlotId: string | null;
+
+  /* ── بیلد 017 — پرداخت امانی ── */
+  escrowStatus: OrderEscrowStatus;
+  escrowUnlocked: boolean;
+  /** شماره تماس نصاب — برای مشتری/ادمین؛ تا قبل از پرداخت، رشته قفل صادقانه */
+  installerPhone: string | null;
+}
+
+/* ─────────── بیلد 017 — پرداخت امانی ─────────── */
+
+/** پس‌زمینه امانی سفارش — در پاسخ جزئیات مشتری/نصاب */
+export interface OrderEscrowExtras {
+  status: OrderEscrowStatus;
+  unlocked: boolean;
+  customerApprovalDeadline: string | null;
+  customerApprovedAt: string | null;
+  autoApprovedAt: string | null;
+  photosBefore: string[];
+  photosAfter: string[];
+  photosBeforeUploadedAt: string | null;
+  photosAfterUploadedAt: string | null;
+  warranty: { months: number; issuedAt: string; serial: string } | null;
+}
+
+/** رسید پرداخت سندباکس — در جزئیات سفارش و کیف پول مشتری */
+export interface PaymentRowData {
+  id: string;
+  amount: number;
+  kind: string;
+  kindLabel?: string;
+  status: string;
+  gateway: string;
+  refId: string | null;
+  cardMask: string | null;
+  createdAt: string;
+  capturedAt: string | null;
+  orderNumber?: string;
+}
+
+/** فاکتور متمم — نمای مشتری/نصاب/ادمین */
+export interface SupplementaryInvoiceData {
+  id: string;
+  amount: number;
+  reason: string;
+  status: string;
+  createdAt: string;
+  decidedAt: string | null;
+  evidencePhotoUrl?: string | null;
+  installerName?: string | null;
+}
+
+/** اعتراض مشتری به پایان کار */
+export interface ObjectionData {
+  id: string;
+  reason: string;
+  status: string;
+  createdAt: string;
+}
+
+/** خلاصه بلوکه امانی — snapshot تسویه */
+export interface EscrowHoldData {
+  id: string;
+  amountCaptured: number;
+  status: string;
+  platformShareAmount: number;
+  shopShareAmount: number;
+  installerShareAmount: number;
+  amountReleased?: number | null;
+  commissionPercentSnapshot?: number | null;
+  shopSharePercentSnapshot?: number | null;
+  forfeitPlatformAmount?: number | null;
+  forfeitInstallerAmount?: number | null;
+  releasedAt?: string | null;
+  refundedAt?: string | null;
+}
+
+/** پیش‌نمایش شفاف لغو سفارش — GET /api/orders/[id]/cancel-preview */
+export interface CancelPreviewData {
+  canCancel: boolean;
+  escrowStatus: string;
+  refundToCustomer: number;
+  platformShare: number;
+  installerShare: number;
+  amountCaptured: number;
+  settlement: "NONE" | "FULL_REFUND" | "PARTIALLY_FORFEITED";
+  message: string;
 }
 
 /** جزئیات کامل سفارش — payload + تایم‌لاین */
@@ -44,6 +137,7 @@ export interface OrderDetailData extends OrderCardData {
   customerAddress: string | null;
   customerPhone: string | null;
   timeline: OrderTimelineEvent[];
+  escrowExtras: OrderEscrowExtras;
 }
 
 /** پیکربندی عمومی موتور سفارش از /api/platform/config */
@@ -117,6 +211,15 @@ export interface InstallerOrderDetailData extends OrderDetailData {
   proposalEnabled: boolean;
   freeSlots: AvailabilitySlotData[];
   referredShopName: string | null;
+
+  /* ── بیلد 017 — وضعیت عملیاتی نصاب ── */
+  canStartWork: boolean;
+  canFinishWork: boolean;
+  startBlockReason: string | null;
+  photoRequirements: { beforeMin: number; afterMin: number };
+  supplementaryInvoices: SupplementaryInvoiceData[];
+  escrowHold: EscrowHoldData | null;
+  walletLockedNotice: string | null;
 }
 
 /** پیشنهاد از دید مشتری — با شاخص‌های اعتبار نصاب (بدون داده تماسی) */
@@ -147,4 +250,14 @@ export interface CustomerProposalData {
 /** سفارش مشتری + شمار پیشنهادهای فعال (Badge 📬) */
 export interface CustomerOrderCardData extends OrderCardData {
   pendingProposalCount: number;
+}
+
+/** جزئیات کامل سفارش از دید مشتری — بیلد 017: با رسیدها/فاکتورهای متمم/اعتراض‌ها/امانی */
+export interface CustomerOrderDetailData extends OrderDetailData {
+  proposals: CustomerProposalData[];
+  proposalsActiveCount: number;
+  payments: PaymentRowData[];
+  supplementaryInvoices: SupplementaryInvoiceData[];
+  objections: ObjectionData[];
+  escrowHold: EscrowHoldData | null;
 }

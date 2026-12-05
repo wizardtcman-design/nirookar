@@ -54,6 +54,11 @@ export interface AdminOverview {
     ordersPriorityActive: number;
     ordersPriorityReleased24h: number;
     proposalsLast24h: number;
+    /** بیلد 017 — پرداخت امانی (تومان) */
+    escrowTotalHeld: number;
+    escrowSettledToday: number;
+    escrowOpenObjections: number;
+    escrowReleasedTotal: number;
   };
   recentAudit: AuditEntryView[];
 }
@@ -71,6 +76,8 @@ export interface AdminBuild016Reports {
     priority: { activeShopPriority: number; releasedTotal: number; releasedLast24h: number };
     availability: { activeInstallers: number; withSlotsThisWeek: number; withoutSlotsThisWeek: number };
     ordersTotal: number;
+    /** بیلد 017 — فاکتورهای متمم */
+    supplementaryReports?: { totalIssued: number; averageAmount: number };
     generatedAt: string;
   };
 }

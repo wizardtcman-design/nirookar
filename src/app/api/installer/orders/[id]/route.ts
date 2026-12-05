@@ -8,6 +8,7 @@ import {
   loadPlatformSettings,
 } from "@/server/build016";
 import { installerTrades, serializeOrderCard, serializeOrderDetail } from "@/server/orders";
+import { runAutoApprovalSweep } from "@/server/escrow";
 import { getSessionUser } from "@/server/session";
 
 /**
@@ -46,6 +47,13 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
       events: true,
       referringShop: { select: { shopProfile: { select: { shopName: true } } } },
       scheduledSlot: { select: { date: true, startTime: true, endTime: true } },
+      supplementaryInvoices: {
+        orderBy: { createdAt: "desc" },
+        select: { id: true, amount: true, reason: true, status: true, createdAt: true, decidedAt: true },
+      },
+      escrowHold: {
+        select: { id: true, amountCaptured: true, status: true, installerShareAmount: true, platformShareAmount: true, shopShareAmount: true },
+      },
     },
   });
   if (!order) {
@@ -54,6 +62,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
 
   /* دسترسی بر اساس قانون ۲ ساعته + شغل */
   await expireStaleProposals();
+  await runAutoApprovalSweep();
   const myTrades = installerTrades(profile.mainTrade, profile.secondaryTrades);
   const affiliatedShop = await loadInstallerAffiliatedShop(session.id);
   const canView =
@@ -109,6 +118,27 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     pendingCount < settings.proposal.maxActivePerOrder &&
     myProposal === null;
 
+  const isMine = order.installerId === session.id;
+  const beforePhotoCount = detail.escrowExtras.photosBefore.length;
+  const afterPhotoCount = detail.escrowExtras.photosAfter.length;
+  const canStart =
+    isMine &&
+    ["SCHEDULED", "INSTALLER_ACCEPTED"].includes(order.status) &&
+    order.escrowStatus === "HELD" &&
+    beforePhotoCount >= Math.max(1, settings.escrow.photoRequirements.beforeMin);
+  const canFinish =
+    isMine &&
+    order.status === "IN_PROGRESS" &&
+    afterPhotoCount >= Math.max(1, settings.escrow.photoRequirements.afterMin);
+  const startBlockReason =
+    !isMine
+      ? null
+      : order.escrowStatus !== "HELD"
+        ? "مشتری هنوز پرداخت امانی را انجام نداده است — آدرس و شروع کار پس از پرداخت باز می‌شود."
+        : beforePhotoCount < Math.max(1, settings.escrow.photoRequirements.beforeMin)
+          ? "برای شروع کار، ابتدا حداقل عکس «قبل از کار» را از مودال عکس‌ها بارگذاری کنید."
+          : null;
+
   return NextResponse.json({
     ok: true,
     order: detail,
@@ -136,5 +166,22 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     freeSlots,
     /** فروشگاه معرف سفارش — برای Badge وابستگی */
     referredShopName: order.referringShop?.shopProfile?.shopName ?? null,
+    /* ── بیلد 017 — امانی، شروع/پایان کار، فاکتور متمم ── */
+    escrowStatus: order.escrowStatus,
+    escrowUnlocked: detail.escrowUnlocked,
+    canStartWork: canStart,
+    canFinishWork: canFinish,
+    startBlockReason,
+    photoRequirements: settings.escrow.photoRequirements,
+    supplementaryInvoices: order.supplementaryInvoices.map((invoice) => ({
+      id: invoice.id,
+      amount: invoice.amount,
+      reason: invoice.reason,
+      status: invoice.status,
+      createdAt: invoice.createdAt.toISOString(),
+      decidedAt: invoice.decidedAt?.toISOString() ?? null,
+    })),
+    escrowHold: order.escrowHold,
+    walletLockedNotice: "🚧 تسویه به شبا در بیلد 019 فعال می‌شود",
   });
 }

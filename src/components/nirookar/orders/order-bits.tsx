@@ -4,10 +4,16 @@ import { Camera, CreditCard, Lock } from "lucide-react";
 
 import {
   CALCULATOR_UNIT_FA,
+  ESCROW_PAY_PROMPT_FA,
+  ORDER_ESCROW_STATUS_BADGE_CLASS,
+  ORDER_ESCROW_STATUS_FA,
   ORDER_PRICING_METHOD_SHORT_FA,
   ORDER_STATUS_BADGE_CLASS,
   ORDER_STATUS_FA,
   ORDER_STATUS_TIMELINE_EMOJI,
+  PAYMENT_STATUS_BADGE_CLASS,
+  PAYMENT_STATUS_FA,
+  type OrderEscrowStatus,
   type OrderPricingPayload,
   type OrderStatus,
   type OrderTimelineEvent,
@@ -49,6 +55,37 @@ export function OrderMethodBadge({ method }: { method: OrderPricingPayload["meth
   return (
     <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-brand-slate-light/60 px-2.5 py-1 text-[11px] font-bold text-slate-600">
       {ORDER_PRICING_METHOD_SHORT_FA[method]}
+    </span>
+  );
+}
+
+/** Badge وضعیت امانی سفارش — بیلد 017 (مشترک مشتری/نصاب/ادمین) */
+export function OrderEscrowBadge({ status }: { status: OrderEscrowStatus | string }) {
+  const key = (status ?? "NONE") as OrderEscrowStatus;
+  const label = ORDER_ESCROW_STATUS_FA[key] ?? "بدون پرداخت امانی";
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-extrabold",
+        ORDER_ESCROW_STATUS_BADGE_CLASS[key] ?? ORDER_ESCROW_STATUS_BADGE_CLASS.NONE,
+      )}
+    >
+      {key === "HELD" ? "🔒" : key === "RELEASED" ? "💰" : key === "REFUNDED" ? "↩️" : "·"} {label}
+    </span>
+  );
+}
+
+/** Badge وضعیت رسید پرداخت سندباکس — با fallback صادقانه برای وضعیت ناشناخته */
+export function PaymentStatusBadge({ status, badgeClass }: { status: string; badgeClass?: string | null }) {
+  const key = status as keyof typeof PAYMENT_STATUS_FA;
+  const label = PAYMENT_STATUS_FA[key] ?? status;
+  const classes =
+    badgeClass ??
+    PAYMENT_STATUS_BADGE_CLASS[key] ??
+    "border-slate-200 bg-slate-50 text-slate-600";
+  return (
+    <span className={cn("inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-extrabold", classes)}>
+      {label}
     </span>
   );
 }
@@ -96,8 +133,17 @@ export function OrderTimeline({ events }: { events: OrderTimelineEvent[] }) {
 /**
  * جزئیات payload به‌ازای هر روش قیمت‌گذاری — در مشتری/نصاب/ادمین یکسان رندر می‌شود.
  * در نمای نصاب، آدرس قبلاً روی سرور با رشته قفل جایگزین شده است.
+ * بیلد 017 — prop اختیاری escrowUnlocked برای پیام پرداخت امانی به‌روز:
+ *   تا قبل از پرداخت، یادآوری پرداخت امانی؛ پس از آن قفل برداشته می‌شود.
  */
-export function OrderPayloadDetails({ payload }: { payload: OrderPricingPayload }) {
+export function OrderPayloadDetails({
+  payload,
+  escrowUnlocked,
+}: {
+  payload: OrderPricingPayload;
+  /** بیلد 017 — وضعیت امانی؛ undefined یعنی نمای ادمین (همیشه باز) */
+  escrowUnlocked?: boolean;
+}) {
   if (payload.method === "CALCULATOR") {
     const unitPrice = payload.basePrice + payload.extras.reduce((sum, extra) => sum + extra.priceDelta, 0);
     return (
@@ -180,10 +226,12 @@ export function OrderPayloadDetails({ payload }: { payload: OrderPricingPayload 
       {payload.description ? (
         <p className="text-[12.5px] leading-6 text-slate-600">{payload.description}</p>
       ) : null}
-      <p className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-[11.5px] leading-6 text-amber-800">
-        <Lock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        پرداخت بیعانه امانی در بیلد 016 انجام می‌شود؛ تا آن زمان آدرس در پنل نصاب قفل می‌ماند.
-      </p>
+      {escrowUnlocked === false ? (
+        <p className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-[11.5px] leading-6 text-amber-800">
+          <Lock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          {ESCROW_PAY_PROMPT_FA}
+        </p>
+      ) : null}
     </div>
   );
 }

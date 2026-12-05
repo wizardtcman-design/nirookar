@@ -1,15 +1,20 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as FileSystem from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
-import { Alert, Image, Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { Alert, Image, Linking, Modal, Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { toPersianDigits } from "@shared/installer-catalog";
+import { formatJalaliDate } from "@shared/membership";
 import {
   CALCULATOR_UNIT_FA,
+  ESCROW_CONTACT_LOCK_CUSTOMER_FA,
+  ESCROW_DEPOSIT_UNLOCK_FA,
+  ESCROW_PAY_PROMPT_FA,
   ORDER_PRICING_METHOD_FA,
   ORDER_PAYMENT_PENDING_FA,
   calculateOrderEstimate,
+  formatApprovalCountdownFA,
   inPersonDepositNotice,
   installmentAmount,
   isBnplEligible,
@@ -24,8 +29,24 @@ import { AVAILABLE_TRADES } from "@shared/trades";
 
 import { AppTextField, ConnectionBanner, HonestNotice, PrimaryButton, SegmentedTabs, SkeletonList } from "./ui";
 import { COLORS, RADII, SPACING } from "./theme";
-import { apiGet, apiPost, connectionErrorMessage } from "./lib/api-client";
+import { apiGet, apiPost, connectionErrorMessage, getApiBaseUrl } from "./lib/api-client";
 import { base64SizeKb, compressImageTo200KB } from "./image-compressor";
+import { copyToClipboard } from "./clipboard";
+import {
+  ContactActionButton,
+  EscrowStatusChip,
+  PaymentStatusChip,
+  SandboxPaymentModal,
+  SupplementaryInvoiceStatusChip,
+  escrowStyles,
+  paymentKindLabel,
+  type CancelPreviewData,
+  type EscrowHoldData,
+  type ObjectionData,
+  type PaymentIntentData,
+  type PaymentReceiptData,
+  type SupplementaryInvoiceData,
+} from "./escrow-shared";
 import {
   OrderBnplChip,
   OrderMethodChip,
@@ -46,18 +67,17 @@ import {
 } from "./orders-shared";
 
 /**
- * بخش «سفارش‌های من» مشتری موبایل — بیلد 015 (دستور مالک، گام ۵).
+ * بخش «سفارش‌های من» مشتری موبایل — بیلد 017 (دستور مالک، گام ۵ + امانی).
  *
  * سه نما در همین سکشن جابه‌جا می‌شوند (بدون مسیر جدید):
- *  ۱) فهرست سفارش‌ها با تب «فعال/تاریخی» — GET /api/customer/orders
- *  ۲) جزئیات سفارش — GET /api/customer/orders/[id] + لغو واقعی
- *     (POST /api/customer/orders/[id]/cancel) تا قبل از پذیرش نصاب
+ *  ۱) فهرست سفارش‌ها با تب «فعال/تاریخی» — GET /api/customer/orders + بِج امانی
+ *     + دکمه «💰 پرداخت امانی» (درگاه شبیه‌سازی بومی یا درگاه واقعی)
+ *  ۲) جزئیات سفارش — GET /api/customer/orders/[id] + کارت تماس نصاب پس از
+ *     پرداخت، شمارش معکوس تأیید، گالری عکس قبل/بعد، گارانتی، فاکتور متمم،
+ *     رسیدهای پرداخت و لغو با پیش‌نمایش شفاف تسویه
  *  ۳) ویزارد ثبت سفارش — سه روش قیمت‌گذاری با پیکربندی ۱۰۰٪ از تنظیمات ادمین
- *     (GET /api/platform/config) و ثبت واقعی روی POST /api/orders
  *
- * صادقانه رزرو شده: پرداخت امانی حضوری و پرداخت مبلغ سفارش (بیلد 017) و
- * تسویه واقعی اقساط (گام ۹) — پیام‌های شفاف سرور (paymentPendingNotice) نشان
- * داده می‌شود و هیچ دکمه پرداخت جعلی‌ای وجود ندارد.
+ * هیچ دکمه پرداخت جعلی‌ای وجود ندارد؛ خطاهای سرور عیناً نمایش داده می‌شوند.
  */
 
 /* ─────────── helpers محلی ─────────── */
@@ -138,6 +158,12 @@ function CustomerOrdersList({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  /* ── بیلد 017 — جریان پرداخت امانی از روی کارت ── */
+  const [paymentIntent, setPaymentIntent] = useState<PaymentIntentData | null>(null);
+  const [payingOrderNumber, setPayingOrderNumber] = useState<string | null>(null);
+  const [payingIsDeposit, setPayingIsDeposit] = useState(false);
+  const [payingBusy, setPayingBusy] = useState(false);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -156,6 +182,31 @@ function CustomerOrdersList({
   useEffect(() => {
     void load();
   }, [load, refreshKey]);
+
+  /** آغاز پرداخت امانی — POST /api/payments/intents → درگاه شبیه‌سازی بومی */
+  async function startEscrowPayment(order: CustomerOrderCardData) {
+    setPayingBusy(true);
+    try {
+      const result = await apiPost<{ ok: boolean; intent: PaymentIntentData; orderNumber: string }>(
+        "/api/payments/intents",
+        { orderId: order.id },
+      );
+      setPayingOrderNumber(result.orderNumber ?? order.orderNumber);
+      setPayingIsDeposit(result.intent.kind === "VISIT_DEPOSIT");
+      setPaymentIntent(result.intent);
+    } catch (err) {
+      Alert.alert("آغاز پرداخت ناموفق", connectionErrorMessage(err));
+    } finally {
+      setPayingBusy(false);
+    }
+  }
+
+  function closePaymentModal(refresh: boolean) {
+    setPaymentIntent(null);
+    setPayingOrderNumber(null);
+    setPayingIsDeposit(false);
+    if (refresh) void load();
+  }
 
   const rows: CustomerOrderCardData[] = data ? (tab === "active" ? data.active : (data.history as CustomerOrderCardData[])) : [];
 
@@ -204,20 +255,48 @@ function CustomerOrdersList({
       ) : (
         <View style={styles.cardList}>
           {rows.map((order) => (
-            <CustomerOrderCard key={order.id} order={order} onOpen={() => onOpenDetail(order.id)} />
+            <CustomerOrderCard
+              key={order.id}
+              order={order}
+              payBusy={payingBusy}
+              onOpen={() => onOpenDetail(order.id)}
+              onPay={() => void startEscrowPayment(order)}
+            />
           ))}
         </View>
       )}
+
+      {/* ── بیلد 017 — درگاه پرداخت شبیه‌سازی بومی ── */}
+      {paymentIntent ? (
+        <SandboxPaymentModal
+          intent={paymentIntent}
+          orderNumber={payingOrderNumber}
+          extraTransparency={payingIsDeposit ? ESCROW_DEPOSIT_UNLOCK_FA : null}
+          onClosed={() => closePaymentModal(true)}
+          onPaid={() => closePaymentModal(true)}
+        />
+      ) : null}
     </View>
   );
 }
 
-function CustomerOrderCard({ order, onOpen }: { order: CustomerOrderCardData; onOpen: () => void }) {
+function CustomerOrderCard({
+  order,
+  onOpen,
+  onPay,
+  payBusy,
+}: {
+  order: CustomerOrderCardData;
+  onOpen: () => void;
+  onPay: () => void;
+  payBusy: boolean;
+}) {
   const amountText = order.estimatedAmount != null
     ? formatToman(order.estimatedAmount)
     : order.depositAmount != null
       ? `بیعانه بازدید: ${formatToman(order.depositAmount)}`
       : "مبلغ پس از قیمت‌دهی نصاب مشخص می‌شود";
+  const canPayEscrow = order.status === "INSTALLER_ACCEPTED" && (order.escrowStatus ?? "NONE") === "NONE";
   return (
     <Pressable
       accessibilityRole="button"
@@ -231,6 +310,7 @@ function CustomerOrderCard({ order, onOpen }: { order: CustomerOrderCardData; on
       </View>
       <View style={styles.orderCardChipRow}>
         <OrderMethodChip method={order.pricingMethod} />
+        <EscrowStatusChip status={order.escrowStatus} />
         {order.bnplRequested ? <OrderBnplChip /> : null}
         {order.pendingProposalCount > 0 ? (
           <View style={styles.proposalCountChip}>
@@ -243,6 +323,15 @@ function CustomerOrderCard({ order, onOpen }: { order: CustomerOrderCardData; on
         {order.installerName ? `🔧 نصاب: ${order.installerName}` : "⏳ در انتظار پیشنهاد نصاب‌ها"}
       </Text>
       <Text style={styles.orderCardAmount}>{amountText}</Text>
+      {canPayEscrow ? (
+        <PrimaryButton
+          label={payBusy ? "در حال آماده‌سازی پرداخت..." : "💰 پرداخت امانی"}
+          color={COLORS.teal}
+          onPress={onPay}
+          disabled={payBusy}
+          style={styles.payButton}
+        />
+      ) : null}
       {order.scheduledSlotLabel ? <Text style={styles.slotLine}>📅 شیفت: {order.scheduledSlotLabel}</Text> : null}
       <View style={styles.orderCardFooter}>
         <Text style={styles.orderCardDate}>{formatJalaliDateTime(order.createdAt)}</Text>
@@ -279,6 +368,23 @@ function CustomerOrderDetail({
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
 
+  /* ── بیلد 017 — داده‌های امانی جزئیات سفارش ── */
+  const [payments, setPayments] = useState<PaymentReceiptData[]>([]);
+  const [invoices, setInvoices] = useState<SupplementaryInvoiceData[]>([]);
+  const [objections, setObjections] = useState<ObjectionData[]>([]);
+  const [escrowHold, setEscrowHold] = useState<EscrowHoldData | null>(null);
+  const [paymentIntent, setPaymentIntent] = useState<PaymentIntentData | null>(null);
+  const [paymentBusy, setPaymentBusy] = useState(false);
+  const [approveBusy, setApproveBusy] = useState(false);
+  const [busyInvoiceId, setBusyInvoiceId] = useState<string | null>(null);
+  const [copiedPhone, setCopiedPhone] = useState(false);
+
+  // مودال اعتراض مشتری
+  const [objectOpen, setObjectOpen] = useState(false);
+  const [objectReason, setObjectReason] = useState("");
+  const [objectBusy, setObjectBusy] = useState(false);
+  const [objectError, setObjectError] = useState<string | null>(null);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -288,9 +394,18 @@ function CustomerOrderDetail({
         order: OrderDetailData;
         proposals?: CustomerProposalData[];
         proposalsActiveCount?: number;
+        /** بیلد 017 — رسیدها، فاکتور متمم، اعتراض‌ها و حساب امانی */
+        payments?: PaymentReceiptData[];
+        supplementaryInvoices?: SupplementaryInvoiceData[];
+        objections?: ObjectionData[];
+        escrowHold?: EscrowHoldData | null;
       }>(`/api/customer/orders/${orderId}`);
       setOrder(result.order);
       setProposals(result.proposals ?? []);
+      setPayments(result.payments ?? []);
+      setInvoices(result.supplementaryInvoices ?? []);
+      setObjections(result.objections ?? []);
+      setEscrowHold(result.escrowHold ?? null);
     } catch (err) {
       setError(connectionErrorMessage(err));
     } finally {
@@ -333,7 +448,139 @@ function CustomerOrderDetail({
     }
   }
 
+  /* ── بیلد 017 — پرداخت امانی از جزئیات ── */
+  async function startEscrowPayment() {
+    setPaymentBusy(true);
+    try {
+      const result = await apiPost<{ ok: boolean; intent: PaymentIntentData; orderNumber: string }>(
+        "/api/payments/intents",
+        { orderId },
+      );
+      setPaymentIntent(result.intent);
+    } catch (err) {
+      Alert.alert("آغاز پرداخت ناموفق", connectionErrorMessage(err));
+    } finally {
+      setPaymentBusy(false);
+    }
+  }
+
+  /* ── بیلد 017 — تأیید کار مشتری → تسویه امانی ── */
+  async function doApprove() {
+    setApproveBusy(true);
+    try {
+      await apiPost<{ ok: boolean; status: string }>(`/api/orders/${orderId}/approve`);
+      Alert.alert("کار تأیید شد ✅", "تسویه امانی برای نصاب انجام شد — از پرداخت شما سپاسگزاریم.");
+      await load();
+      onChanged();
+    } catch (err) {
+      // پیام سرور (مثلاً «پرداخت شما معتبر نیست.») عیناً نشان داده می‌شود
+      Alert.alert("تأیید ناموفق", connectionErrorMessage(err));
+      await load();
+    } finally {
+      setApproveBusy(false);
+    }
+  }
+
+  /* ── بیلد 017 — ثبت اعتراض (≥۱۰ کاراکتر) → توقف تسویه تا داوری ── */
+  async function doObject() {
+    const reason = objectReason.trim();
+    if (reason.length < 10) {
+      setObjectError("دلیل اعتراض باید حداقل ۱۰ کاراکتر باشد.");
+      return;
+    }
+    setObjectBusy(true);
+    setObjectError(null);
+    try {
+      await apiPost<{ ok: boolean; objectionId: string }>(`/api/orders/${orderId}/object`, { reason });
+      Alert.alert("اعتراض ثبت شد", "تا داوری ادمین، تسویه امانی متوقف می‌ماند.");
+      setObjectOpen(false);
+      setObjectReason("");
+      await load();
+      onChanged();
+    } catch (err) {
+      setObjectError(connectionErrorMessage(err));
+    } finally {
+      setObjectBusy(false);
+    }
+  }
+
+  /* ── بیلد 017 — پاسخ فاکتور متمم ── */
+  async function approveInvoice(invoice: SupplementaryInvoiceData) {
+    setBusyInvoiceId(invoice.id);
+    try {
+      const result = await apiPost<{ ok: boolean; paymentIntent: PaymentIntentData }>(
+        `/api/supplementary-invoices/${invoice.id}/decide`,
+        { decision: "APPROVE" },
+      );
+      setPaymentIntent(result.paymentIntent);
+    } catch (err) {
+      Alert.alert("خطا", connectionErrorMessage(err));
+    } finally {
+      setBusyInvoiceId(null);
+    }
+  }
+
+  async function rejectInvoice(invoice: SupplementaryInvoiceData) {
+    setBusyInvoiceId(invoice.id);
+    try {
+      await apiPost(`/api/supplementary-invoices/${invoice.id}/decide`, { decision: "REJECT" });
+      Alert.alert("فاکتور متمم رد شد", "نصاب از پاسخ شما مطلع می‌شود.");
+      await load();
+    } catch (err) {
+      Alert.alert("خطا", connectionErrorMessage(err));
+    } finally {
+      setBusyInvoiceId(null);
+    }
+  }
+
+  /* ── بیلد 017 — کپی شماره تماس نصاب ── */
+  async function handleCopyInstallerPhone(phone: string) {
+    const done = await copyToClipboard(phone);
+    if (done) {
+      setCopiedPhone(true);
+      setTimeout(() => setCopiedPhone(false), 2500);
+    } else {
+      Alert.alert("کپی ناموفق", "کپی خودکار در این دستگاه در دسترس نیست — شماره را به‌صورت دستی یادداشت کنید.");
+    }
+  }
+
+  /* ── بیلد 017 — مشاهده گواهی گارانتی در مرورگر ── */
+  async function openWarrantyPage(serial: string) {
+    const base = await getApiBaseUrl();
+    if (!base) {
+      Alert.alert(
+        "آدرس سرور تنظیم نشده است",
+        "برای مشاهده گواهی گارانتی در مرورگر، ابتدا از «تنظیمات توسعه‌دهنده» آدرس API را وارد کنید.",
+      );
+      return;
+    }
+    void Linking.openURL(`${base}/#/warranty/${encodeURIComponent(serial)}`).catch(() => {
+      Alert.alert("باز کردن مرورگر ناموفق بود", "دوباره تلاش کنید.");
+    });
+  }
+
   function confirmCancel() {
+    // بیلد 017 — با پرداخت امانی HELD، پیش‌نمایش شفاف تسویه پیش از لغو نشان داده می‌شود
+    if (order && (order.escrowStatus ?? "NONE") === "HELD") {
+      void (async () => {
+        setCancelling(true);
+        setCancelError(null);
+        try {
+          const result = await apiGet<{ ok: boolean; preview: CancelPreviewData; canCancelNow: boolean }>(
+            `/api/orders/${orderId}/cancel-preview`,
+          );
+          setCancelling(false);
+          Alert.alert("لغو سفارش — پیش‌نمایش تسویه", result.preview.message || "این سفارش لغو شود؟", [
+            { text: "انصراف", style: "cancel" },
+            { text: "لغو سفارش", style: "destructive", onPress: () => void doCancel() },
+          ]);
+        } catch (err) {
+          setCancelling(false);
+          setCancelError(connectionErrorMessage(err));
+        }
+      })();
+      return;
+    }
     Alert.alert("لغو سفارش", "این سفارش لغو شود؟ لغو سفارش قابل بازگشت نیست.", [
       { text: "انصراف", style: "cancel" },
       { text: "لغو سفارش", style: "destructive", onPress: () => void doCancel() },
@@ -357,6 +604,16 @@ function CustomerOrderDetail({
       setCancelling(false);
     }
   }
+
+  /* ── بیلد 017 — مقادیر مشتق امانی ── */
+  const escrow = order?.escrowExtras ?? null;
+  const escrowUnlocked = escrow?.unlocked ?? false;
+  const installerRealPhone =
+    order?.installerPhone && !order.installerPhone.includes("🔒") ? order.installerPhone : null;
+  const visitAddress =
+    order?.payload && order.payload.method === "IN_PERSON_VISIT" ? order.payload.address : null;
+  const openObjection = objections.find((entry) => entry.status === "OPEN") ?? null;
+  const canPayEscrow = order?.status === "INSTALLER_ACCEPTED" && (order.escrowStatus ?? "NONE") === "NONE";
 
   return (
     <View style={styles.sectionCard}>
@@ -411,6 +668,249 @@ function CustomerOrderDetail({
           </View>
 
           <HonestNotice title="وضعیت پرداخت" body={order.paymentPendingNotice || ORDER_PAYMENT_PENDING_FA} />
+
+          {/* ── بیلد 017 — فراخوان پرداخت امانی ── */}
+          {canPayEscrow ? (
+            <View style={styles.payPromptBox}>
+              <Text style={styles.payPromptText}>💰 {ESCROW_PAY_PROMPT_FA}</Text>
+              <PrimaryButton
+                label={paymentBusy ? "در حال آماده‌سازی پرداخت..." : "💰 پرداخت امانی"}
+                color={COLORS.teal}
+                onPress={() => void startEscrowPayment()}
+                disabled={paymentBusy}
+              />
+            </View>
+          ) : null}
+
+          {/* ── بیلد 017 — کارت تماس نصاب (قفل تا پرداخت امانی) ── */}
+          {order.installerName && !canPayEscrow ? (
+            escrowUnlocked && installerRealPhone ? (
+              <View style={[escrowStyles.contactCard, escrowStyles.contactCardUnlocked]}>
+                <Text style={[escrowStyles.contactTitle, escrowStyles.contactTitleUnlocked]}>
+                  🤝 شماره تماس نصاب باز شد
+                </Text>
+                <Text style={[escrowStyles.contactBody, escrowStyles.contactValueLtr]}>{installerRealPhone}</Text>
+                <View style={escrowStyles.contactActionsRow}>
+                  <ContactActionButton
+                    icon="call"
+                    label="📞 تماس"
+                    color="#047857"
+                    onPress={() => void Linking.openURL(`tel:${installerRealPhone}`)}
+                  />
+                  {visitAddress ? (
+                    <ContactActionButton
+                      icon="map"
+                      label="🗺️ مسیریابی"
+                      color={COLORS.teal}
+                      onPress={() =>
+                        void Linking.openURL(
+                          `https://www.google.com/maps?q=${encodeURIComponent(visitAddress)}`,
+                        )
+                      }
+                    />
+                  ) : null}
+                  <ContactActionButton
+                    icon="copy-outline"
+                    label="📋 کپی"
+                    color={COLORS.navy}
+                    onPress={() => void handleCopyInstallerPhone(installerRealPhone)}
+                  />
+                </View>
+                {copiedPhone ? (
+                  <Text style={escrowStyles.contactCopyNote}>✅ شماره تماس در کلیپ‌بورد کپی شد</Text>
+                ) : null}
+              </View>
+            ) : (
+              <View style={[escrowStyles.contactCard, escrowStyles.contactCardLocked]}>
+                <Text style={[escrowStyles.contactTitle, escrowStyles.contactTitleLocked]}>🔒 اطلاعات تماس نصاب</Text>
+                <Text style={escrowStyles.contactBody}>
+                  {order.installerPhone || ESCROW_CONTACT_LOCK_CUSTOMER_FA}
+                </Text>
+              </View>
+            )
+          ) : null}
+
+          {/* ── بیلد 017 — خلاصه حساب امانی ── */}
+          {escrowHold && escrowHold.status === "HELD" ? (
+            <View style={escrowStyles.holdSummaryBox}>
+              <Text style={escrowStyles.holdSummaryText}>
+                🔒 مبلغ در امانی: {formatToman(escrowHold.amountCaptured)} — پس از تأیید شما به نصاب پرداخت می‌شود
+              </Text>
+            </View>
+          ) : null}
+
+          {/* ── بیلد 017 — مرحله تأیید مشتری با شمارش معکوس ── */}
+          {order.status === "AWAITING_CUSTOMER_APPROVAL" && escrow?.customerApprovalDeadline ? (
+            <View style={escrowStyles.approvalBox}>
+              <Text style={escrowStyles.approvalTitle}>✅ کار انجام شد — تأیید شما تسویه امانی را نهایی می‌کند</Text>
+              <ApprovalCountdown deadline={escrow.customerApprovalDeadline} />
+              {openObjection ? (
+                <View style={styles.objectionChip}>
+                  <Text style={styles.objectionChipText}>
+                    ⚠️ اعتراض شما ثبت شد — تا داوری ادمین تسویه متوقف است
+                  </Text>
+                </View>
+              ) : (
+                <>
+                  <Text style={escrowStyles.approvalHint}>
+                    اگر کار مطابق توافق است تأیید کنید؛ در غیر این صورت اعتراض خود را ثبت کنید تا تسویه متوقف شود.
+                  </Text>
+                  <View style={styles.cancelButtonsRow}>
+                    <PrimaryButton
+                      label={approveBusy ? "در حال ثبت..." : "✅ کار را تأیید می‌کنم"}
+                      color="#047857"
+                      onPress={() => void doApprove()}
+                      disabled={approveBusy || objectBusy}
+                      style={styles.flexButton}
+                    />
+                    <PrimaryButton
+                      label="⚠️ اعتراض دارم"
+                      color={COLORS.coral}
+                      onPress={() => setObjectOpen(true)}
+                      disabled={approveBusy || objectBusy}
+                      style={styles.flexButton}
+                    />
+                  </View>
+                </>
+              )}
+            </View>
+          ) : null}
+
+          {/* ── بیلد 017 — گالری عکس قبل/بعد ── */}
+          {escrow ? (
+            <View style={styles.blockBox}>
+              <Text style={styles.blockTitle}>📸 مستندات عکس کار</Text>
+
+              <Text style={styles.gallerySectionTitle}>📸 قبل از کار</Text>
+              {escrow.photosBefore.length > 0 ? (
+                <>
+                  <View style={escrowStyles.photoRowGrid}>
+                    {escrow.photosBefore.map((photo, index) => (
+                      <View key={`before-${index}`} style={escrowStyles.photoThumbBox}>
+                        <Image source={{ uri: photo }} style={escrowStyles.photoThumbFull} resizeMode="cover" />
+                      </View>
+                    ))}
+                  </View>
+                  {escrow.photosBeforeUploadedAt ? (
+                    <Text style={styles.galleryDate}>ثبت: {formatJalaliDateTime(escrow.photosBeforeUploadedAt)}</Text>
+                  ) : null}
+                </>
+              ) : (
+                <Text style={styles.galleryEmpty}>
+                  هنوز عکسی ثبت نشده است — پس از شروع کار، عکس‌های «قبل از کار» نصاب اینجا نمایش داده می‌شود.
+                </Text>
+              )}
+
+              <Text style={styles.gallerySectionTitle}>🖼️ پس از کار</Text>
+              {escrow.photosAfter.length > 0 ? (
+                <>
+                  <View style={escrowStyles.photoRowGrid}>
+                    {escrow.photosAfter.map((photo, index) => (
+                      <View key={`after-${index}`} style={escrowStyles.photoThumbBox}>
+                        <Image source={{ uri: photo }} style={escrowStyles.photoThumbFull} resizeMode="cover" />
+                      </View>
+                    ))}
+                  </View>
+                  {escrow.photosAfterUploadedAt ? (
+                    <Text style={styles.galleryDate}>ثبت: {formatJalaliDateTime(escrow.photosAfterUploadedAt)}</Text>
+                  ) : null}
+                </>
+              ) : (
+                <Text style={styles.galleryEmpty}>
+                  عکس‌های «پس از کار» پس از پایان کار نصاب و پیش از تأیید شما اینجا نمایش داده می‌شود.
+                </Text>
+              )}
+            </View>
+          ) : null}
+
+          {/* ── بیلد 017 — گواهی گارانتی نصب ── */}
+          {escrow?.warranty ? (
+            <View style={styles.warrantyCard}>
+              <Text style={styles.warrantyTitle}>🛡️ گواهی گارانتی نصب</Text>
+              <View style={styles.warrantyRow}>
+                <Text style={styles.warrantyLabel}>شماره گواهی</Text>
+                <Text style={[styles.warrantyValue, styles.ltrValue]}>{escrow.warranty.serial}</Text>
+              </View>
+              <View style={styles.warrantyRow}>
+                <Text style={styles.warrantyLabel}>مدت گارانتی</Text>
+                <Text style={styles.warrantyValue}>{toPersianDigits(escrow.warranty.months)} ماه</Text>
+              </View>
+              <View style={styles.warrantyRow}>
+                <Text style={styles.warrantyLabel}>اعتبار تا</Text>
+                <Text style={styles.warrantyValue}>
+                  {formatJalaliDate(
+                    new Date(new Date(escrow.warranty.issuedAt).getTime() + escrow.warranty.months * 30 * 86_400_000),
+                  )}
+                </Text>
+              </View>
+              <PrimaryButton
+                label="🌐 مشاهده گواهی در مرورگر"
+                color={COLORS.navy}
+                onPress={() => void openWarrantyPage(escrow.warranty!.serial)}
+              />
+            </View>
+          ) : null}
+
+          {/* ── بیلد 017 — فاکتورهای متمم نصاب ── */}
+          {invoices.length > 0 ? (
+            <View style={styles.blockBox}>
+              <Text style={styles.blockTitle}>🧾 فاکتورهای متمم نصاب</Text>
+              {invoices.map((invoice) => (
+                <View key={invoice.id} style={styles.invoiceCard}>
+                  <View style={styles.invoiceTopRow}>
+                    <Text style={styles.invoiceAmount}>{formatToman(invoice.amount)}</Text>
+                    <SupplementaryInvoiceStatusChip status={invoice.status} />
+                  </View>
+                  <Text style={styles.invoiceReason}>{invoice.reason}</Text>
+                  <Text style={styles.invoiceDate}>
+                    ثبت: {formatJalaliDateTime(invoice.createdAt)}
+                    {invoice.decidedAt ? ` — پاسخ: ${formatJalaliDateTime(invoice.decidedAt)}` : ""}
+                  </Text>
+                  {invoice.status === "PENDING" && !["COMPLETED", "CANCELLED"].includes(order.status) ? (
+                    <View style={styles.cancelButtonsRow}>
+                      <PrimaryButton
+                        label={busyInvoiceId === invoice.id ? "در حال ثبت..." : "✅ تأیید و پرداخت مابه‌التفاوت"}
+                        color="#047857"
+                        onPress={() => void approveInvoice(invoice)}
+                        disabled={busyInvoiceId !== null}
+                        style={styles.flexButton}
+                      />
+                      <PrimaryButton
+                        label="❌ رد کردن"
+                        color={COLORS.coral}
+                        onPress={() => void rejectInvoice(invoice)}
+                        disabled={busyInvoiceId !== null}
+                        style={styles.flexButton}
+                      />
+                    </View>
+                  ) : null}
+                </View>
+              ))}
+            </View>
+          ) : null}
+
+          {/* ── بیلد 017 — رسیدهای پرداخت ── */}
+          {payments.length > 0 ? (
+            <View style={styles.blockBox}>
+              <Text style={styles.blockTitle}>🧾 رسیدهای پرداخت</Text>
+              {payments.map((payment) => (
+                <View key={payment.id} style={styles.receiptCard}>
+                  <View style={styles.invoiceTopRow}>
+                    <Text style={styles.invoiceAmount}>{formatToman(payment.amount)}</Text>
+                    <PaymentStatusChip status={payment.status} />
+                  </View>
+                  <Text style={styles.receiptMeta}>
+                    {paymentKindLabel(payment.kind)} — درگاه: {payment.gateway === "SANDBOX" ? "سندباکس نیروکار" : payment.gateway}
+                  </Text>
+                  {payment.refId ? <Text style={styles.receiptMeta}>شماره پیگیری: <Text style={styles.ltrValue}>{payment.refId}</Text></Text> : null}
+                  {payment.cardMask ? <Text style={styles.receiptMeta}>کارت: <Text style={styles.ltrValue}>{payment.cardMask}</Text></Text> : null}
+                  <Text style={styles.receiptMeta}>
+                    {formatJalaliDateTime(payment.capturedAt ?? payment.createdAt)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
 
           {/* ── 📬 پیشنهادهای دریافتی — بیلد ۰۱۶ ── */}
           {proposals.length > 0 ? (
@@ -488,14 +988,86 @@ function CustomerOrderDetail({
                 <PrimaryButton label="لغو سفارش" color={COLORS.coral} onPress={() => setCancelOpen(true)} />
               )}
               <Text style={styles.cancelHint}>
-                لغو سفارش فقط تا قبل از پذیرش نصاب ممکن است؛ پس از پذیرش، هماهنگی مستقیم با نصاب انجام می‌شود.
+                لغو سفارش تا پیش از شروع کار ممکن است. در سفارش‌های دارای پرداخت امانی، پیش از لغو، پیش‌نمایش شفاف تسویه مبلغ نشان داده می‌شود.
               </Text>
             </View>
           ) : null}
         </View>
       ) : null}
+
+      {/* ── بیلد 017 — مودال ثبت اعتراض ── */}
+      {objectOpen ? (
+        <Modal visible animationType="slide" transparent onRequestClose={() => (objectBusy ? undefined : setObjectOpen(false))}>
+          <View style={escrowStyles.modalBackdrop}>
+            <View style={escrowStyles.modalCard}>
+              <Text style={styles.sheetFormTitle}>⚠️ ثبت اعتراض روی کار انجام‌شده</Text>
+              <Text style={styles.sheetFormHint}>
+                پس از ثبت اعتراض، تسویه امانی تا داوری ادمین متوقف می‌ماند. دلیل اعتراض حداقل ۱۰ کاراکتر است.
+              </Text>
+              <AppTextField
+                label="دلیل اعتراض"
+                placeholder="مثلاً: بخشی از کار ناقص انجام شده است"
+                value={objectReason}
+                onChangeText={setObjectReason}
+                multiline
+                style={styles.multiline}
+              />
+              <Text style={styles.charCounterInline}>{toPersianDigits(objectReason.trim().length)} کاراکتر (حداقل ۱۰)</Text>
+              {objectError ? <Text style={styles.errorText}>{objectError}</Text> : null}
+              <PrimaryButton
+                label={objectBusy ? "در حال ثبت اعتراض..." : "ثبت اعتراض"}
+                color={COLORS.coral}
+                onPress={() => void doObject()}
+                disabled={objectBusy || objectReason.trim().length < 10}
+              />
+              <PrimaryButton
+                label="انصراف"
+                color={COLORS.textMuted}
+                onPress={() => {
+                  setObjectOpen(false);
+                  setObjectError(null);
+                }}
+                disabled={objectBusy}
+              />
+            </View>
+          </View>
+        </Modal>
+      ) : null}
+
+      {/* ── بیلد 017 — درگاه پرداخت (امانی اصلی یا مابه‌التفاوت فاکتور متمم) ── */}
+      {paymentIntent ? (
+        <SandboxPaymentModal
+          intent={paymentIntent}
+          orderNumber={order?.orderNumber ?? null}
+          extraTransparency={paymentIntent.kind === "VISIT_DEPOSIT" ? ESCROW_DEPOSIT_UNLOCK_FA : null}
+          onClosed={() => {
+            setPaymentIntent(null);
+            void load();
+            onChanged();
+          }}
+          onPaid={() => {
+            setPaymentIntent(null);
+            void load();
+            onChanged();
+          }}
+        />
+      ) : null}
     </View>
   );
+}
+
+/** شمارش معکوس تأیید خودکار — منبع حقیقت deadline سرور است؛ هر ثانیه از نو محاسبه می‌شود */
+function ApprovalCountdown({ deadline }: { deadline: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, []);
+  const text = formatApprovalCountdownFA(deadline, now);
+  if (!text) {
+    return <Text style={escrowStyles.approvalHint}>⏱️ مهلت تأیید به پایان رسیده است — تأیید خودکار انجام می‌شود.</Text>;
+  }
+  return <Text style={escrowStyles.approvalCountdown}>⏳ تأیید خودکار در {text}</Text>;
 }
 
 /** کارت پیشنهاد قیمت مشتری موبایل — بیلد ۰۱۶؛ با شاخص‌های اعتبار نصاب (بدون داده تماسی) */
@@ -923,7 +1495,7 @@ function CustomerOrderWizard({ onClose, onCreated }: { onClose: () => void; onCr
                       ) : null}
                       {key === "IN_PERSON_VISIT" && enabled ? (
                         <Text style={styles.methodDepositNote}>
-                          بیعانه {formatToman(config.pricing.inPersonVisit.depositDefault)} — پرداخت واقعی در بیلد 017
+                          بیعانه {formatToman(config.pricing.inPersonVisit.depositDefault)} — پس از پذیرش نصاب، به‌صورت امانی پرداخت می‌شود
                         </Text>
                       ) : null}
                     </View>
@@ -1167,7 +1739,7 @@ function CustomerOrderWizard({ onClose, onCreated }: { onClose: () => void; onCr
                       )}
                     </Text>
                   </View>
-                  <Text style={styles.hintText}>پرداخت واقعی بیعانه در بیلد 017 (پرداخت امانی) فعال می‌شود.</Text>
+                  <Text style={styles.hintText}>پس از پذیرش نصاب، پرداخت امانی بیعانه از همین اپ انجام می‌شود و آدرس برای نصاب باز می‌گردد.</Text>
                 </View>
               ) : null}
 
@@ -1458,6 +2030,86 @@ const styles = StyleSheet.create({
   cancelHint: { fontSize: 10.5, lineHeight: 17, color: COLORS.textMuted, textAlign: "right" },
   errorText: { fontSize: 11.5, fontWeight: "800", color: COLORS.danger, textAlign: "right" },
   multiline: { minHeight: 80 },
+
+  /* ── بیلد 017 — پرداخت امانی، تماس، گالری، گارانتی، فاکتور متمم و رسیدها ── */
+  payButton: { height: 42, marginTop: 2 },
+  payPromptBox: {
+    borderWidth: 1,
+    borderColor: "#99f6e4",
+    backgroundColor: "#f0fdfa",
+    borderRadius: RADII.md,
+    padding: SPACING.md,
+    gap: SPACING.sm,
+  },
+  payPromptText: { fontSize: 11.5, lineHeight: 19, fontWeight: "800", color: "#0f766e", textAlign: "right" },
+  objectionChip: {
+    alignSelf: "flex-start",
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "#fde047",
+    backgroundColor: "#fefce8",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  objectionChipText: { fontSize: 10.5, fontWeight: "800", color: COLORS.amberText, textAlign: "center" },
+  gallerySectionTitle: { fontSize: 11.5, fontWeight: "900", color: COLORS.navy, textAlign: "right" },
+  galleryDate: { fontSize: 10, color: COLORS.textMuted, textAlign: "right" },
+  galleryEmpty: {
+    fontSize: 11,
+    lineHeight: 18,
+    color: COLORS.textMuted,
+    textAlign: "right",
+    backgroundColor: COLORS.slateLight,
+    borderRadius: RADII.md,
+    padding: SPACING.sm + 4,
+  },
+  warrantyCard: {
+    borderWidth: 1,
+    borderColor: "#a7f3d0",
+    backgroundColor: "#ecfdf5",
+    borderRadius: RADII.md,
+    padding: SPACING.md,
+    gap: SPACING.sm,
+  },
+  warrantyTitle: { fontSize: 12.5, fontWeight: "900", color: "#047857", textAlign: "right" },
+  warrantyRow: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: SPACING.sm,
+  },
+  warrantyLabel: { fontSize: 11, fontWeight: "700", color: COLORS.textSecondary },
+  warrantyValue: { flex: 1, fontSize: 12, fontWeight: "900", color: COLORS.navy, textAlign: "left" },
+  ltrValue: { writingDirection: "ltr", fontVariant: ["tabular-nums"] },
+  invoiceCard: {
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.slateLight,
+    borderRadius: RADII.md,
+    padding: SPACING.md,
+    gap: 6,
+  },
+  invoiceTopRow: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: SPACING.sm,
+  },
+  invoiceAmount: { fontSize: 13, fontWeight: "900", color: COLORS.tealDark },
+  invoiceReason: { fontSize: 11.5, lineHeight: 19, color: COLORS.text, textAlign: "right" },
+  invoiceDate: { fontSize: 10, color: COLORS.textMuted, textAlign: "right" },
+  receiptCard: {
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.white,
+    borderRadius: RADII.md,
+    padding: SPACING.md,
+    gap: 6,
+  },
+  receiptMeta: { fontSize: 11, lineHeight: 18, color: COLORS.textSecondary, textAlign: "right" },
+  sheetFormTitle: { fontSize: 13.5, fontWeight: "900", color: COLORS.navy, textAlign: "right" },
+  sheetFormHint: { fontSize: 11, lineHeight: 18, color: COLORS.textSecondary, textAlign: "right" },
+  charCounterInline: { fontSize: 10.5, color: COLORS.textMuted, textAlign: "right", marginTop: -6 },
 
   /* ویزارد */
   wizardBody: { gap: SPACING.sm + 2 },

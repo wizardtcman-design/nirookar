@@ -22,9 +22,11 @@ export type ViewId =
   | "panel-customer"
   | "panel-installer"
   | "panel-shop"
-  | "admin";
+  | "admin"
+  | "sandbox-payment"
+  | "warranty";
 
-const VIEW_ROUTES: Record<ViewId, string> = {
+const VIEW_ROUTES_BASE = {
   home: "#/",
   guide: "#/guide",
   about: "#/about",
@@ -36,16 +38,21 @@ const VIEW_ROUTES: Record<ViewId, string> = {
   "panel-installer": "#/panel/installer",
   "panel-shop": "#/panel/shop",
   admin: "#/admin",
-};
+} as const;
+
+const VIEW_ROUTES = VIEW_ROUTES_BASE as unknown as Record<ViewId, string>;
 
 const ROUTE_TO_VIEW = new Map<string, ViewId>(
-  Object.entries(VIEW_ROUTES).map(([view, route]) => [route, view as ViewId]),
+  Object.entries(VIEW_ROUTES_BASE).map(([view, route]) => [route, view as ViewId]),
 );
 
 function parseHash(hash: string): ViewId {
   const route = hash === "" || hash === "#" ? "#/" : hash;
   // تمام زیرمسیرهای پنل مدیریت (#/admin/users، #/admin/orders و ...) یک نما هستند
   if (route.startsWith("#/admin")) return "admin";
+  // بیلد 017 — زیرمسیرهای دارای پارامتر: درگاه پرداخت سندباکس و گواهی گارانتی
+  if (route.startsWith("#/payments/sandbox/")) return "sandbox-payment";
+  if (route.startsWith("#/warranty/")) return "warranty";
   return ROUTE_TO_VIEW.get(route) ?? "home";
 }
 
@@ -93,6 +100,47 @@ export function useHashPath(): string {
 export function navigateToAdminSection(section: string): void {
   if (typeof window === "undefined") return;
   window.location.hash = `#/admin/${section}`;
+}
+
+/**
+ * بیلد 017 — ناوبری به صفحه تأیید پرداخت سندباکس.
+ * پاسخ POST /api/payments/intents شامل redirectUrl به شکل «/payments/sandbox/<id>»
+ * است (مسیر واقعی)؛ در اپ تک‌صفحه‌ای hash آن به «#/payments/sandbox/<id>» تبدیل می‌شود.
+ */
+export function navigateToSandboxPayment(intentId: string): void {
+  if (typeof window === "undefined") return;
+  window.location.hash = `#/payments/sandbox/${encodeURIComponent(intentId)}`;
+}
+
+/** تبدیل redirectUrl سرور («/payments/sandbox/<id>») به مسیر hash اپ */
+export function sandboxRedirectToHash(redirectUrl: string): string {
+  return redirectUrl.replace("/payments/sandbox/", "#/payments/sandbox/");
+}
+
+/** بیلد 017 — ناوبری به گواهی گارانتی (عمومی، بدون لاگین) */
+export function navigateToWarranty(serial: string): void {
+  if (typeof window === "undefined") return;
+  window.location.hash = `#/warranty/${encodeURIComponent(serial)}`;
+}
+
+/**
+ * قطعات hash مسیر فعلی — «#/warranty/NK-WRT-123» → ["warranty", "NK-WRT-123"]
+ * نماهای دارای پارامتر (سندباکس/گارانتی) پارامتر خود را با همین می‌خوانند.
+ */
+export function getHashSegments(): string[] {
+  if (typeof window === "undefined") return [];
+  const hash = window.location.hash;
+  const path = hash === "" || hash === "#" ? "/" : hash.slice(1);
+  return path.split("/").filter((segment) => segment.length > 0);
+}
+
+/** استخراج پارامتر زیرمسیر نمای فعلی (قطعه آخر hash) */
+export function getHashSubPath(prefix: string): string | null {
+  if (typeof window === "undefined") return null;
+  const hash = window.location.hash;
+  if (!hash.startsWith(prefix)) return null;
+  const rest = hash.slice(prefix.length);
+  return rest.length > 0 ? decodeURIComponent(rest) : null;
 }
 
 /**

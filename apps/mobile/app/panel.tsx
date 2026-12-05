@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useCallback, useEffect, useMemo, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { tradeLabels } from "../src/use-auth-form";
 
 import {
@@ -30,8 +30,11 @@ import {
 import { specialtyLabels } from "../src/use-auth-form";
 import { validatePostalCode, validateRequiredText, validateSheba, type FieldValidation } from "@shared/validation";
 import { CITY_FALLBACK_LABEL, SHOWCASE_FILTER_CATEGORIES, toPersianDigits } from "@shared/installer-catalog";
+import { PAYMENT_KIND_FA, PAYMENT_STATUS_FA, type PaymentIntentStatus } from "@shared/order-core";
 import { apiGet, apiPut, connectionErrorMessage } from "../src/lib/api-client";
 import { compressImageTo200KB } from "../src/image-compressor";
+import { formatJalaliDateTime } from "../src/orders-shared";
+import { NotificationsBell } from "../src/notifications-bell";
 import * as ImagePicker from "expo-image-picker";
 
 /**
@@ -75,6 +78,7 @@ function IdentityCard({
   status,
   extra,
   memberSinceText,
+  trailing,
 }: {
   displayName: string;
   phone: string;
@@ -82,6 +86,8 @@ function IdentityCard({
   status?: ProfileStatus;
   extra?: string;
   memberSinceText?: string;
+  /** بیلد 017 — زنگ اعلان‌ها در سربرگ پنل مشتری/نصاب */
+  trailing?: ReactNode;
 }) {
   const appearance = ROLE_APPEARANCE[role];
   return (
@@ -102,6 +108,7 @@ function IdentityCard({
           <StatusChip status={status} />
         </View>
       ) : null}
+      {trailing ? <View style={styles.identityTrailing}>{trailing}</View> : null}
     </View>
   );
 }
@@ -110,6 +117,24 @@ function IdentityCard({
 
 function formatToman(value: number): string {
   return `${toPersianDigits(value.toString().replace(/\B(?=(\d{3})+(?!\d))/g, "٬"))} تومان`;
+}
+
+/** بِج وضعیت پرداخت تاریخچه کیف پول مشتری — بدون آبی/ایندگو (بیلد 017) */
+function CustomerPaymentStatusChip({ status }: { status: string }) {
+  const key = (status ?? "INITIATED") as PaymentIntentStatus;
+  const colors =
+    key === "CAPTURED"
+      ? { bg: "#ecfdf5", color: "#047857", border: "#a7f3d0" }
+      : key === "REFUNDED" || key === "FAILED"
+        ? { bg: "#fef2f2", color: "#b91c1c", border: "#fecaca" }
+        : { bg: "#f8fafc", color: "#64748b", border: "#e2e8f0" };
+  return (
+    <View style={[styles.paymentStatusChip, { backgroundColor: colors.bg, borderColor: colors.border }]}>
+      <Text style={[styles.paymentStatusChipText, { color: colors.color }]}>
+        {PAYMENT_STATUS_FA[key] ?? key}
+      </Text>
+    </View>
+  );
 }
 
 /* ─────────── داشبورد کامل مشتری — بیلد 014: همه داده‌ها واقعی ─────────── */
@@ -125,10 +150,27 @@ const CUSTOMER_TABS: readonly { key: CustomerPanelTab; label: string; icon: Ioni
   { key: "profile", label: "پروفایل من", icon: "person-outline" },
 ] as const;
 
-/** داده کیف پول واقعی از GET /api/customer/wallet */
+/** داده کیف پول واقعی از GET /api/customer/wallet — بیلد 017: + تاریخچه پرداخت‌ها */
+interface WalletPaymentItem {
+  id: string;
+  orderNumber: string;
+  amount: number;
+  kind: string;
+  status: string;
+  gateway: string;
+  refId: string | null;
+  cardMask: string | null;
+  createdAt: string;
+  capturedAt: string | null;
+}
+
 interface WalletData {
   balance: number;
   bnpl: { enabled: boolean; installments: number; label: string; approved: boolean };
+  /* بیلد 017 */
+  payments?: WalletPaymentItem[];
+  totalPaid?: number;
+  totalRefunded?: number;
 }
 
 function CustomerDashboard({ user }: { user: RegisteredUser }) {
@@ -315,6 +357,55 @@ function CustomerDashboard({ user }: { user: RegisteredUser }) {
                 ) : (
                   <Text style={styles.walletBnplText}>اعتبار اقساطی غیرفعال</Text>
                 )}
+
+                {/* ── بیلد 017 — مجموع پرداخت‌ها + مبلغ بازگشتی + تاریخچه پرداخت‌ها ── */}
+                <View style={styles.walletTotalsRow}>
+                  <View style={styles.walletTotalBox}>
+                    <Text style={styles.walletTotalLabel}>مجموع پرداخت‌ها</Text>
+                    <Text style={styles.walletTotalValue}>{formatToman(wallet.totalPaid ?? 0)}</Text>
+                  </View>
+                  <View style={styles.walletTotalBox}>
+                    <Text style={styles.walletTotalLabel}>مبلغ بازگشتی</Text>
+                    <Text style={[styles.walletTotalValue, styles.walletTotalRefund]}>{formatToman(wallet.totalRefunded ?? 0)}</Text>
+                  </View>
+                </View>
+
+                {(wallet.payments?.length ?? 0) > 0 ? (
+                  <View style={styles.walletHistoryWrap}>
+                    <Text style={styles.walletHistoryTitle}>🧾 تاریخچه پرداخت‌ها (Sandbox)</Text>
+                    <ScrollView
+                      style={styles.walletHistoryScroll}
+                      nestedScrollEnabled
+                      showsVerticalScrollIndicator={false}
+                    >
+                      {wallet.payments!.map((payment) => (
+                        <View key={payment.id} style={styles.walletPaymentRow}>
+                          <View style={styles.walletPaymentTop}>
+                            <Text style={styles.walletPaymentAmount}>{formatToman(payment.amount)}</Text>
+                            <CustomerPaymentStatusChip status={payment.status} />
+                          </View>
+                          <Text style={styles.walletPaymentMeta}>
+                            {PAYMENT_KIND_FA[payment.kind as keyof typeof PAYMENT_KIND_FA] ?? payment.kind}
+                            {payment.orderNumber ? ` — سفارش ${payment.orderNumber}` : ""}
+                          </Text>
+                          {payment.refId ? (
+                            <Text style={styles.walletPaymentMeta}>
+                              شماره پیگیری: <Text style={styles.walletLtrValue}>{payment.refId}</Text>
+                            </Text>
+                          ) : null}
+                          {payment.cardMask ? (
+                            <Text style={styles.walletPaymentMeta}>
+                              کارت: <Text style={styles.walletLtrValue}>{payment.cardMask}</Text>
+                            </Text>
+                          ) : null}
+                          <Text style={styles.walletPaymentMeta}>
+                            {formatJalaliDateTime(payment.capturedAt ?? payment.createdAt)}
+                          </Text>
+                        </View>
+                      ))}
+                    </ScrollView>
+                  </View>
+                ) : null}
               </>
             ) : null}
           </View>
@@ -735,6 +826,7 @@ export default function PanelScreen() {
         role={user.role as "customer" | "installer" | "shop"}
         status={docStatus}
         extra={profileExtra}
+        trailing={isInstaller || user.role === "customer" ? <NotificationsBell /> : undefined}
       />
 
       {isInstaller ? (
@@ -828,6 +920,48 @@ const styles = StyleSheet.create({
   identityExtra: { fontSize: 11, color: COLORS.textSecondary, lineHeight: 17 },
   identityMembership: { fontSize: 10.5, color: COLORS.textMuted },
   identityChipWrap: { alignItems: "flex-end", gap: 4 },
+  identityTrailing: { alignItems: "flex-end" },
+
+  /* ── بیلد 017 — کیف پول مشتری: مجموع پرداخت‌ها + تاریخچه (Sandbox) ── */
+  paymentStatusChip: {
+    alignSelf: "flex-start",
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  paymentStatusChipText: { fontSize: 10, fontWeight: "800" },
+  walletTotalsRow: { flexDirection: "row-reverse", gap: SPACING.sm },
+  walletTotalBox: {
+    flex: 1,
+    backgroundColor: COLORS.slateLight,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: SPACING.md,
+    gap: 4,
+  },
+  walletTotalLabel: { fontSize: 11, fontWeight: "700", color: COLORS.textSecondary, textAlign: "right" },
+  walletTotalValue: { fontSize: 13, fontWeight: "900", color: COLORS.navy, textAlign: "right" },
+  walletTotalRefund: { color: COLORS.danger },
+  walletHistoryWrap: { gap: SPACING.sm },
+  walletHistoryTitle: { fontSize: 12.5, fontWeight: "900", color: COLORS.navy, textAlign: "right" },
+  walletHistoryScroll: { maxHeight: 260 },
+  walletPaymentRow: {
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+    paddingVertical: 10,
+    gap: 4,
+  },
+  walletPaymentTop: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: SPACING.sm,
+  },
+  walletPaymentAmount: { fontSize: 12.5, fontWeight: "900", color: COLORS.tealDark },
+  walletPaymentMeta: { fontSize: 10.5, lineHeight: 17, color: COLORS.textSecondary, textAlign: "right" },
+  walletLtrValue: { writingDirection: "ltr", fontVariant: ["tabular-nums"] },
 
   /* بنر اتصال جلسه */
   sessionBannerGap: { marginBottom: SPACING.md },

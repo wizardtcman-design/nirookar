@@ -22,8 +22,10 @@ import { cn } from "@/lib/utils";
 import { AccountResetCard } from "@/components/nirookar/account-reset-card";
 import { HonestNotice } from "@/components/nirookar/honest-notice";
 import { ImageUploadField } from "@/components/nirookar/image-upload-field";
+import { NotificationsBell } from "@/components/nirookar/notifications-bell";
 import { PanelHeader } from "@/components/nirookar/panel-header";
 import { PrimaryButton } from "@/components/nirookar/primary-button";
+import { PaymentStatusBadge } from "@/components/nirookar/orders/order-bits";
 import {
   AffiliatedShopBadge,
   CollateralBadge,
@@ -36,6 +38,9 @@ import { InstallerCard } from "@/components/nirookar/showcase/installer-card";
 import { PromoBanner } from "@/components/nirookar/showcase/promo-banner";
 import { CustomerOrdersTab } from "@/components/nirookar/orders/customer-orders-tab";
 import { OrderWizardModal, type OrderWizardPreset } from "@/components/nirookar/orders/order-wizard-modal";
+import { formatJalaliDateTime } from "@/components/nirookar/orders/order-bits";
+import { PAYMENT_KIND_FA, type PaymentIntentKind } from "@shared/order-core";
+import { toPersianDigits } from "@shared/installer-catalog";
 import { navigateToView } from "@/lib/navigation";
 import { authRepository } from "@/services";
 import { showcaseApi } from "@/services/showcase-api";
@@ -191,7 +196,13 @@ export function CustomerPanelView() {
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-5">
-      <PanelHeader title="پنل مشتری" />
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <PanelHeader title="پنل مشتری" />
+        </div>
+        {/* بیلد 017 — زنگ اعلان‌های درون‌برنامه‌ای (هر ۴۵ ثانیه) */}
+        <NotificationsBell className="mt-1 shrink-0" />
+      </div>
 
       {/* ── نوار تب‌های پنل مشتری ── */}
       <div
@@ -407,6 +418,51 @@ export function CustomerPanelView() {
                     </span>
                   )}
                 </div>
+
+                {/* بیلد 017 — مجموع پرداخت‌ها و بازگشتی‌ها + تاریخچه پرداخت‌های سندباکس */}
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
+                    <p className="text-[11px] font-bold text-slate-500">مجموع پرداخت‌ها</p>
+                    <p className="mt-1 text-[14px] font-black text-brand-navy">{wallet.totalPaid.toLocaleString("fa-IR")} تومان</p>
+                  </div>
+                  <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
+                    <p className="text-[11px] font-bold text-slate-500">مبلغ بازگشتی</p>
+                    <p className="mt-1 text-[14px] font-black text-rose-600">{wallet.totalRefunded.toLocaleString("fa-IR")} تومان</p>
+                  </div>
+                </div>
+
+                <details className="rounded-2xl border border-slate-200 bg-white">
+                  <summary className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 px-4 text-[12.5px] font-black text-brand-navy">
+                    <span>🧾 تاریخچه پرداخت‌ها (Sandbox)</span>
+                    <span className="text-[11px] font-bold text-slate-400">{toPersianDigits(wallet.payments.length)} تراکنش</span>
+                  </summary>
+                  {wallet.payments.length === 0 ? (
+                    <p className="border-t border-slate-100 p-4 text-[11.5px] leading-6 text-slate-500">
+                      هنوز پرداختی ثبت نشده — رسیدهای پرداخت امانی و متمم اینجا نمایش داده می‌شوند.
+                    </p>
+                  ) : (
+                    <ul className="scrollbar-thin max-h-96 space-y-1.5 overflow-y-auto border-t border-slate-100 p-3">
+                      {wallet.payments.map((payment) => (
+                        <li key={payment.id} className="rounded-xl border border-slate-100 bg-brand-slate-light/30 p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[12px] font-black text-brand-navy">
+                              {PAYMENT_KIND_FA[payment.kind as PaymentIntentKind] ?? payment.kind}
+                              {payment.orderNumber ? (
+                                <span dir="ltr" className="mr-1.5 text-[10.5px] font-bold text-brand-teal-dark">{payment.orderNumber}</span>
+                              ) : null}
+                            </span>
+                            <PaymentStatusBadge status={payment.status} />
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10.5px] text-slate-500">
+                            <span className="font-extrabold text-brand-navy">{payment.amount.toLocaleString("fa-IR")} تومان</span>
+                            {payment.refId ? <span>refId: <span dir="ltr">{payment.refId}</span></span> : null}
+                            <span>{formatJalaliDateTime(payment.capturedAt ?? payment.createdAt)}</span>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </details>
                 <p className="text-[11px] leading-5 text-slate-400">
                   وضعیت اعتبار اقساطی به‌صورت زنده از تنظیمات پنل مدیریت خوانده می‌شود؛ فعال‌سازی واقعی پرداخت اقساطی در
                   گام پرداخت انجام می‌شود.
@@ -501,7 +557,7 @@ export function CustomerPanelView() {
 
       <HonestNotice
         title="وضعیت سامانه"
-        body="احراز هویت، ویترین، منتخب‌ها، کیف پول و موتور سفارش (سه روش قیمت‌گذاری + کارتابل نصاب) متصل به سرور است. پرداخت امانی و قانون ۲ ساعته در بیلد 016 و چت در بیلد 017 فعال می‌شود."
+        body="احراز هویت، ویترین، منتخب‌ها، کیف پول، موتور سفارش و پرداخت امانی سندباکس (گواهی گارانتی، عکس‌های کار و فاکتور متمم) متصل به سرور است. چت در بیلد 018 فعال می‌شود."
       />
 
       {/* بیلد 011 — حذف حساب من و ثبت‌نام مجدد (محیط آزمایشی مالک) */}

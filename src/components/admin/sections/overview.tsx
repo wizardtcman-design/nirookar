@@ -1,11 +1,12 @@
 "use client";
 
-import { CalendarCheck2, ClipboardList, HardHat, Inbox, Mailbox, PackageCheck, Store, Timer, UsersRound, XCircle, Zap } from "lucide-react";
+import { CalendarCheck2, ClipboardList, HardHat, Inbox, Mailbox, PackageCheck, ShieldCheck, Store, Timer, TriangleAlert, UsersRound, Wallet, XCircle, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { toPersianDigits } from "@shared/installer-catalog";
 
 import { DemoBadge, LiveBadge, StatCard } from "@/components/admin/parts";
+import { formatToman } from "@/components/nirookar/orders/order-bits";
 import {
   fetchAdminOverview,
   type AdminOverview as AdminOverviewData,
@@ -90,6 +91,44 @@ export function OverviewSection() {
           <StatCard key={stat.id} icon={stat.icon} label={stat.label} value={stat.value} />
         ))}
       </div>
+
+      {/* بیلد 017 — وضعیت پرداخت امانی از دیتابیس واقعی */}
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-sm font-extrabold text-brand-navy">وضعیت حساب امانی (پرداخت امانی — بیلد 017)</h2>
+          <LiveBadge />
+        </div>
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-xl border border-teal-200/80 bg-teal-50/60 p-4">
+            <p className="flex items-center gap-2 text-xl font-black text-brand-navy">
+              <Wallet className="size-4.5 text-teal-600" aria-hidden="true" />
+              {formatToman(stats.escrowTotalHeld)}
+            </p>
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">💰 مبلغ کل در حساب امانی</p>
+          </div>
+          <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/60 p-4">
+            <p className="flex items-center gap-2 text-xl font-black text-brand-navy">
+              <ShieldCheck className="size-4.5 text-emerald-600" aria-hidden="true" />
+              {formatToman(stats.escrowSettledToday)}
+            </p>
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">✅ تسویه‌شده امروز</p>
+          </div>
+          <div className="rounded-xl border border-amber-200/80 bg-amber-50/60 p-4">
+            <p className="flex items-center gap-2 text-xl font-black text-brand-navy">
+              <TriangleAlert className="size-4.5 text-amber-600" aria-hidden="true" />
+              {toPersianDigits(stats.escrowOpenObjections)}
+            </p>
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">⚠️ اعتراضات باز — تسویه متوقف تا داوری</p>
+          </div>
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4">
+            <p className="flex items-center gap-2 text-xl font-black text-brand-navy">
+              <PackageCheck className="size-4.5 text-slate-500" aria-hidden="true" />
+              {formatToman(stats.escrowReleasedTotal)}
+            </p>
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">مجموع تسویه‌شده تا امروز (انتشار امانی)</p>
+          </div>
+        </div>
+      </section>
 
       {/* بیلد 015 — وضعیت زنده موتور سفارش از دیتابیس واقعی */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">

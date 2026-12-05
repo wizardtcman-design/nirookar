@@ -12,6 +12,7 @@ import {
   slotDateJalaliFA,
   slotDateWeekdayFA,
   type AvailabilitySlotStatus,
+  type OrderEscrowStatus,
   type OrderPricingMethod,
   type OrderPricingPayload,
   type OrderPriorityStatus,
@@ -64,6 +65,12 @@ export interface OrderCardData {
   referringShopId: string | null;
   scheduledSlotLabel: string | null;
   scheduledSlotId: string | null;
+
+  /* ── بیلد 017 — پرداخت امانی ── */
+  escrowStatus?: OrderEscrowStatus;
+  escrowUnlocked?: boolean;
+  /** مشتری: شماره نصاب پس از پرداخت امانی — تا قبل از آن رشته قفل سرور */
+  installerPhone?: string | null;
 }
 
 /* ─────────── بیلد 016 — تقویم ظرفیت ─────────── */
@@ -158,6 +165,19 @@ export interface OrderDetailData extends OrderCardData {
   /** مشتری: شماره واقعی؛ نصاب: رشته قفل صادقانه سرور */
   customerPhone: string | null;
   timeline: OrderTimelineEvent[];
+  /** بیلد 017 — امانی، عکس قبل/بعد، گارانتی، مهلت تأیید (بخش escrowExtras سرور) */
+  escrowExtras?: {
+    status: OrderEscrowStatus;
+    unlocked: boolean;
+    customerApprovalDeadline: string | null;
+    customerApprovedAt: string | null;
+    autoApprovedAt: string | null;
+    photosBefore: string[];
+    photosAfter: string[];
+    photosBeforeUploadedAt: string | null;
+    photosAfterUploadedAt: string | null;
+    warranty: { months: number; issuedAt: string; serial: string } | null;
+  };
 }
 
 /** پیکربندی عمومی موتور سفارش از GET /api/platform/config (فیلد orders) */
@@ -354,7 +374,7 @@ export function OrderPayloadDetails({ payload }: { payload: OrderPricingPayload 
       {payload.description ? <Text style={styles.payloadDescription}>{payload.description}</Text> : null}
       <View style={styles.payloadAmberBox}>
         <Text style={styles.payloadAmberText}>
-          پرداخت بیعانه امانی در بیلد 017 انجام می‌شود؛ تا آن زمان آدرس در پنل نصاب قفل می‌ماند.
+          پرداخت بیعانه امانی با دکمه «💰 پرداخت امانی» انجام می‌شود؛ تا آن زمان آدرس در پنل نصاب قفل می‌ماند.
         </Text>
       </View>
     </View>

@@ -1,7 +1,8 @@
-import type { OrderPricingMethod, OrderStatus } from "@shared/order-core";
+import type { OrderEscrowStatus, OrderPricingMethod, OrderStatus } from "@shared/order-core";
 import type {
   AvailabilitySlotData,
   CustomerOrderCardData,
+  CustomerOrderDetailData,
   CustomerProposalData,
   InstallerAwaitingOrderData,
   InstallerAvailabilityData,
@@ -57,6 +58,15 @@ export interface AdminOrdersData {
   total: number;
 }
 
+/** جزئیات کامل سفارش ادمین — بیلد 017: با رسیدها/فاکتورهای متمم/اعتراض‌ها/امانی */
+export interface AdminOrderDetailApiData {
+  order: OrderDetailData;
+  payments?: import("@/types/orders").PaymentRowData[];
+  supplementaryInvoices?: import("@/types/orders").SupplementaryInvoiceData[];
+  objections?: import("@/types/orders").ObjectionData[];
+  escrowHold?: import("@/types/orders").EscrowHoldData | null;
+}
+
 export interface CustomerOrdersData {
   active: CustomerOrderCardData[];
   history: OrderCardData[];
@@ -85,11 +95,28 @@ export const ordersApi = {
     return requestJson<{ active: CustomerOrderCardData[]; history: OrderCardData[] }>("/api/customer/orders");
   },
 
-  async getMine(orderId: string): Promise<OrderDetailData & { proposals: CustomerProposalData[]; proposalsActiveCount: number }> {
-    const result = await requestJson<{ order: OrderDetailData; proposals: CustomerProposalData[]; proposalsActiveCount: number }>(
+  async getMine(orderId: string): Promise<CustomerOrderDetailData> {
+    const result = await requestJson<{
+      order: OrderDetailData;
+      proposals: CustomerProposalData[];
+      proposalsActiveCount: number;
+      payments?: CustomerOrderDetailData["payments"];
+      supplementaryInvoices?: CustomerOrderDetailData["supplementaryInvoices"];
+      objections?: CustomerOrderDetailData["objections"];
+      escrowHold?: CustomerOrderDetailData["escrowHold"];
+    }>(
       `/api/customer/orders/${encodeURIComponent(orderId)}`,
     );
-    return { ...result.order, proposals: result.proposals ?? [], proposalsActiveCount: result.proposalsActiveCount ?? 0 };
+    return {
+      ...result.order,
+      proposals: result.proposals ?? [],
+      proposalsActiveCount: result.proposalsActiveCount ?? 0,
+      /* بیلد 017 — رسیدها/فاکتورهای متمم/اعتراض‌ها/خلاصه امانی */
+      payments: result.payments ?? [],
+      supplementaryInvoices: result.supplementaryInvoices ?? [],
+      objections: result.objections ?? [],
+      escrowHold: result.escrowHold ?? null,
+    };
   },
 
   async cancelMine(orderId: string, reason: string): Promise<void> {
@@ -106,7 +133,26 @@ export const ordersApi = {
   },
 
   async getInstallerOrder(orderId: string): Promise<InstallerOrderDetailData & { canAccept: boolean; canReject: boolean }> {
-    const result = await requestJson<{ order: OrderDetailData; canAccept: boolean; canReject: boolean; myProposal: InstallerOrderDetailData["myProposal"]; canPropose: boolean; pendingProposalCount: number; proposalMaxActivePerOrder: number; proposalEnabled: boolean; freeSlots: AvailabilitySlotData[]; referredShopName: string | null }>(
+    const result = await requestJson<{
+      order: OrderDetailData;
+      canAccept: boolean;
+      canReject: boolean;
+      myProposal: InstallerOrderDetailData["myProposal"];
+      canPropose: boolean;
+      pendingProposalCount: number;
+      proposalMaxActivePerOrder: number;
+      proposalEnabled: boolean;
+      freeSlots: AvailabilitySlotData[];
+      referredShopName: string | null;
+      /* ── بیلد 017 ── */
+      canStartWork?: boolean;
+      canFinishWork?: boolean;
+      startBlockReason?: string | null;
+      photoRequirements?: InstallerOrderDetailData["photoRequirements"];
+      supplementaryInvoices?: InstallerOrderDetailData["supplementaryInvoices"];
+      escrowHold?: InstallerOrderDetailData["escrowHold"];
+      walletLockedNotice?: string | null;
+    }>(
       `/api/installer/orders/${encodeURIComponent(orderId)}`,
     );
     return {
@@ -120,6 +166,14 @@ export const ordersApi = {
       proposalEnabled: result.proposalEnabled,
       freeSlots: result.freeSlots,
       referredShopName: result.referredShopName,
+      /* بیلد 017 — وضعیت امانی و عملیات نصاب */
+      canStartWork: result.canStartWork ?? false,
+      canFinishWork: result.canFinishWork ?? false,
+      startBlockReason: result.startBlockReason ?? null,
+      photoRequirements: result.photoRequirements ?? { beforeMin: 1, afterMin: 1 },
+      supplementaryInvoices: result.supplementaryInvoices ?? [],
+      escrowHold: result.escrowHold ?? null,
+      walletLockedNotice: result.walletLockedNotice ?? null,
     };
   },
 
@@ -197,6 +251,9 @@ export const ordersApi = {
     from?: string;
     to?: string;
     priorityStatus?: "SHOP_EXCLUSIVE" | "CITY_WIDE" | "ALL" | "";
+    /* ── بیلد 017 — فیلتر وضعیت امانی و اعتراض باز ── */
+    escrowStatus?: OrderEscrowStatus | "";
+    hasOpenObjection?: boolean;
   }): Promise<AdminOrdersData> {
     const params = new URLSearchParams();
     if (filters.status) params.set("status", filters.status);
@@ -205,15 +262,16 @@ export const ordersApi = {
     if (filters.from) params.set("from", filters.from);
     if (filters.to) params.set("to", filters.to);
     if (filters.priorityStatus) params.set("priorityStatus", filters.priorityStatus);
+    if (filters.escrowStatus) params.set("escrowStatus", filters.escrowStatus);
+    if (filters.hasOpenObjection) params.set("hasOpenObjection", "1");
     const query = params.toString();
     return requestJson<AdminOrdersData>(`/api/admin/orders${query ? `?${query}` : ""}`);
   },
 
-  async getAdminOrder(orderId: string): Promise<OrderDetailData> {
-    const result = await requestJson<{ order: OrderDetailData }>(
+  async getAdminOrder(orderId: string): Promise<AdminOrderDetailApiData> {
+    return requestJson<AdminOrderDetailApiData>(
       `/api/admin/orders/${encodeURIComponent(orderId)}`,
     );
-    return result.order;
   },
 };
 

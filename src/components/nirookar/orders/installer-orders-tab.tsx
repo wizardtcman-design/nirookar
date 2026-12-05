@@ -1,20 +1,26 @@
 "use client";
 
-import { AlertTriangle, Ban, CheckCircle2, ClipboardList, Eye, History, Inbox, Loader2, Lock, MapPin, RefreshCw, Send, Smartphone, Target, Undo2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertTriangle, Ban, CheckCircle2, ClipboardList, Eye, History, Inbox, Loader2, Lock, MapPin, Navigation, Phone, RefreshCw, Send, Smartphone, Target, Trash2, Undo2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
+  ESCROW_CONTACT_LOCK_INSTALLER_FA,
+  ORDER_016_PROJECTION_FA,
+  ORDER_ESCROW_STATUS_FA,
   ORDER_PRIORITY_BADGE_CLASS,
   ORDER_PRIORITY_FA,
   NO_SLOT_WARNING_FA,
-  ORDER_016_PROJECTION_FA,
+  PHOTOS_AFTER_REQUIRED_FA,
+  PHOTOS_BEFORE_REQUIRED_FA,
+  ORDER_PHOTOS_MAX,
   PRICE_PROPOSAL_STATUS_BADGE_CLASS,
   PRICE_PROPOSAL_STATUS_FA,
   slotLabelFA,
 } from "@shared/order-core";
 import { checkContactInfo } from "@shared/contact-guard";
 import { toPersianDigits } from "@shared/installer-catalog";
+import { compressImageTo200KB } from "@shared/image-compressor";
 
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -22,12 +28,14 @@ import { Label } from "@/components/ui/label";
 import {
   formatToman,
   OrderBnplChip,
+  OrderEscrowBadge,
   OrderMethodBadge,
   OrderPayloadDetails,
   OrderStatusBadge,
   OrderTimeline,
   formatJalaliDateTime,
 } from "@/components/nirookar/orders/order-bits";
+import { escrowApi } from "@/services/escrow-api";
 import { ordersApi } from "@/services/orders-api";
 import type {
   AvailabilitySlotData,
@@ -91,6 +99,27 @@ export function InstallerOrdersTab({ myTradesHint }: InstallerOrdersTabProps) {
   const [proposalMessage, setProposalMessage] = useState("");
   const [proposalSlots, setProposalSlots] = useState<AvailabilitySlotData[]>([]);
   const [proposalBusy, setProposalBusy] = useState(false);
+
+  /* ── بیلد 017 — عکس‌های قبل/بعد کار و شروع/پایان ── */
+  const [beforeModal, setBeforeModal] = useState<InstallerOrderDetailData | null>(null);
+  const [beforePhotos, setBeforePhotos] = useState<string[]>([]);
+  const [beforeBusy, setBeforeBusy] = useState(false);
+  const [afterModal, setAfterModal] = useState<InstallerOrderDetailData | null>(null);
+  const [afterPhotos, setAfterPhotos] = useState<string[]>([]);
+  const [afterNote, setAfterNote] = useState("");
+  const [afterBusy, setAfterBusy] = useState(false);
+
+  /* ── بیلد 017 — فاکتور متمم ── */
+  const [invoiceModal, setInvoiceModal] = useState<InstallerOrderDetailData | null>(null);
+  const [invoiceAmount, setInvoiceAmount] = useState("");
+  const [invoiceReason, setInvoiceReason] = useState("");
+  const [invoiceEvidence, setInvoiceEvidence] = useState<string | null>(null);
+  const [invoiceBusy, setInvoiceBusy] = useState(false);
+
+  /* ── بیلد 017 — لغو توسط نصاب (بازگشت کامل به مشتری) ── */
+  const [installerCancelTarget, setInstallerCancelTarget] = useState<InstallerOrderDetailData | null>(null);
+  const [installerCancelReason, setInstallerCancelReason] = useState("");
+  const [installerCancelBusy, setInstallerCancelBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -254,6 +283,116 @@ export function InstallerOrdersTab({ myTradesHint }: InstallerOrdersTabProps) {
     }
   }
 
+  /* ── بیلد 017 — شروع کار: عکس‌های قبل از کار الزامی، سپس تغییر وضعیت ── */
+  async function handleStartWork() {
+    if (!beforeModal) return;
+    if (beforePhotos.length < beforeModal.photoRequirements.beforeMin) {
+      toast.error(PHOTOS_BEFORE_REQUIRED_FA);
+      return;
+    }
+    setBeforeBusy(true);
+    try {
+      await escrowApi.uploadPhotosBefore(beforeModal.id, beforePhotos);
+      const result = await escrowApi.setOrderStatus(beforeModal.id, "start");
+      toast.success("🛠️ کار شروع شد — عکس‌های قبل از کار ثبت و برای مشتری نمایش داده می‌شود.");
+      setBeforeModal(null);
+      setBeforePhotos([]);
+      setDetail(null);
+      void load();
+      void result;
+    } catch (error) {
+      /* ۴۲۲ بدون عکس / ۴۰۳ بدون پرداخت امانی — پیام سرور عیناً */
+      toast.error(error instanceof Error ? error.message : "خطا در شروع کار");
+    } finally {
+      setBeforeBusy(false);
+    }
+  }
+
+  /* ── بیلد 017 — پایان کار: عکس‌های پایان کار الزامی، سپس تغییر وضعیت ── */
+  async function handleFinishWork() {
+    if (!afterModal) return;
+    if (afterPhotos.length < afterModal.photoRequirements.afterMin) {
+      toast.error(PHOTOS_AFTER_REQUIRED_FA);
+      return;
+    }
+    setAfterBusy(true);
+    try {
+      await escrowApi.uploadPhotosAfter(afterModal.id, afterPhotos, afterNote.trim() || undefined);
+      await escrowApi.setOrderStatus(afterModal.id, "finish");
+      toast.success("🖼️ پایان کار ثبت شد — مهلت تأیید مشتری آغاز شد و تسویه پس از تأیید انجام می‌شود.");
+      setAfterModal(null);
+      setAfterPhotos([]);
+      setAfterNote("");
+      setDetail(null);
+      void load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطا در ثبت پایان کار");
+    } finally {
+      setAfterBusy(false);
+    }
+  }
+
+  /* ── بیلد 017 — صدور فاکتور متمم ── */
+  async function handleCreateInvoice() {
+    if (!invoiceModal) return;
+    const amount = Number(invoiceAmount.replace(/[^\d]/g, ""));
+    if (!Number.isFinite(amount) || amount <= 0) {
+      toast.error("مبلغ فاکتور متمم را به تومان وارد کنید.");
+      return;
+    }
+    if (invoiceReason.trim().length < 10 || invoiceReason.trim().length > 500) {
+      toast.error("دلیل فاکتور متمم باید بین ۱۰ تا ۵۰۰ کاراکتر باشد.");
+      return;
+    }
+    setInvoiceBusy(true);
+    try {
+      await escrowApi.createSupplementaryInvoice(invoiceModal.id, {
+        amount,
+        reason: invoiceReason.trim(),
+        ...(invoiceEvidence ? { evidencePhotoUrl: invoiceEvidence } : {}),
+      });
+      toast.success("📝 فاکتور متمم صادر شد — پاسخ مشتری در جزئیات سفارش نمایش داده می‌شود.");
+      setInvoiceModal(null);
+      setInvoiceAmount("");
+      setInvoiceReason("");
+      setInvoiceEvidence(null);
+      await reloadDetail(invoiceModal.id);
+      void load();
+    } catch (error) {
+      /* ۴۲۲ سقف فاکتور/مبلغ نامعتبر — پیام سرور عیناً */
+      toast.error(error instanceof Error ? error.message : "خطا در صدور فاکتور متمم");
+    } finally {
+      setInvoiceBusy(false);
+    }
+  }
+
+  /* ── بیلد 017 — لغو توسط نصاب: بازگشت کامل به مشتری سمت سرور ── */
+  async function handleInstallerCancel() {
+    if (!installerCancelTarget) return;
+    setInstallerCancelBusy(true);
+    try {
+      await escrowApi.cancelByInstaller(installerCancelTarget.id, installerCancelReason.trim() || "لغو توسط نصاب");
+      toast.info(`سفارش ${installerCancelTarget.orderNumber} لغو شد — مبلغ امانی به‌طور کامل به مشتری بازگشت داده می‌شود.`);
+      setInstallerCancelTarget(null);
+      setInstallerCancelReason("");
+      setDetail(null);
+      void load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطا در لغو سفارش");
+    } finally {
+      setInstallerCancelBusy(false);
+    }
+  }
+
+  async function reloadDetail(orderId: string) {
+    try {
+      const fresh = await ordersApi.getInstallerOrder(orderId);
+      setDetail(fresh);
+    } catch {
+      /* جزئیات قبلی نمایش داده می‌شود */
+    }
+  }
+
   /* زبانه‌های در جریان/تاریخی کارت پایه دارند؛ فیلدهای کارتابل فقط در awaiting هستند */
   const list = (subTab === "awaiting" ? awaiting : subTab === "ongoing" ? ongoing : history) as InstallerAwaitingOrderData[];
 
@@ -384,6 +523,7 @@ export function InstallerOrdersTab({ myTradesHint }: InstallerOrdersTabProps) {
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                   <OrderStatusBadge status={order.status} />
+                  <OrderEscrowBadge status={order.escrowStatus} />
                   <OrderMethodBadge method={order.pricingMethod} />
                   {order.bnplRequested ? <OrderBnplChip /> : null}
                   {subTab === "awaiting" && order.priorityStatus === "SHOP_EXCLUSIVE" && order.isFromMyShop ? (
@@ -480,6 +620,7 @@ export function InstallerOrdersTab({ myTradesHint }: InstallerOrdersTabProps) {
             <div className="mt-1 space-y-4">
               <div className="flex flex-wrap items-center gap-1.5">
                 <OrderStatusBadge status={detail.status} />
+                <OrderEscrowBadge status={detail.escrowStatus} />
                 <OrderMethodBadge method={detail.pricingMethod} />
                 {detail.bnplRequested ? <OrderBnplChip /> : null}
                 {detail.priorityStatus === "SHOP_EXCLUSIVE" ? (
@@ -494,49 +635,104 @@ export function InstallerOrdersTab({ myTradesHint }: InstallerOrdersTabProps) {
                 ) : null}
               </div>
 
-              {/* کارت مشتری با قفل آدرس/شماره */}
-              <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-brand-slate-light/40 p-3.5 text-[12.5px]">
-                <span className="font-bold text-slate-600">مشتری</span>
-                <span className="text-left font-extrabold text-brand-navy">{detail.customerName ?? "—"}</span>
-                <span className="font-bold text-slate-600">شغل</span>
-                <span className="text-left font-extrabold text-brand-navy">{detail.tradeLabel}</span>
-                <span className="flex items-center gap-1 font-bold text-slate-600">
-                  <MapPin className="size-3.5" aria-hidden="true" />
-                  آدرس
-                </span>
-                <span className="flex items-center gap-1 text-left font-extrabold text-amber-700">
-                  <Lock className="size-3.5 shrink-0" aria-hidden="true" />
-                  پس از پرداخت امانی باز می‌شود
-                </span>
-                <span className="flex items-center gap-1 font-bold text-slate-600">
-                  <Smartphone className="size-3.5" aria-hidden="true" />
-                  شماره تماس
-                </span>
-                <span className="flex items-center gap-1 text-left font-extrabold text-amber-700">
-                  <Lock className="size-3.5 shrink-0" aria-hidden="true" />
-                  پس از پرداخت امانی باز می‌شود
-                </span>
-                {detail.referredShopName ? (
-                  <>
-                    <span className="font-bold text-slate-600">فروشگاه معرف</span>
-                    <span className="text-left font-extrabold text-teal-700">🏪 {detail.referredShopName}</span>
-                  </>
-                ) : null}
-                {detail.estimatedAmount != null ? (
-                  <>
-                    <span className="font-bold text-slate-600">مبلغ تخمینی</span>
-                    <span className="text-left font-extrabold text-brand-teal-dark">{formatToman(detail.estimatedAmount)}</span>
-                  </>
-                ) : null}
-                {detail.depositAmount != null ? (
-                  <>
-                    <span className="font-bold text-slate-600">بیعانه بازدید</span>
-                    <span className="text-left font-extrabold text-brand-teal-dark">{formatToman(detail.depositAmount)}</span>
-                  </>
-                ) : null}
-                <span className="font-bold text-slate-600">تاریخ ثبت</span>
-                <span className="text-left font-extrabold text-brand-navy">{formatJalaliDateTime(detail.createdAt)}</span>
-              </div>
+              {/* کارت مشتری — قفل/باز بر اساس پرداخت امانی (بیلد 017) */}
+              {detail.escrowUnlocked && detail.customerPhone && !detail.customerPhone.includes("🔒") ? (
+                <div className="space-y-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+                  <p className="text-[13px] font-black text-emerald-800">✅ تماس و مسیریابی — باز شده پس از پرداخت امانی</p>
+                  <p dir="ltr" className="flex items-center gap-2 text-right text-[15px] font-black text-brand-navy">
+                    <Smartphone className="size-4 text-emerald-700" aria-hidden="true" />
+                    {detail.customerPhone}
+                  </p>
+                  {detail.payload?.method === "IN_PERSON_VISIT" && detail.payload.address ? (
+                    <p className="flex items-start gap-1.5 text-[12px] leading-6 text-slate-700" dir="auto">
+                      <MapPin className="mt-0.5 size-4 shrink-0 text-emerald-700" aria-hidden="true" />
+                      {detail.payload.address}
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap gap-2">
+                    <a
+                      href={`tel:${detail.customerPhone}`}
+                      className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-[12px] font-black text-white transition-colors hover:bg-emerald-600"
+                    >
+                      <Phone className="size-4" aria-hidden="true" />
+                      📞 تماس
+                    </a>
+                    {detail.payload?.method === "IN_PERSON_VISIT" && detail.payload.address ? (
+                      <a
+                        href={`https://www.google.com/maps?q=${encodeURIComponent(detail.payload.address)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-3.5 text-[12px] font-extrabold text-emerald-700 transition-colors hover:bg-emerald-50"
+                      >
+                        <Navigation className="size-4" aria-hidden="true" />
+                        🗺️ مسیریابی
+                      </a>
+                    ) : null}
+                    {detail.payload?.method === "IN_PERSON_VISIT" && detail.payload.address ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard
+                            ?.writeText(detail.payload?.method === "IN_PERSON_VISIT" ? (detail.payload.address ?? "") : "")
+                            .then(() => toast.success("📋 کپی آدرس — آدرس مشتری کپی شد"))
+                            .catch(() => toast.error("کپی آدرس ممکن نشد"));
+                        }}
+                        className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-[12px] font-extrabold text-slate-600 transition-colors hover:border-brand-teal/40"
+                      >
+                        📋 کپی آدرس
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-brand-slate-light/40 p-3.5 text-[12.5px]">
+                  <span className="font-bold text-slate-600">مشتری</span>
+                  <span className="text-left font-extrabold text-brand-navy">{detail.customerName ?? "—"}</span>
+                  <span className="font-bold text-slate-600">شغل</span>
+                  <span className="text-left font-extrabold text-brand-navy">{detail.tradeLabel}</span>
+                  <span className="flex items-center gap-1 font-bold text-slate-600">
+                    <MapPin className="size-3.5" aria-hidden="true" />
+                    آدرس
+                  </span>
+                  <span className="flex items-center gap-1 text-left font-extrabold text-amber-700">
+                    <Lock className="size-3.5 shrink-0" aria-hidden="true" />
+                    پس از پرداخت امانی باز می‌شود
+                  </span>
+                  <span className="flex items-center gap-1 font-bold text-slate-600">
+                    <Smartphone className="size-3.5" aria-hidden="true" />
+                    شماره تماس
+                  </span>
+                  <span className="flex items-center gap-1 text-left font-extrabold text-amber-700">
+                    <Lock className="size-3.5 shrink-0" aria-hidden="true" />
+                    پس از پرداخت امانی باز می‌شود
+                  </span>
+                  {detail.referredShopName ? (
+                    <>
+                      <span className="font-bold text-slate-600">فروشگاه معرف</span>
+                      <span className="text-left font-extrabold text-teal-700">🏪 {detail.referredShopName}</span>
+                    </>
+                  ) : null}
+                  {detail.estimatedAmount != null ? (
+                    <>
+                      <span className="font-bold text-slate-600">مبلغ تخمینی</span>
+                      <span className="text-left font-extrabold text-brand-teal-dark">{formatToman(detail.estimatedAmount)}</span>
+                    </>
+                  ) : null}
+                  {detail.depositAmount != null ? (
+                    <>
+                      <span className="font-bold text-slate-600">بیعانه بازدید</span>
+                      <span className="text-left font-extrabold text-brand-teal-dark">{formatToman(detail.depositAmount)}</span>
+                    </>
+                  ) : null}
+                  <span className="font-bold text-slate-600">تاریخ ثبت</span>
+                  <span className="text-left font-extrabold text-brand-navy">{formatJalaliDateTime(detail.createdAt)}</span>
+                </div>
+              )}
+              {!detail.escrowUnlocked && detail.status !== "AWAITING_INSTALLER" ? (
+                <p className="flex items-start gap-2 rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-[11.5px] font-bold leading-6 text-amber-800">
+                  {ESCROW_CONTACT_LOCK_INSTALLER_FA} — پس از پرداخت امانی توسط مشتری، تماس و مسیریابی همین‌جا باز می‌شود.
+                </p>
+              ) : null}
 
               {detail.myProposal ? (
                 <section className="space-y-2 rounded-2xl border border-amber-200 bg-amber-50 p-4">
@@ -564,8 +760,128 @@ export function InstallerOrdersTab({ myTradesHint }: InstallerOrdersTabProps) {
               {detail.payload ? (
                 <section className="space-y-2 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
                   <h3 className="text-[13px] font-black text-brand-navy">جزئیات درخواست</h3>
-                  <OrderPayloadDetails payload={detail.payload} />
+                  <OrderPayloadDetails payload={detail.payload} escrowUnlocked={detail.escrowUnlocked} />
                 </section>
+              ) : null}
+
+              {/* ── خلاصه امانی — بیلد 017 ── */}
+              {detail.escrowHold ? (
+                <div className="rounded-2xl border border-teal-200 bg-teal-50 p-4 text-[12.5px]">
+                  <p className="font-black text-teal-800">
+                    🔒 مبلغ در امانی: {formatToman(detail.escrowHold.amountCaptured)}
+                    {" — "}
+                    سهم شما پس از تأیید: {formatToman(detail.escrowHold.installerShareAmount)}
+                  </p>
+                  <p className="mt-1 text-[11px] leading-5 text-teal-700">
+                    وضعیت امانی: {ORDER_ESCROW_STATUS_FA[detail.escrowStatus]} — تسویه پس از تأیید مشتری یا پایان مهلت خودکار انجام می‌شود.
+                  </p>
+                </div>
+              ) : null}
+
+              {/* ── در انتظار تأیید مشتری — بیلد 017 ── */}
+              {detail.status === "AWAITING_CUSTOMER_APPROVAL" ? (
+                <p className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-[12px] font-extrabold leading-6 text-amber-800">
+                  ⏳ در انتظار تأیید مشتری — تسویه پس از تأیید یا پایان مهلت خودکار
+                </p>
+              ) : null}
+
+              {/* ── دکمه‌های شروع/پایان کار — بیلد 017 ── */}
+              {(detail.status === "INSTALLER_ACCEPTED" || detail.status === "SCHEDULED") && detail.escrowStatus === "HELD" ? (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    disabled={!detail.canStartWork}
+                    onClick={() => {
+                      setBeforePhotos([]);
+                      setBeforeModal(detail);
+                    }}
+                    className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-brand-teal text-[13.5px] font-black text-white transition-colors hover:bg-brand-teal-dark disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    🛠️ شروع کار (با عکس‌های قبل از کار)
+                  </button>
+                  {!detail.canStartWork && detail.startBlockReason ? (
+                    <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11.5px] font-bold leading-6 text-amber-800">
+                      {detail.startBlockReason}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {detail.status === "IN_PROGRESS" ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAfterPhotos([]);
+                    setAfterNote("");
+                    setAfterModal(detail);
+                  }}
+                  className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 text-[13.5px] font-black text-white transition-colors hover:bg-emerald-600"
+                >
+                  🖼️ پایان کار و تحویل به مشتری
+                </button>
+              ) : null}
+
+              {/* ── فاکتور متمم — صادر و لیست پاسخ‌ها — بیلد 017 ── */}
+              {detail.escrowStatus === "HELD" && detail.status !== "CANCELLED" && detail.status !== "COMPLETED" ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInvoiceAmount("");
+                    setInvoiceReason("");
+                    setInvoiceEvidence(null);
+                    setInvoiceModal(detail);
+                  }}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-slate-300 bg-white text-[13px] font-extrabold text-slate-700 transition-colors hover:border-brand-teal/40 hover:text-brand-teal-dark"
+                >
+                  📝 صدور فاکتور متمم
+                </button>
+              ) : null}
+
+              {detail.supplementaryInvoices.length > 0 ? (
+                <section className="space-y-2 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm" aria-label="فاکتورهای متمم">
+                  <h3 className="text-[13px] font-black text-brand-navy">📝 فاکتورهای متمم</h3>
+                  {detail.supplementaryInvoices.map((invoice) => (
+                    <div key={invoice.id} className="rounded-xl border border-slate-100 bg-brand-slate-light/30 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[12px] font-black text-brand-navy">{invoice.amount.toLocaleString("fa-IR")} تومان</span>
+                        <span
+                          className={cn(
+                            "inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-extrabold",
+                            invoice.status === "PENDING"
+                              ? "border-amber-200 bg-amber-50 text-amber-700"
+                              : invoice.status === "APPROVED"
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                : "border-rose-200 bg-rose-50 text-rose-700",
+                          )}
+                        >
+                          {invoice.status === "PENDING"
+                            ? "در انتظار پاسخ مشتری"
+                            : invoice.status === "APPROVED"
+                              ? "تأیید مشتری"
+                              : invoice.status === "REJECTED"
+                                ? "رد توسط مشتری — داوری ادمین"
+                                : invoice.status}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11.5px] leading-6 text-slate-600">{invoice.reason}</p>
+                    </div>
+                  ))}
+                </section>
+              ) : null}
+
+              {/* ── لغو توسط نصاب — بازگشت کامل به مشتری (بیلد 017) ── */}
+              {detail.escrowStatus === "HELD" && detail.status !== "IN_PROGRESS" && detail.status !== "AWAITING_CUSTOMER_APPROVAL" && detail.status !== "COMPLETED" ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInstallerCancelReason("");
+                    setInstallerCancelTarget(detail);
+                  }}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-rose-200 bg-white text-[13px] font-extrabold text-rose-600 transition-colors hover:bg-rose-50"
+                >
+                  <Ban className="size-4" aria-hidden="true" />
+                  لغو سفارش (بازگشت کامل به مشتری)
+                </button>
               ) : null}
 
               <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
@@ -822,6 +1138,370 @@ export function InstallerOrdersTab({ myTradesHint }: InstallerOrdersTabProps) {
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* ── مودال عکس‌های قبل از کار — بیلد 017 (الزامی، حداقل تنظیمات ادمین) ── */}
+      <Dialog open={beforeModal != null} onOpenChange={(open) => (!open ? setBeforeModal(null) : undefined)}>
+        <DialogContent className="max-h-[88dvh] max-w-md overflow-y-auto rounded-3xl p-5 sm:p-6" dir="rtl">
+          <DialogHeader className="space-y-1 text-right">
+            <DialogTitle className="text-base font-black text-brand-navy">📸 عکس‌های قبل از کار</DialogTitle>
+            <DialogDescription className="text-[12px] text-slate-500">
+              سفارش <span dir="ltr" className="font-extrabold">{beforeModal?.orderNumber}</span> — مستندسازی وضعیت اولیه برای محافظت دو طرف؛ حداقل{" "}
+              {toPersianDigits(beforeModal?.photoRequirements.beforeMin ?? 1)} عکس، حداکثر {toPersianDigits(ORDER_PHOTOS_MAX)}.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="mt-2 space-y-3">
+            <PhotoMultiPicker
+              id="photos-before"
+              photos={beforePhotos}
+              min={beforeModal?.photoRequirements.beforeMin ?? 1}
+              onChange={setBeforePhotos}
+            />
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setBeforeModal(null)}
+                className="flex min-h-[44px] flex-1 items-center justify-center rounded-2xl border border-slate-200 bg-white text-[13px] font-extrabold text-slate-600"
+              >
+                بازگشت
+              </button>
+              <button
+                type="button"
+                disabled={beforeBusy || beforePhotos.length < (beforeModal?.photoRequirements.beforeMin ?? 1)}
+                onClick={() => void handleStartWork()}
+                className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-2xl bg-brand-teal text-[13px] font-black text-white disabled:opacity-60"
+              >
+                {beforeBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
+                ثبت عکس‌ها و شروع کار
+              </button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── مودال عکس‌های پس از کار — بیلد 017 (الزامی + یادداشت اختیاری) ── */}
+      <Dialog open={afterModal != null} onOpenChange={(open) => (!open ? setAfterModal(null) : undefined)}>
+        <DialogContent className="max-h-[88dvh] max-w-md overflow-y-auto rounded-3xl p-5 sm:p-6" dir="rtl">
+          <DialogHeader className="space-y-1 text-right">
+            <DialogTitle className="text-base font-black text-brand-navy">🖼️ عکس‌های پس از کار</DialogTitle>
+            <DialogDescription className="text-[12px] text-slate-500">
+              سفارش <span dir="ltr" className="font-extrabold">{afterModal?.orderNumber}</span> — حداقل{" "}
+              {toPersianDigits(afterModal?.photoRequirements.afterMin ?? 1)} عکس نتیجه نهایی؛ پس از ثبت، مهلت تأیید مشتری آغاز می‌شود.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="mt-2 space-y-3">
+            <PhotoMultiPicker
+              id="photos-after"
+              photos={afterPhotos}
+              min={afterModal?.photoRequirements.afterMin ?? 1}
+              onChange={setAfterPhotos}
+            />
+            <div>
+              <Label htmlFor="after-note" className="text-[13px] font-bold text-slate-600">یادداشت تحویل (اختیاری)</Label>
+              <textarea
+                id="after-note"
+                rows={2}
+                value={afterNote}
+                onChange={(event) => setAfterNote(event.target.value.slice(0, 300))}
+                placeholder="مثلاً: نور مخفی طبق نقشه تست شد"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white p-3 text-[13px] outline-none focus:border-brand-teal"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAfterModal(null)}
+                className="flex min-h-[44px] flex-1 items-center justify-center rounded-2xl border border-slate-200 bg-white text-[13px] font-extrabold text-slate-600"
+              >
+                بازگشت
+              </button>
+              <button
+                type="button"
+                disabled={afterBusy || afterPhotos.length < (afterModal?.photoRequirements.afterMin ?? 1)}
+                onClick={() => void handleFinishWork()}
+                className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-2xl bg-emerald-500 text-[13px] font-black text-white disabled:opacity-60"
+              >
+                {afterBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
+                ثبت عکس‌ها و پایان کار
+              </button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── مودال صدور فاکتور متمم — بیلد 017 ── */}
+      <Dialog open={invoiceModal != null} onOpenChange={(open) => (!open ? setInvoiceModal(null) : undefined)}>
+        <DialogContent className="max-h-[88dvh] max-w-md overflow-y-auto rounded-3xl p-5 sm:p-6" dir="rtl">
+          <DialogHeader className="space-y-1 text-right">
+            <DialogTitle className="text-base font-black text-brand-navy">📝 صدور فاکتور متمم</DialogTitle>
+            <DialogDescription className="text-[12px] text-slate-500">
+              سفارش <span dir="ltr" className="font-extrabold">{invoiceModal?.orderNumber}</span> — مشتری تأیید/رد می‌کند؛ در صورت رد، داوری ادمین (بیلد 020).
+            </DialogDescription>
+          </DialogHeader>
+          <div className="mt-2 space-y-3">
+            <div>
+              <Label htmlFor="invoice-amount" className="text-[13px] font-bold text-slate-600">مبلغ (تومان)</Label>
+              <Input
+                id="invoice-amount"
+                inputMode="numeric"
+                value={invoiceAmount ? Number(invoiceAmount.replace(/[^\d]/g, "")).toLocaleString("fa-IR") : ""}
+                onChange={(event) => setInvoiceAmount(event.target.value.replace(/[^\d۰-۹]/g, "").replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))))}
+                placeholder="مثلاً ۴۵۰٬۰۰۰"
+                className="mt-1.5"
+                dir="ltr"
+              />
+            </div>
+            <div>
+              <Label htmlFor="invoice-reason" className="text-[13px] font-bold text-slate-600">
+                دلیل/شرح هزینه ({toPersianDigits(invoiceReason.length)}/۵۰۰ — حداقل ۱۰ کاراکتر)
+              </Label>
+              <textarea
+                id="invoice-reason"
+                rows={3}
+                value={invoiceReason}
+                onChange={(event) => setInvoiceReason(event.target.value.slice(0, 500))}
+                placeholder="مثلاً: ریل سقفی اضافه به‌درخواست مشتری در محل اضافه شد"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white p-3.5 text-[13px] outline-none focus:border-brand-teal"
+              />
+            </div>
+            <EvidencePhotoField value={invoiceEvidence} onChange={setInvoiceEvidence} />
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setInvoiceModal(null)}
+                className="flex min-h-[44px] flex-1 items-center justify-center rounded-2xl border border-slate-200 bg-white text-[13px] font-extrabold text-slate-600"
+              >
+                بازگشت
+              </button>
+              <button
+                type="button"
+                disabled={invoiceBusy}
+                onClick={() => void handleCreateInvoice()}
+                className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-2xl bg-brand-teal text-[13px] font-black text-white disabled:opacity-60"
+              >
+                {invoiceBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Send className="size-4" aria-hidden="true" />}
+                صدور فاکتور
+              </button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── مودال لغو توسط نصاب — بازگشت کامل امانی به مشتری — بیلد 017 ── */}
+      <Dialog open={installerCancelTarget != null} onOpenChange={(open) => (!open ? setInstallerCancelTarget(null) : undefined)}>
+        <DialogContent className="max-w-md rounded-3xl p-5 sm:p-6" dir="rtl">
+          <DialogHeader className="space-y-1 text-right">
+            <DialogTitle className="text-base font-black text-brand-navy">لغو سفارش توسط نصاب</DialogTitle>
+            <DialogDescription className="text-[12px] text-slate-500">
+              سفارش <span dir="ltr" className="font-extrabold">{installerCancelTarget?.orderNumber}</span> — کل مبلغ امانی به‌طور کامل به مشتری بازگشت داده می‌شود و سفارش بسته می‌شود.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="mt-1 space-y-3">
+            <div>
+              <Label htmlFor="installer-cancel-reason" className="text-[13px] font-bold text-slate-600">دلیل لغو</Label>
+              <textarea
+                id="installer-cancel-reason"
+                rows={3}
+                value={installerCancelReason}
+                onChange={(event) => setInstallerCancelReason(event.target.value.slice(0, 300))}
+                placeholder="مثلاً: امکان انجام در این بازه فراهم نشد"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white p-3.5 text-[13px] outline-none focus:border-brand-teal"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setInstallerCancelTarget(null)}
+                className="flex min-h-[44px] flex-1 items-center justify-center rounded-2xl border border-slate-200 bg-white text-[13px] font-extrabold text-slate-600"
+              >
+                بازگشت
+              </button>
+              <button
+                type="button"
+                disabled={installerCancelBusy}
+                onClick={() => void handleInstallerCancel()}
+                className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-2xl bg-rose-500 text-[13px] font-black text-white disabled:opacity-60"
+              >
+                {installerCancelBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Ban className="size-4" aria-hidden="true" />}
+                تأیید لغو
+              </button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </section>
+  );
+}
+
+/* ═══════════ بیلد 017 — اجزای عکس/فایل متمم ═══════════ */
+
+/** انتخاب چند عکس با فشرده‌ساز تضمینی ۲۰۰KB — حداقل/حداکثر از تنظیمات ادمین */
+function PhotoMultiPicker({
+  id,
+  photos,
+  min,
+  onChange,
+}: {
+  id: string;
+  photos: string[];
+  min: number;
+  onChange: (photos: string[]) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function handleFiles(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setBusy(true);
+    try {
+      const room = Math.max(0, ORDER_PHOTOS_MAX - photos.length);
+      const picked = Array.from(files).slice(0, room);
+      const compressed: string[] = [];
+      for (const file of picked) {
+        if (!file.type.startsWith("image/")) continue;
+        const result = await compressImageTo200KB(file);
+        compressed.push(result.dataUrl);
+      }
+      if (compressed.length > 0) {
+        onChange([...photos, ...compressed].slice(0, ORDER_PHOTOS_MAX));
+      }
+      if (files.length > room) {
+        toast.warning(`حداکثر ${toPersianDigits(ORDER_PHOTOS_MAX)} عکس مجاز است — بقیه نادیده گرفته شد.`);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "فشرده‌سازی عکس ناموفق بود");
+    } finally {
+      setBusy(false);
+      if (inputRef.current) inputRef.current.value = "";
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <Label htmlFor={id} className="text-[13px] font-bold text-brand-navy">
+          عکس‌ها <span className="text-rose-500">*</span>
+        </Label>
+        <span className="text-[11px] font-bold text-slate-400">
+          {toPersianDigits(photos.length)}/{toPersianDigits(ORDER_PHOTOS_MAX)} — حداقل {toPersianDigits(min)}
+        </span>
+      </div>
+
+      {photos.length > 0 ? (
+        <div className="grid grid-cols-3 gap-2">
+          {photos.map((photo, index) => (
+            <div key={index} className="relative">
+              <img
+                src={photo}
+                alt={`عکس ${toPersianDigits(index + 1)}`}
+                className="h-20 w-full rounded-xl border border-slate-200 object-cover"
+              />
+              <button
+                type="button"
+                aria-label={`حذف عکس ${toPersianDigits(index + 1)}`}
+                onClick={() => onChange(photos.filter((_, position) => position !== index))}
+                className="absolute -left-1.5 -top-1.5 flex size-6 items-center justify-center rounded-full border border-white bg-rose-500 text-white shadow"
+              >
+                <Trash2 className="size-3" aria-hidden="true" />
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {photos.length < ORDER_PHOTOS_MAX ? (
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          disabled={busy}
+          className="flex min-h-20 w-full flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-slate-200 bg-white p-4 text-center transition-colors hover:border-brand-teal hover:bg-brand-teal-light/20 disabled:opacity-60"
+        >
+          {busy ? (
+            <Loader2 className="size-5 animate-spin text-brand-teal" aria-hidden="true" />
+          ) : (
+            <span className="text-lg" aria-hidden="true">📷</span>
+          )}
+          <span className="text-[12px] font-semibold text-slate-500">
+            {busy ? "در حال فشرده‌سازی…" : photos.length === 0 ? "انتخاب عکس از دستگاه" : "افزودن عکس دیگر"}
+          </span>
+          <span className="text-[10px] text-slate-400">JPG یا PNG — خودکار زیر ۲۰۰ کیلوبایت فشرده می‌شود</span>
+        </button>
+      ) : null}
+
+      <input
+        ref={inputRef}
+        id={id}
+        type="file"
+        accept="image/*"
+        multiple
+        className="sr-only"
+        onChange={(event) => void handleFiles(event.target.files)}
+      />
+
+      {photos.length < min ? (
+        <p role="alert" className="text-[11px] font-bold text-amber-700">
+          حداقل {toPersianDigits(min)} عکس لازم است — بدون آن ثبت ممکن نیست.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** فیلد عکس مدرک اختیاری فاکتور متمم — فشرده‌ساز تضمینی ۲۰۰KB */
+function EvidencePhotoField({ value, onChange }: { value: string | null; onChange: (value: string | null) => void }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function handleFile(file: File | undefined) {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const result = await compressImageTo200KB(file);
+      onChange(result.dataUrl);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "فشرده‌سازی عکس ناموفق بود");
+    } finally {
+      setBusy(false);
+      if (inputRef.current) inputRef.current.value = "";
+    }
+  }
+
+  return (
+    <div>
+      <Label htmlFor="invoice-evidence" className="text-[13px] font-bold text-brand-navy">
+        عکس مدرک (اختیاری)
+      </Label>
+      {value ? (
+        <div className="mt-1.5 flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-2.5">
+          <img src={value} alt="پیش‌نمایش مدرک" className="size-14 rounded-lg border border-slate-100 object-cover" />
+          <span className="min-w-0 flex-1 text-[12px] font-semibold text-emerald-600">تصویر انتخاب شد</span>
+          <button
+            type="button"
+            onClick={() => onChange(null)}
+            aria-label="حذف عکس مدرک"
+            className="flex size-9 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50"
+          >
+            <Trash2 className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          disabled={busy}
+          className="mt-1.5 flex min-h-16 w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-200 bg-white p-3 text-[12px] font-semibold text-slate-500 transition-colors hover:border-brand-teal hover:bg-brand-teal-light/20 disabled:opacity-60"
+        >
+          {busy ? <Loader2 className="size-4 animate-spin text-brand-teal" aria-hidden="true" /> : <span aria-hidden="true">📎</span>}
+          {busy ? "در حال فشرده‌سازی…" : "انتخاب عکس مدرک (فاکتور/رسید خرید)"}
+        </button>
+      )}
+      <input
+        ref={inputRef}
+        id="invoice-evidence"
+        type="file"
+        accept="image/*"
+        className="sr-only"
+        onChange={(event) => void handleFile(event.target.files?.[0])}
+      />
+    </div>
   );
 }

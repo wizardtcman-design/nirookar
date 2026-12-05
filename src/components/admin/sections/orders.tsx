@@ -4,12 +4,19 @@ import { Eye, Filter, Loader2, RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import {
+  ORDER_ESCROW_STATUSES,
+  ORDER_ESCROW_STATUS_FA,
+  ORDER_EVENT_FA,
   ORDER_PRICING_METHODS,
   ORDER_PRICING_METHOD_SHORT_FA,
   ORDER_STATUSES,
   ORDER_STATUS_FA,
+  PAYMENT_KIND_FA,
+  type OrderEscrowStatus,
+  type OrderEventType,
   type OrderPricingMethod,
   type OrderStatus,
+  type PaymentIntentKind,
 } from "@shared/order-core";
 import { TRADES_REGISTRY, getTradeLabel } from "@shared/trades";
 import { toPersianDigits } from "@shared/installer-catalog";
@@ -28,14 +35,31 @@ import { LiveBadge, SectionBanner } from "@/components/admin/parts";
 import {
   formatToman,
   OrderBnplChip,
+  OrderEscrowBadge,
   OrderMethodBadge,
   OrderPayloadDetails,
   OrderStatusBadge,
-  OrderTimeline,
+  PaymentStatusBadge,
   formatJalaliDateTime,
 } from "@/components/nirookar/orders/order-bits";
 import { ordersApi } from "@/services/orders-api";
-import type { OrderCardData, OrderDetailData } from "@/types/orders";
+import { cn } from "@/lib/utils";
+import type {
+  EscrowHoldData,
+  ObjectionData,
+  OrderCardData,
+  OrderDetailData,
+  PaymentRowData,
+  SupplementaryInvoiceData,
+} from "@/types/orders";
+
+/** جزئیات کامل ادمین = order + بخش‌های بیلد 017 */
+interface AdminOrderDetailData extends OrderDetailData {
+  payments: PaymentRowData[];
+  supplementaryInvoices: SupplementaryInvoiceData[];
+  objections: ObjectionData[];
+  escrowHold: EscrowHoldData | null;
+}
 
 /**
  * مدیریت سفارش‌ها — بیلد 015 (دستور مالک): بخش واقعی متصل به دیتابیس.
@@ -53,9 +77,21 @@ interface AdminOrdersFilters {
   to: string;
   /** بیلد 016 — اولویت فروشگاه: در پنجره / آزاد شده / بدون معرف */
   priorityStatus: "SHOP_EXCLUSIVE" | "CITY_WIDE" | "ALL" | "";
+  /** بیلد 017 — وضعیت امانی + فیلتر اعتراض باز */
+  escrowStatus: OrderEscrowStatus | "";
+  hasOpenObjection: boolean;
 }
 
-const EMPTY_FILTERS: AdminOrdersFilters = { status: "", tradeCode: "", pricingMethod: "", from: "", to: "", priorityStatus: "" };
+const EMPTY_FILTERS: AdminOrdersFilters = {
+  status: "",
+  tradeCode: "",
+  pricingMethod: "",
+  from: "",
+  to: "",
+  priorityStatus: "",
+  escrowStatus: "",
+  hasOpenObjection: false,
+};
 
 const COUNT_LABEL_FA: Record<string, string> = {
   AWAITING_INSTALLER: "در انتظار پذیرش",
@@ -76,7 +112,7 @@ export function OrdersSection() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [detail, setDetail] = useState<OrderDetailData | null>(null);
+  const [detail, setDetail] = useState<AdminOrderDetailData | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
 
@@ -91,6 +127,8 @@ export function OrdersSection() {
         from: current.from,
         to: current.to,
         priorityStatus: current.priorityStatus,
+        escrowStatus: current.escrowStatus,
+        hasOpenObjection: current.hasOpenObjection,
       });
       setOrders(result.orders);
       setCounts(result.counts);
@@ -111,7 +149,14 @@ export function OrdersSection() {
     setDetailError(null);
     setDetailLoading(true);
     try {
-      setDetail(await ordersApi.getAdminOrder(order.id));
+      const result = await ordersApi.getAdminOrder(order.id);
+      setDetail({
+        ...result.order,
+        payments: result.payments ?? [],
+        supplementaryInvoices: result.supplementaryInvoices ?? [],
+        objections: result.objections ?? [],
+        escrowHold: result.escrowHold ?? null,
+      });
     } catch (error) {
       setDetailError(error instanceof Error ? error.message : "خطا در دریافت جزئیات سفارش");
     } finally {
@@ -226,7 +271,32 @@ export function OrdersSection() {
               <option value="ALL">بدون فروشگاه معرف</option>
             </select>
           </div>
+          {/* بیلد 017 — فیلتر وضعیت امانی */}
+          <div>
+            <label htmlFor="f-escrow" className="text-[11.5px] font-bold text-slate-500">وضعیت امانی</label>
+            <select
+              id="f-escrow"
+              value={filters.escrowStatus}
+              onChange={(event) => setFilters((previous) => ({ ...previous, escrowStatus: event.target.value as OrderEscrowStatus | "" }))}
+              className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-[12.5px] outline-none focus:border-brand-teal"
+            >
+              <option value="">همه</option>
+              {ORDER_ESCROW_STATUSES.map((escrow) => (
+                <option key={escrow} value={escrow}>{ORDER_ESCROW_STATUS_FA[escrow]}</option>
+              ))}
+            </select>
+          </div>
         </div>
+        {/* بیلد 017 — فیلتر اعتراض باز */}
+        <label className="mt-3 inline-flex cursor-pointer items-center gap-2 text-[12.5px] font-bold text-slate-600">
+          <input
+            type="checkbox"
+            checked={filters.hasOpenObjection}
+            onChange={(event) => setFilters((previous) => ({ ...previous, hasOpenObjection: event.target.checked }))}
+            className="size-4 rounded border-slate-300 accent-amber-500"
+          />
+          فقط سفارش‌های با اعتراض باز
+        </label>
         <div className="mt-3 flex items-center gap-2">
           <Button
             type="button"
@@ -287,6 +357,7 @@ export function OrdersSection() {
                   <TableHead>روش</TableHead>
                   <TableHead>مبلغ</TableHead>
                   <TableHead>وضعیت</TableHead>
+                  <TableHead>امانی</TableHead>
                   <TableHead>اولویت</TableHead>
                   <TableHead>تاریخ ثبت</TableHead>
                   <TableHead className="sr-only">جزئیات</TableHead>
@@ -305,6 +376,7 @@ export function OrdersSection() {
                       {order.bnplRequested ? <span className="mr-1">💳</span> : null}
                     </TableCell>
                     <TableCell><OrderStatusBadge status={order.status} /></TableCell>
+                    <TableCell><OrderEscrowBadge status={order.escrowStatus} /></TableCell>
                     <TableCell>
                       {order.priorityStatus === "SHOP_EXCLUSIVE" ? (
                         <span className="inline-flex items-center rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[10.5px] font-extrabold text-teal-700">
@@ -363,6 +435,7 @@ export function OrdersSection() {
             <div className="mt-1 space-y-4">
               <div className="flex flex-wrap items-center gap-1.5">
                 <OrderStatusBadge status={detail.status} />
+                <OrderEscrowBadge status={detail.escrowStatus} />
                 <OrderMethodBadge method={detail.pricingMethod} />
                 {detail.bnplRequested ? <OrderBnplChip /> : null}
                 {detail.priorityStatus === "SHOP_EXCLUSIVE" ? (
@@ -427,14 +500,234 @@ export function OrdersSection() {
                 </section>
               ) : null}
 
+              {/* ── بیلد 017 — snapshot حساب امانی ── */}
+              {detail.escrowHold ? (
+                <section className="space-y-2 rounded-2xl border border-teal-200 bg-teal-50/60 p-4" aria-label="snapshot حساب امانی">
+                  <h3 className="text-[13px] font-black text-brand-navy">🔒 حساب امانی (snapshot تسویه)</h3>
+                  <div className="grid grid-cols-2 gap-2 text-[12.5px]">
+                    <span className="font-bold text-slate-600">وضعیت</span>
+                    <span className="text-left font-extrabold text-brand-navy">{detail.escrowHold.status}</span>
+                    <span className="font-bold text-slate-600">مبلغ گرفته‌شده</span>
+                    <span className="text-left font-extrabold text-brand-navy">{formatToman(detail.escrowHold.amountCaptured)}</span>
+                    <span className="font-bold text-slate-600">مبلغ منتشرشده</span>
+                    <span className="text-left font-extrabold text-emerald-700">{formatToman(detail.escrowHold.amountReleased ?? 0)}</span>
+                    <span className="font-bold text-slate-600">کارمزد پلتفرم (snapshot)</span>
+                    <span className="text-left font-extrabold text-brand-navy">
+                      {detail.escrowHold.commissionPercentSnapshot != null ? `${detail.escrowHold.commissionPercentSnapshot.toLocaleString("fa-IR")}٪ — ${formatToman(detail.escrowHold.platformShareAmount)}` : formatToman(detail.escrowHold.platformShareAmount)}
+                    </span>
+                    <span className="font-bold text-slate-600">سهم فروشگاه (snapshot)</span>
+                    <span className="text-left font-extrabold text-brand-navy">
+                      {detail.escrowHold.shopSharePercentSnapshot != null ? `${detail.escrowHold.shopSharePercentSnapshot.toLocaleString("fa-IR")}٪ — ${formatToman(detail.escrowHold.shopShareAmount)}` : formatToman(detail.escrowHold.shopShareAmount)}
+                    </span>
+                    <span className="font-bold text-slate-600">سهم نصاب</span>
+                    <span className="text-left font-extrabold text-emerald-700">{formatToman(detail.escrowHold.installerShareAmount)}</span>
+                    {detail.escrowHold.forfeitPlatformAmount ? (
+                      <>
+                        <span className="font-bold text-slate-600">سوخت — سهم پلتفرم</span>
+                        <span className="text-left font-extrabold text-amber-700">{formatToman(detail.escrowHold.forfeitPlatformAmount)}</span>
+                      </>
+                    ) : null}
+                    {detail.escrowHold.forfeitInstallerAmount ? (
+                      <>
+                        <span className="font-bold text-slate-600">سوخت — سهم نصاب</span>
+                        <span className="text-left font-extrabold text-amber-700">{formatToman(detail.escrowHold.forfeitInstallerAmount)}</span>
+                      </>
+                    ) : null}
+                    {detail.escrowHold.releasedAt ? (
+                      <>
+                        <span className="font-bold text-slate-600">زمان تسویه</span>
+                        <span className="text-left font-extrabold text-brand-navy">{formatJalaliDateTime(detail.escrowHold.releasedAt)}</span>
+                      </>
+                    ) : null}
+                    {detail.escrowHold.refundedAt ? (
+                      <>
+                        <span className="font-bold text-slate-600">زمان بازگشت</span>
+                        <span className="text-left font-extrabold text-brand-navy">{formatJalaliDateTime(detail.escrowHold.refundedAt)}</span>
+                      </>
+                    ) : null}
+                  </div>
+                </section>
+              ) : null}
+
+              {/* ── بیلد 017 — 🧾 رسیدهای پرداخت ── */}
+              <section className="space-y-2 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm" aria-label="رسیدهای پرداخت">
+                <h3 className="text-[13px] font-black text-brand-navy">🧾 رسیدهای پرداخت ({toPersianDigits(detail.payments.length)})</h3>
+                {detail.payments.length === 0 ? (
+                  <p className="rounded-xl bg-slate-50 p-3 text-[11.5px] text-slate-500">هیچ تراکنشی برای این سفارش ثبت نشده است.</p>
+                ) : (
+                  <ul className="space-y-2">
+                    {detail.payments.map((payment) => (
+                      <li key={payment.id} className="rounded-xl border border-slate-100 bg-brand-slate-light/30 p-3 text-[12px]">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-black text-brand-navy">{PAYMENT_KIND_FA[payment.kind as PaymentIntentKind] ?? payment.kind}</span>
+                          <PaymentStatusBadge status={payment.status} />
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-0.5 text-[11px] text-slate-500">
+                          <span className="font-extrabold text-brand-navy">{payment.amount.toLocaleString("fa-IR")} تومان</span>
+                          <span>درگاه: {payment.gateway}</span>
+                          {payment.refId ? <span>refId: <span dir="ltr" className="font-bold text-brand-navy">{payment.refId}</span></span> : null}
+                          {payment.cardMask ? <span dir="ltr">{payment.cardMask}</span> : null}
+                          <span>{formatJalaliDateTime(payment.capturedAt ?? payment.createdAt)}</span>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
+              {/* ── بیلد 017 — 📝 فاکتورهای متمم ── */}
+              <section className="space-y-2 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm" aria-label="فاکتورهای متمم">
+                <h3 className="text-[13px] font-black text-brand-navy">📝 فاکتورهای متمم ({toPersianDigits(detail.supplementaryInvoices.length)})</h3>
+                {detail.supplementaryInvoices.length === 0 ? (
+                  <p className="rounded-xl bg-slate-50 p-3 text-[11.5px] text-slate-500">فاکتور متممی صادر نشده است.</p>
+                ) : (
+                  <ul className="space-y-2">
+                    {detail.supplementaryInvoices.map((invoice) => (
+                      <li key={invoice.id} className="rounded-xl border border-slate-100 bg-brand-slate-light/30 p-3 text-[12px]">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-black text-brand-navy">
+                            {invoice.amount.toLocaleString("fa-IR")} تومان
+                            {invoice.installerName ? <span className="mr-1.5 text-[10.5px] font-bold text-slate-400">— {invoice.installerName}</span> : null}
+                          </span>
+                          <span
+                            className={cn(
+                              "inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-extrabold",
+                              invoice.status === "PENDING"
+                                ? "border-amber-200 bg-amber-50 text-amber-700"
+                                : invoice.status === "APPROVED"
+                                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                  : "border-rose-200 bg-rose-50 text-rose-700",
+                            )}
+                          >
+                            {invoice.status === "PENDING"
+                              ? "در انتظار پاسخ مشتری"
+                              : invoice.status === "APPROVED"
+                                ? "تأیید و پرداخت‌شده"
+                                : invoice.status === "REJECTED"
+                                  ? "نیاز به داوری (بیلد 020)"
+                                  : invoice.status}
+                          </span>
+                        </div>
+                        <p className="mt-1 leading-6 text-slate-600">{invoice.reason}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
+              {/* ── بیلد 017 — ⚠️ اعتراض‌ها ── */}
+              <section className="space-y-2 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm" aria-label="اعتراض‌ها">
+                <h3 className="text-[13px] font-black text-brand-navy">⚠️ اعتراض‌ها ({toPersianDigits(detail.objections.length)})</h3>
+                {detail.objections.length === 0 ? (
+                  <p className="rounded-xl bg-slate-50 p-3 text-[11.5px] text-slate-500">اعتراضی ثبت نشده است.</p>
+                ) : (
+                  <ul className="space-y-2">
+                    {detail.objections.map((objection) => (
+                      <li key={objection.id} className="rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-[12px]">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-extrabold text-amber-900">{objection.reason}</span>
+                          <span
+                            className={cn(
+                              "inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-extrabold",
+                              objection.status === "OPEN"
+                                ? "border-amber-300 bg-amber-100 text-amber-800"
+                                : "border-slate-200 bg-slate-50 text-slate-600",
+                            )}
+                          >
+                            {objection.status === "OPEN" ? "باز — تسویه متوقف" : objection.status === "RESOLVED" ? "حل‌شده" : objection.status}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[10.5px] text-slate-400">{formatJalaliDateTime(objection.createdAt)}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
+              {/* ── بیلد 017 — Timeline کامل رویدادها ── */}
               <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-                <h3 className="text-[13px] font-black text-brand-navy">تاریخچه وضعیت (Append-Only)</h3>
-                <OrderTimeline events={detail.timeline} />
+                <h3 className="text-[13px] font-black text-brand-navy">Timeline کامل (Append-Only)</h3>
+                <AdminFullTimeline events={detail.timeline} />
               </section>
             </div>
           ) : null}
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+/**
+ * بیلد 017 — Timeline کامل ادمین: هر رویداد با برچسب ORDER_EVENT_FA (fallback
+ * «ℹ️ بروزرسانی وضعیت»)، بازیگر، یادداشت و خلاصه metadata (amount/warrantySerial/refId).
+ */
+interface AdminTimelineEvent {
+  id: string;
+  fromStatus: string | null;
+  toStatus: string;
+  actorName: string | null;
+  actorRole: string | null;
+  note: string | null;
+  createdAt: string;
+  /** فیلدهای runtime — اگر سرور در پاسخ داشته باشد */
+  eventType?: string;
+  metadata?: string | null;
+}
+
+function AdminFullTimeline({ events }: { events: AdminTimelineEvent[] }) {
+  if (events.length === 0) {
+    return <p className="text-[12px] text-slate-500">هنوز رویدادی ثبت نشده است.</p>;
+  }
+  return (
+    <ol className="space-y-4 border-r-2 border-slate-100 pr-5">
+      {events.map((event) => {
+        const eventMeta = ORDER_EVENT_FA[event.eventType as OrderEventType] ?? null;
+        let metaSummary: string[] = [];
+        if (event.metadata) {
+          try {
+            const parsed: unknown = JSON.parse(event.metadata);
+            if (parsed && typeof parsed === "object") {
+              const entries = parsed as Record<string, unknown>;
+              if (entries.amount != null) metaSummary.push(`مبلغ: ${formatToman(Number(entries.amount))}`);
+              if (typeof entries.warrantySerial === "string") metaSummary.push(`سریال گارانتی: ${entries.warrantySerial}`);
+              if (typeof entries.refId === "string" && entries.refId) metaSummary.push(`refId: ${entries.refId}`);
+              if (typeof entries.orderNumber === "string" && entries.orderNumber) metaSummary.push(`سفارش: ${entries.orderNumber}`);
+            }
+          } catch {
+            /* metadata غیر JSON — نمایش داده نمی‌شود */
+          }
+        }
+        return (
+          <li key={event.id} className="relative">
+            <span
+              aria-hidden="true"
+              className="absolute -right-[27px] top-1 size-3.5 rounded-full border-2 border-white bg-brand-teal shadow"
+            />
+            <p className="flex flex-wrap items-center gap-2 text-[12.5px] font-extrabold text-brand-navy">
+              <span aria-hidden="true">{eventMeta?.emoji ?? "ℹ️"}</span>
+              {eventMeta?.label ?? "ℹ️ بروزرسانی وضعیت"}
+              <span className="text-[11px] font-bold text-slate-500">
+                ({ORDER_STATUS_FA[event.toStatus as OrderStatus] ?? event.toStatus})
+              </span>
+            </p>
+            {event.actorName ? (
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                بازیگر: {event.actorName}
+                {event.actorRole ? ` (${event.actorRole})` : ""}
+              </p>
+            ) : null}
+            {event.note ? <p className="mt-0.5 text-[11.5px] leading-6 text-slate-600">{event.note}</p> : null}
+            {metaSummary.length > 0 ? (
+              <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 rounded-lg bg-brand-slate-light/50 px-2.5 py-1.5 text-[10.5px] font-bold text-slate-600">
+                {metaSummary.map((line) => (
+                  <span key={line}>{line}</span>
+                ))}
+              </p>
+            ) : null}
+            <p className="mt-0.5 text-[11px] text-slate-400">{formatJalaliDateTime(event.createdAt)}</p>
+          </li>
+        );
+      })}
+    </ol>
   );
 }

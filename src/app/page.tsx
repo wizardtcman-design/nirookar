@@ -13,6 +13,8 @@ import { HomeView } from "@/components/nirookar/views/home-view";
 import { InstallerPanelView } from "@/components/nirookar/views/installer-panel-view";
 import { ShopPanelView } from "@/components/nirookar/views/shop-panel-view";
 import { StatusView } from "@/components/nirookar/views/status-view";
+import { SandboxPaymentView } from "@/components/nirookar/payments/sandbox-payment-view";
+import { WarrantyCertificateView } from "@/components/nirookar/warranty/warranty-certificate-view";
 import { AuthProvider } from "@/hooks/use-auth";
 import { useAppView } from "@/lib/navigation";
 
@@ -38,6 +40,12 @@ import { useAppView } from "@/lib/navigation";
 export default function Page() {
   const view = useAppView();
 
+  /* بیلد 017 — صفحات مستقل: درگاه سندباکس (بدون هدر اپ) و گواهی گارانتی
+     (با هدر اپ) — هر دو بدون نوار پایین تا ظاهر درگاه/گواهی حفظ شود. */
+  const isSandboxPayment = view === "sandbox-payment";
+  const isWarranty = view === "warranty";
+  const isStandaloneView = isSandboxPayment || isWarranty;
+
   // با هر جابه‌جایی بین نماها، اسکرول محتوای میانی به بالای صفحه برمی‌گردد
   useEffect(() => {
     document.getElementById("app-main")?.scrollTo({ top: 0 });
@@ -48,6 +56,17 @@ export default function Page() {
       <div className="fixed inset-0 flex h-[100dvh] w-full flex-col overflow-hidden bg-brand-bg">
         {view === "admin" ? (
           <AdminApp />
+        ) : isStandaloneView ? (
+          <>
+            {isWarranty ? <AppHeader current={view} /> : null}
+            <main
+              id="app-main"
+              className={cnShellMain(isWarranty)}
+            >
+              {isSandboxPayment ? <SandboxPaymentView /> : null}
+              {isWarranty ? <WarrantyCertificateView /> : null}
+            </main>
+          </>
         ) : (
           <>
             <AppHeader current={view} />
@@ -68,8 +87,15 @@ export default function Page() {
             </main>
           </>
         )}
-        <BottomNav current={view} />
+        {!isStandaloneView ? <BottomNav current={view} /> : null}
       </div>
     </AuthProvider>
   );
+}
+
+/** کلاس main برای نماهای مستقل — بدون padding نوار پایین چون نوار نمایش داده نمی‌شود */
+function cnShellMain(withHeader: boolean): string {
+  return withHeader
+    ? "w-full flex-1 overflow-y-auto overscroll-contain px-4 pb-10 pt-4 sm:px-6"
+    : "flex w-full flex-1 items-start justify-center overflow-y-auto overscroll-contain px-4 pb-10 pt-6 sm:px-6";
 }

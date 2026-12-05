@@ -2,13 +2,19 @@ import { NextResponse } from "next/server";
 import { canCustomerCancel } from "@shared/order-core";
 import { db } from "@/lib/db";
 import { writeAudit } from "@/server/audit";
+import { loadPlatformSettings } from "@/server/installer-view";
 import { appendOrderEvent } from "@/server/orders";
+import { settleCustomerCancellation } from "@/server/escrow";
 import { getSessionUser } from "@/server/session";
 
 /**
- * POST /api/customer/orders/[id]/cancel — لغو سفارش توسط مشتری (بیلد 015).
- * طبق دستور مالک: لغو فقط تا وقتی نصاب سفارش را نپذیرفته (AWAITING_INSTALLER)
- * ممکن است؛ پس از پذیرش، لغو در بیلد 016 با قواعد بیعانه پیاده می‌شود.
+ * POST /api/customer/orders/[id]/cancel — لغو سفارش توسط مشتری (بیلد 015 + 017).
+ *
+ * بیلد 017 — بخش ۱۰: لغو تا قبل از شروع کار (IN_PROGRESS) ممکن است. اگر امانی
+ * HELD باشد، تسویه شفاف انجام می‌شود:
+ * - IN_PERSON_VISIT → بیعانه طبق escrow.forfeitSplitOnCancel بین پلتفرم و نصاب
+ *   تقسیم می‌شود (PARTIALLY_FORFEITED + دو ردیف WalletLedger).
+ * - CALCULATOR / PHOTO_VISIT → بازگشت کامل به مشتری (REFUNDED).
  */
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const session = await getSessionUser();
@@ -35,10 +41,12 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   }
   if (!canCustomerCancel(order.status)) {
     return NextResponse.json(
-      { ok: false, error: "سفارش پس از پذیرش نصاب از این مسیر قابل لغو نیست — پس از بیلد 016 (پرداخت امانی) قواعد لغو فعال می‌شود." },
+      { ok: false, error: "سفارش در حین کار یا پس از آن قابل لغو نیست — از «اعتراض دارم» در مرحله تأیید استفاده کنید." },
       { status: 400 },
     );
   }
+
+  const settings = await loadPlatformSettings();
 
   const updated = await db.order.update({
     where: { id: order.id },
@@ -53,11 +61,26 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     orderId: order.id,
     fromStatus: order.status,
     toStatus: "CANCELLED",
+    eventType: "CANCELLED",
     actorId: session.id,
     actorName: session.displayName,
     actorRole: session.role,
     note: `سفارش توسط مشتری لغو شد — دلیل: ${reason}`,
   });
+
+  /* تسویه امانی طبق روش سفارش — قبل از لغو، امانی HELD است */
+  await settleCustomerCancellation(
+    {
+      id: order.id,
+      orderNumber: order.orderNumber,
+      customerId: order.customerId,
+      installerId: order.installerId,
+      pricingMethod: order.pricingMethod,
+      escrowStatus: order.escrowStatus,
+    },
+    { id: session.id, name: session.displayName, role: session.role },
+    settings,
+  );
 
   await writeAudit({
     actorId: session.id,
@@ -66,7 +89,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     action: "ORDER_CANCELLED",
     entityType: "Order",
     entityId: order.id,
-    details: { orderNumber: order.orderNumber, reason, cancelBy: "customer" },
+    details: { orderNumber: order.orderNumber, reason, cancelBy: "customer", escrowStatusBefore: order.escrowStatus },
   });
 
   return NextResponse.json({ ok: true, status: updated.status });

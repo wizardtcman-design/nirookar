@@ -1,0 +1,776 @@
+import { db } from "@/lib/db";
+import {
+  ORDER_EVENT_FA,
+  WALLET_LEDGER_KIND_FA,
+  isEscrowUnlocked,
+  type OrderEscrowStatus,
+} from "@shared/order-core";
+import type { PlatformSettings } from "@shared/platform-settings";
+import { appendOrderEvent } from "./orders";
+import { writeAudit } from "./audit";
+import { loadPlatformSettings } from "./installer-view";
+
+/**
+ * موتور پرداخت امانی — بیلد 017 (دستور مالک).
+ *
+ * قانون‌های سند مادر که اینجا یک‌جا اعمال می‌شوند:
+ * - Snapshot کمیسیون‌ها هنگام CAPTURED — تغییر تنظیمات ادمین بعداً هیچ
+ *   EscrowHold قبلی را تغییر نمی‌دهد.
+ * - سهم فروشگاه معرف از محل کارمزد پلتفرم پرداخت می‌شود نه سهم نصاب.
+ * - آدرس/شماره تماس فقط با escrowStatus = HELD | RELEASED برای طرفین باز است
+ *   (helper مشترک maskOrderContact — هیچ endpointی قبل از HELD لو نمی‌دهد).
+ * - تأیید خودکار بدون cron — computed on read با checkAndAutoApprove؛
+ *   اعتراض OPEN تایمر را متوقف می‌کند (داوری بیلد 020).
+ * - دفتر تراکنش کیف پول Append-Only است؛ هیچ مسیر ویرایش/حذف ندارد.
+ */
+
+/* ─────────── اعلان درون‌برنامه‌ای ─────────── */
+
+export interface NotifyInput {
+  userId: string;
+  role: string;
+  type: string;
+  title: string;
+  body: string;
+  relatedOrderId?: string | null;
+}
+
+/** ثبت اعلان — بدون پیامک (SMS بیلد 019) */
+export async function notify(input: NotifyInput): Promise<void> {
+  try {
+    await db.notification.create({
+      data: {
+        userId: input.userId,
+        role: input.role,
+        type: input.type,
+        title: input.title,
+        body: input.body,
+        relatedOrderId: input.relatedOrderId ?? null,
+      },
+    });
+  } catch {
+    // اعلان هرگز جریان اصلی را نمی‌شکند
+  }
+}
+
+/* ─────────── قفل/باز شدن آدرس و شماره تماس ─────────── */
+
+export const CONTACT_LOCK_HINT_FA = "🔒 پس از پرداخت امانی توسط مشتری";
+
+export interface OrderContactMask {
+  address: string | null;
+  phone: string | null;
+  unlockHint: string | null;
+}
+
+/**
+ * helper مشترک maskOrderContact (دستور مالک — بخش ۵.۱):
+ * escrowStatus = HELD | RELEASED → آدرس و شماره کامل برای نصاب و ادمین.
+ * قبل از پرداخت → { address: null, phone: null, unlockHint }.
+ * برای مشتری شماره و آدرس نصاب هم پس از پرداخت باز می‌شود.
+ */
+export function maskOrderContact(
+  order: { escrowStatus?: string | null; pricingPayload?: string },
+  viewerRole: "customer" | "installer" | "admin",
+  fullContact: { address: string | null; phone: string | null },
+): OrderContactMask {
+  const unlocked = isEscrowUnlocked(order.escrowStatus);
+  if (unlocked || viewerRole === "admin" || viewerRole === "customer") {
+    // مشتری همیشه آدرس خودش را می‌بیند؛ شماره نصاب پس از پرداخت باز می‌شود
+    if (viewerRole === "customer") {
+      return {
+        address: fullContact.address,
+        phone: unlocked ? fullContact.phone : null,
+        unlockHint: unlocked ? null : CONTACT_LOCK_HINT_FA,
+      };
+    }
+    return { address: fullContact.address, phone: fullContact.phone, unlockHint: null };
+  }
+  // نصاب — قبل از پرداخت
+  return { address: null, phone: null, unlockHint: CONTACT_LOCK_HINT_FA };
+}
+
+/* ─────────── کیف پول ─────────── */
+
+export async function getOrCreateInstallerWallet(installerUserId: string) {
+  const existing = await db.installerWallet.findUnique({ where: { installerId: installerUserId } });
+  if (existing) return existing;
+  try {
+    return await db.installerWallet.create({ data: { installerId: installerUserId } });
+  } catch {
+    const again = await db.installerWallet.findUnique({ where: { installerId: installerUserId } });
+    if (!again) throw new Error("ساخت کیف پول نصاب ناموفق بود");
+    return again;
+  }
+}
+
+/** افزودن ردیف Append-Only دفتر تراکنش */
+async function writeLedger(input: {
+  userId: string | null;
+  role: string;
+  kind: string;
+  amount: number;
+  orderId?: string | null;
+  description: string;
+  balanceAfter: number;
+}): Promise<void> {
+  await db.walletLedger.create({
+    data: {
+      userId: input.userId,
+      role: input.role,
+      kind: input.kind,
+      amount: input.amount,
+      orderId: input.orderId ?? null,
+      description: input.description,
+      balanceAfter: input.balanceAfter,
+    },
+  });
+}
+
+/* ─────────── محاسبه Snapshot کمیسیون ─────────── */
+
+export interface EscrowSplit {
+  commissionPercentSnapshot: number;
+  shopSharePercentSnapshot: number;
+  platformShareAmount: number;
+  shopShareAmount: number;
+  installerShareAmount: number;
+}
+
+/** گرد کردن به nearest تومان */
+function roundToman(value: number): number {
+  return Math.max(0, Math.round(value));
+}
+
+/**
+ * محاسبه سهم‌ها طبق Snapshot تنظیمات لحظه پرداخت (سند مادر):
+ * platformShare = amount × commissionPercent
+ * shopShare = platformShare × shopSharePercent (از جیب پلتفرم)
+ * installerShare = amount − platformShare
+ */
+export function computeEscrowSplit(
+  amount: number,
+  commissionPercent: number,
+  shopSharePercent: number,
+  hasReferringShop: boolean,
+): EscrowSplit {
+  const platformShareAmount = roundToman((amount * commissionPercent) / 100);
+  const shopShareAmount = hasReferringShop ? roundToman((platformShareAmount * shopSharePercent) / 100) : 0;
+  const installerShareAmount = Math.max(0, amount - platformShareAmount);
+  return {
+    commissionPercentSnapshot: commissionPercent,
+    shopSharePercentSnapshot: hasReferringShop ? shopSharePercent : 0,
+    platformShareAmount,
+    shopShareAmount,
+    installerShareAmount,
+  };
+}
+
+/* ─────────── گارانتی ─────────── */
+
+async function generateUniqueWarrantySerial(prefix: string): Promise<string> {
+  const year = new Date().getFullYear();
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const serial = `${prefix}-${year}-${String(Math.floor(10000 + Math.random() * 90000))}`;
+    const exists = await db.order.findUnique({ where: { warrantySerial: serial }, select: { id: true } });
+    if (!exists) return serial;
+  }
+  return `${prefix}-${year}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+}
+
+/**
+ * صدور گواهی گارانتی پس از RELEASED — فقط اگر warranty.enabled و مدت شغل > ۰.
+ * سریال یکتا «{serialPrefix}-{YYYY}-{5رقم}».
+ */
+export async function issueWarrantyForOrder(
+  order: { id: string; orderNumber: string; tradeCode: string; customerId: string; installerId: string | null },
+  settings: PlatformSettings,
+): Promise<string | null> {
+  if (!settings.warranty.enabled) return null;
+  const months = settings.warranty.perTradeMonths[order.tradeCode] ?? 0;
+  if (months <= 0) return null;
+
+  const existing = await db.order.findUnique({ where: { id: order.id }, select: { warrantySerial: true, warrantyMonths: true } });
+  if (existing?.warrantySerial) return existing.warrantySerial;
+
+  const serial = await generateUniqueWarrantySerial(settings.warranty.serialPrefix);
+  await db.order.update({
+    where: { id: order.id },
+    data: { warrantyMonths: months, warrantyIssuedAt: new Date(), warrantySerial: serial },
+  });
+
+  await appendOrderEvent({
+    orderId: order.id,
+    fromStatus: "AWAITING_CUSTOMER_APPROVAL",
+    toStatus: "COMPLETED",
+    eventType: "WARRANTY_ISSUED",
+    metadata: JSON.stringify({ warrantySerial: serial, warrantyMonths: months }),
+  });
+
+  const customer = await db.user.findUnique({ where: { id: order.customerId }, select: { role: true } });
+  await notify({
+    userId: order.customerId,
+    role: customer?.role ?? "customer",
+    type: "WARRANTY_ISSUED",
+    title: "گواهی گارانتی صادر شد",
+    body: `گواهی گارانتی ${months.toLocaleString("fa-IR")} ماهه سفارش ${order.orderNumber} با سریال ${serial} صادر شد.`,
+    relatedOrderId: order.id,
+  });
+
+  return serial;
+}
+
+/* ─────────── آزادسازی امانی (تأیید مشتری یا خودکار) ─────────── */
+
+interface ApproveActor {
+  id: string | null;
+  name: string;
+  role: string;
+}
+
+async function releaseEscrowInternal(order: {
+  id: string;
+  orderNumber: string;
+  customerId: string;
+  installerId: string | null;
+  tradeCode: string;
+}): Promise<number | null> {
+  const hold = await db.escrowHold.findUnique({ where: { orderId: order.id } });
+  if (!hold || hold.status !== "HELD" || !order.installerId) return null;
+
+  await db.escrowHold.update({
+    where: { id: hold.id },
+    data: { status: "RELEASED", amountReleased: hold.amountCaptured, releasedAt: new Date() },
+  });
+
+  const wallet = await getOrCreateInstallerWallet(order.installerId);
+  const newPending = Math.max(0, wallet.pendingBalance - hold.installerShareAmount);
+  const newAvailable = wallet.availableBalance + hold.installerShareAmount;
+  await db.installerWallet.update({
+    where: { installerId: order.installerId },
+    data: { pendingBalance: newPending, availableBalance: newAvailable, totalEarned: wallet.totalEarned + hold.installerShareAmount },
+  });
+
+  await writeLedger({
+    userId: order.installerId,
+    role: "installer",
+    kind: "ESCROW_CREDIT",
+    amount: hold.installerShareAmount,
+    orderId: order.id,
+    description: `${WALLET_LEDGER_KIND_FA.ESCROW_CREDIT} — سفارش ${order.orderNumber}`,
+    balanceAfter: newAvailable,
+  });
+
+  return hold.installerShareAmount;
+}
+
+/** تأیید مشتری یا تأیید خودکار — وضعیت COMPLETED + تسویه + گارانتی */
+async function approveOrderInternal(
+  order: {
+    id: string;
+    orderNumber: string;
+    status: string;
+    customerId: string;
+    installerId: string | null;
+    tradeCode: string;
+    customerApprovedAt: Date | null;
+    autoApprovedAt: Date | null;
+  },
+  actor: ApproveActor | null,
+  auto: boolean,
+): Promise<void> {
+  const now = new Date();
+  await db.order.update({
+    where: { id: order.id },
+    data: {
+      status: "COMPLETED",
+      completedAt: now,
+      customerApprovedAt: auto ? (order.customerApprovedAt ?? now) : now,
+      autoApprovedAt: auto ? now : (order.autoApprovedAt ?? null),
+      escrowStatus: "RELEASED",
+    },
+  });
+
+  await appendOrderEvent({
+    orderId: order.id,
+    fromStatus: order.status,
+    toStatus: "COMPLETED",
+    eventType: auto ? "AUTO_APPROVED" : "CUSTOMER_APPROVED",
+    actorId: actor?.id ?? null,
+    actorName: auto ? null : (actor?.name ?? null),
+    actorRole: actor?.role ?? null,
+    note: auto ? "مهلت تأیید مشتری بدون پاسخ گذشت — تأیید خودکار" : "مشتری کار را تأیید کرد",
+  });
+
+  const released = await releaseEscrowInternal(order);
+  if (released !== null) {
+    await appendOrderEvent({
+      orderId: order.id,
+      fromStatus: order.status,
+      toStatus: "COMPLETED",
+      eventType: "ESCROW_RELEASED",
+      metadata: JSON.stringify({ releasedAmount: released }),
+    });
+  }
+
+  const settings = await loadPlatformSettings();
+  const serial = await issueWarrantyForOrder(
+    {
+      id: order.id,
+      orderNumber: order.orderNumber,
+      tradeCode: order.tradeCode,
+      customerId: order.customerId,
+      installerId: order.installerId,
+    },
+    settings,
+  );
+
+  if (order.installerId) {
+    const installer = await db.user.findUnique({ where: { id: order.installerId }, select: { role: true } });
+    await notify({
+      userId: order.installerId,
+      role: installer?.role ?? "installer",
+      type: auto ? "AUTO_APPROVED" : "CUSTOMER_APPROVED",
+      title: auto ? "تأیید خودکار سفارش" : "مشتری کار را تأیید کرد",
+      body: `سفارش ${order.orderNumber} تأیید و مبلغ امانی به کیف پول شما اضافه شد.${serial ? " گواهی گارانتی نیز صادر شد." : ""}`,
+      relatedOrderId: order.id,
+    });
+  }
+}
+
+/**
+ * تأیید خودکار computed-on-read — در هر خواندن سفارش صدا زده می‌شود (بدون cron).
+ * شرط‌ها: وضعیت AWAITING_CUSTOMER_APPROVAL + مهلت گذشته + بدون تأیید قبلی +
+ * بدون اعتراض OPEN + نیت پرداخت CAPTURED موجود.
+ */
+export async function checkAndAutoApprove(orderId: string): Promise<void> {
+  await runAutoApprovalCheck(orderId);
+}
+
+async function runAutoApprovalCheck(orderId: string): Promise<void> {
+  const order = await db.order.findUnique({ where: { id: orderId } });
+  if (!order) return;
+  if (order.status !== "AWAITING_CUSTOMER_APPROVAL") return;
+  if (!order.customerApprovalDeadline) return;
+  if (order.customerApprovedAt || order.autoApprovedAt) return;
+  if (Date.now() <= order.customerApprovalDeadline.getTime()) return;
+
+  const openObjection = await db.objection.findFirst({ where: { orderId: order.id, status: "OPEN" }, select: { id: true } });
+  if (openObjection) return; // تایمر با اعتراض متوقف می‌شود — داوری بیلد 020
+
+  const captured = await db.paymentIntent.findFirst({
+    where: { orderId: order.id, status: "CAPTURED" },
+    select: { id: true },
+  });
+  if (!captured) return; // بدون پرداخت معتبر، تسویه خودکار ممنوع
+
+  await approveOrderInternal(
+    {
+      id: order.id,
+      orderNumber: order.orderNumber,
+      status: order.status,
+      customerId: order.customerId,
+      installerId: order.installerId,
+      tradeCode: order.tradeCode,
+      customerApprovedAt: order.customerApprovedAt,
+      autoApprovedAt: order.autoApprovedAt,
+    },
+    null,
+    true,
+  );
+
+  await writeAudit({
+    actorId: null,
+    actorName: "سیستم",
+    actorRole: null,
+    action: "ORDER_AUTO_APPROVED",
+    entityType: "Order",
+    entityId: order.id,
+    details: { orderNumber: order.orderNumber, deadline: order.customerApprovalDeadline?.toISOString() ?? null },
+  });
+}
+
+/** اجرای تأیید خودکار روی همه سفارش‌های مهلت‌گذشته (فراخوانی در list endpoints) */
+export async function runAutoApprovalSweep(): Promise<number> {
+  const due = await db.order.findMany({
+    where: {
+      status: "AWAITING_CUSTOMER_APPROVAL",
+      customerApprovalDeadline: { lt: new Date() },
+      customerApprovedAt: null,
+      autoApprovedAt: null,
+    },
+    select: { id: true },
+    take: 20,
+  });
+  for (const row of due) {
+    await runAutoApprovalCheck(row.id);
+  }
+  return due.length;
+}
+
+/** تأیید دستی مشتری — با کنترل پرداخت معتبر (HTTP 409 منطق) */
+export async function approveByCustomer(
+  orderId: string,
+  customer: { id: string; displayName: string; role: string },
+): Promise<{ ok: boolean; error?: string; status?: string }> {
+  const order = await db.order.findUnique({ where: { id: orderId } });
+  if (!order || order.customerId !== customer.id) {
+    return { ok: false, error: "سفارش یافت نشد." };
+  }
+  if (order.status !== "AWAITING_CUSTOMER_APPROVAL") {
+    return { ok: false, error: "سفارش در مرحله تأیید مشتری نیست." };
+  }
+  if (order.escrowStatus !== "HELD") {
+    return { ok: false, error: "پرداخت شما معتبر نیست." };
+  }
+  const captured = await db.paymentIntent.findFirst({
+    where: { orderId: order.id, status: "CAPTURED" },
+    select: { id: true },
+  });
+  if (!captured) {
+    return { ok: false, error: "پرداخت شما معتبر نیست." };
+  }
+  const openObjection = await db.objection.findFirst({ where: { orderId: order.id, status: "OPEN" }, select: { id: true } });
+  if (openObjection) {
+    return { ok: false, error: "اعتراض باز روی این سفارش وجود دارد — تا داوری ادمین امکان تأیید نیست." };
+  }
+
+  await approveOrderInternal(
+    {
+      id: order.id,
+      orderNumber: order.orderNumber,
+      status: order.status,
+      customerId: order.customerId,
+      installerId: order.installerId,
+      tradeCode: order.tradeCode,
+      customerApprovedAt: order.customerApprovedAt,
+      autoApprovedAt: order.autoApprovedAt,
+    },
+    { id: customer.id, name: customer.displayName, role: customer.role },
+    false,
+  );
+
+  await writeAudit({
+    actorId: customer.id,
+    actorName: customer.displayName,
+    actorRole: customer.role,
+    action: "ORDER_CUSTOMER_APPROVED",
+    entityType: "Order",
+    entityId: order.id,
+    details: { orderNumber: order.orderNumber },
+  });
+
+  return { ok: true, status: "COMPLETED" };
+}
+
+/* ─────────── لغو و تسویه بیعانه ─────────── */
+
+export interface CancelSettlementPreview {
+  canCancel: boolean;
+  escrowStatus: OrderEscrowStatus;
+  /** مبلغ بازگشتی به مشتری */
+  refundToCustomer: number;
+  /** سهم پلتفرم از بیعانه سوخته */
+  platformShare: number;
+  /** سهم نصاب از بیعانه سوخته */
+  installerShare: number;
+  /** مبلغ امانی گرفته‌شده */
+  amountCaptured: number;
+  /** روش تسویه */
+  settlement: "NONE" | "FULL_REFUND" | "PARTIALLY_FORFEITED";
+  message: string;
+}
+
+/** پیش‌نمایش شفاف تسویه لغو — عیناً مطابق بخش ۱۰.۳ دستور مالک */
+export async function buildCancelPreview(
+  order: {
+    id: string;
+    status: string;
+    escrowStatus: string;
+    pricingMethod: string;
+    orderNumber: string;
+  },
+  settings: PlatformSettings,
+): Promise<CancelSettlementPreview> {
+  const hold = await db.escrowHold.findUnique({ where: { orderId: order.id } });
+  const amountCaptured = hold && hold.status === "HELD" ? hold.amountCaptured : 0;
+  const split = settings.escrow.forfeitSplitOnCancel;
+
+  if (amountCaptured === 0) {
+    return {
+      canCancel: true,
+      escrowStatus: (order.escrowStatus as OrderEscrowStatus) ?? "NONE",
+      refundToCustomer: 0,
+      platformShare: 0,
+      installerShare: 0,
+      amountCaptured: 0,
+      settlement: "NONE",
+      message:
+        "هنوز پرداخت امانی انجام نشده — سفارش بدون تسویه مالی لغو می‌شود.",
+    };
+  }
+
+  if (order.pricingMethod === "IN_PERSON_VISIT") {
+    const platformShare = roundToman((amountCaptured * split.platform) / 100);
+    const installerShare = amountCaptured - platformShare;
+    return {
+      canCancel: true,
+      escrowStatus: "HELD",
+      refundToCustomer: 0,
+      platformShare,
+      installerShare,
+      amountCaptured,
+      settlement: "PARTIALLY_FORFEITED",
+      message:
+        `اگر لغو کنید، بیعانه ${amountCaptured.toLocaleString("fa-IR")} تومان به‌صورت شفاف تقسیم می‌شود: ` +
+        `${platformShare.toLocaleString("fa-IR")} تومان به پلتفرم و ${installerShare.toLocaleString("fa-IR")} تومان به نصاب ` +
+        `(تقسیم ${split.platform.toLocaleString("fa-IR")}٪ / ${split.installer.toLocaleString("fa-IR")}٪ طبق تنظیمات).`,
+    };
+  }
+
+  return {
+    canCancel: true,
+    escrowStatus: "HELD",
+    refundToCustomer: amountCaptured,
+    platformShare: 0,
+    installerShare: 0,
+    amountCaptured,
+    settlement: "FULL_REFUND",
+    message:
+      `اگر لغو کنید، کل مبلغ ${amountCaptured.toLocaleString("fa-IR")} تومان به کارت شما بازمی‌گردد ` +
+      `(بازگشت وجه سندباکس — درگاه واقعی پس از پیکربندی).`,
+  };
+}
+
+/** تسویه لغو مشتری — طبق روش سفارش (بخش ۱۰.۱) */
+export async function settleCustomerCancellation(
+  order: {
+    id: string;
+    orderNumber: string;
+    customerId: string;
+    installerId: string | null;
+    pricingMethod: string;
+    escrowStatus: string;
+  },
+  actor: { id: string; name: string; role: string },
+  settings: PlatformSettings,
+): Promise<void> {
+  const hold = await db.escrowHold.findUnique({ where: { orderId: order.id } });
+  if (!hold || hold.status !== "HELD") return;
+
+  if (order.pricingMethod === "IN_PERSON_VISIT") {
+    const split = settings.escrow.forfeitSplitOnCancel;
+    const platformShare = roundToman((hold.amountCaptured * split.platform) / 100);
+    const installerShare = hold.amountCaptured - platformShare;
+
+    await db.escrowHold.update({
+      where: { id: hold.id },
+      data: {
+        status: "PARTIALLY_FORFEITED",
+        forfeitPlatformAmount: platformShare,
+        forfeitInstallerAmount: installerShare,
+        refundedAt: new Date(),
+        reason: "لغو توسط مشتری — تقسیم بیعانه طبق تنظیمات",
+      },
+    });
+
+    // سهم نصاب به کیف پول
+    if (order.installerId) {
+      const wallet = await getOrCreateInstallerWallet(order.installerId);
+      const newPending = Math.max(0, wallet.pendingBalance - hold.installerShareAmount);
+      const newAvailable = wallet.availableBalance + installerShare;
+      await db.installerWallet.update({
+        where: { installerId: order.installerId },
+        data: { pendingBalance: newPending, availableBalance: newAvailable, totalEarned: wallet.totalEarned + installerShare },
+      });
+      await writeLedger({
+        userId: order.installerId,
+        role: "installer",
+        kind: "FORFEIT_CREDIT",
+        amount: installerShare,
+        orderId: order.id,
+        description: `${WALLET_LEDGER_KIND_FA.FORFEIT_CREDIT} — لغو سفارش ${order.orderNumber} توسط مشتری`,
+        balanceAfter: newAvailable,
+      });
+    }
+
+    // ردیف پلتفرم (userId = null)
+    await writeLedger({
+      userId: null,
+      role: "platform",
+      kind: "FORFEIT_CREDIT",
+      amount: platformShare,
+      orderId: order.id,
+      description: `سهم پلتفرم از بیعانه سوخته — لغو سفارش ${order.orderNumber}`,
+      balanceAfter: 0,
+    });
+
+    await appendOrderEvent({
+      orderId: order.id,
+      fromStatus: order.escrowStatus,
+      toStatus: "CANCELLED",
+      eventType: "ESCROW_REFUNDED",
+      actorId: actor.id,
+      actorName: actor.name,
+      actorRole: actor.role,
+      note: `بیعانه سوخت — سهم پلتفرم ${platformShare.toLocaleString("fa-IR")} / سهم نصاب ${installerShare.toLocaleString("fa-IR")} تومان`,
+      metadata: JSON.stringify({ platformShare, installerShare, settlement: "PARTIALLY_FORFEITED" }),
+    });
+  } else {
+    // بازگشت کامل به مشتری
+    await db.escrowHold.update({
+      where: { id: hold.id },
+      data: { status: "REFUNDED", refundedAt: new Date(), reason: "لغو توسط مشتری — بازگشت کامل مبلغ" },
+    });
+
+    const gatewayMod = await import("@/lib/payment");
+    const gateway = gatewayMod.resolveGateway(settings);
+    const intents = await db.paymentIntent.findMany({ where: { orderId: order.id, status: "CAPTURED" } });
+    for (const intent of intents) {
+      await gateway.refund(intent.refId ?? "", intent.amount);
+      await db.paymentIntent.update({
+        where: { id: intent.id },
+        data: { status: "REFUNDED" },
+      });
+    }
+
+    if (order.installerId) {
+      const wallet = await getOrCreateInstallerWallet(order.installerId);
+      const newPending = Math.max(0, wallet.pendingBalance - hold.installerShareAmount);
+      await db.installerWallet.update({
+        where: { installerId: order.installerId },
+        data: { pendingBalance: newPending },
+      });
+    }
+
+    await writeLedger({
+      userId: order.customerId,
+      role: "customer",
+      kind: "REFUND",
+      amount: hold.amountCaptured,
+      orderId: order.id,
+      description: `بازگشت کامل مبلغ امانی — لغو سفارش ${order.orderNumber}`,
+      balanceAfter: 0,
+    });
+
+    await appendOrderEvent({
+      orderId: order.id,
+      fromStatus: order.escrowStatus,
+      toStatus: "CANCELLED",
+      eventType: "ESCROW_REFUNDED",
+      actorId: actor.id,
+      actorName: actor.name,
+      actorRole: actor.role,
+      note: `بازگشت کامل ${hold.amountCaptured.toLocaleString("fa-IR")} تومان به مشتری`,
+      metadata: JSON.stringify({ refund: hold.amountCaptured, settlement: "FULL_REFUND" }),
+    });
+
+    const customer = await db.user.findUnique({ where: { id: order.customerId }, select: { role: true } });
+    await notify({
+      userId: order.customerId,
+      role: customer?.role ?? "customer",
+      type: "ESCROW_REFUNDED",
+      title: "بازگشت مبلغ امانی",
+      body: `مبلغ ${hold.amountCaptured.toLocaleString("fa-IR")} تومان سفارش ${order.orderNumber} به شما بازگشت داده شد.`,
+      relatedOrderId: order.id,
+    });
+  }
+
+  await db.order.update({ where: { id: order.id }, data: { escrowStatus: "REFUNDED" } });
+}
+
+/** لغو توسط نصاب — همیشه بازگشت کامل به مشتری (بخش ۱۰.۲) */
+export async function settleInstallerCancellation(
+  order: {
+    id: string;
+    orderNumber: string;
+    customerId: string;
+    installerId: string | null;
+    escrowStatus: string;
+    status: string;
+    createdAt: Date;
+  },
+  actor: { id: string; name: string; role: string },
+  settings: PlatformSettings,
+): Promise<void> {
+  const hold = await db.escrowHold.findUnique({ where: { orderId: order.id } });
+  if (hold && hold.status === "HELD") {
+    await db.escrowHold.update({
+      where: { id: hold.id },
+      data: { status: "REFUNDED", refundedAt: new Date(), reason: "لغو توسط نصاب — بازگشت کامل مبلغ" },
+    });
+
+    const gatewayMod = await import("@/lib/payment");
+    const gateway = gatewayMod.resolveGateway(settings);
+    const intents = await db.paymentIntent.findMany({ where: { orderId: order.id, status: "CAPTURED" } });
+    for (const intent of intents) {
+      await gateway.refund(intent.refId ?? "", intent.amount);
+      await db.paymentIntent.update({ where: { id: intent.id }, data: { status: "REFUNDED" } });
+    }
+
+    if (order.installerId) {
+      const wallet = await getOrCreateInstallerWallet(order.installerId);
+      const newPending = Math.max(0, wallet.pendingBalance - hold.installerShareAmount);
+      await db.installerWallet.update({
+        where: { installerId: order.installerId },
+        data: { pendingBalance: newPending },
+      });
+    }
+
+    await writeLedger({
+      userId: order.customerId,
+      role: "customer",
+      kind: "REFUND",
+      amount: hold.amountCaptured,
+      orderId: order.id,
+      description: `بازگشت کامل مبلغ امانی — لغو سفارش ${order.orderNumber} توسط نصاب`,
+      balanceAfter: 0,
+    });
+
+    await db.order.update({ where: { id: order.id }, data: { escrowStatus: "REFUNDED" } });
+
+    const customer = await db.user.findUnique({ where: { id: order.customerId }, select: { role: true } });
+    await notify({
+      userId: order.customerId,
+      role: customer?.role ?? "customer",
+      type: "ESCROW_REFUNDED",
+      title: "بازگشت مبلغ امانی",
+      body: `نصاب سفارش ${order.orderNumber} را لغو کرد؛ مبلغ ${hold.amountCaptured.toLocaleString("fa-IR")} تومان به شما بازگشت داده شد.`,
+      relatedOrderId: order.id,
+    });
+  }
+
+  await appendOrderEvent({
+    orderId: order.id,
+    fromStatus: order.status,
+    toStatus: "CANCELLED",
+    eventType: "CANCELLED_BY_INSTALLER",
+    actorId: actor.id,
+    actorName: actor.name,
+    actorRole: actor.role,
+    note: "نصاب سفارش را لغو کرد — بازگشت کامل مبلغ به مشتری",
+  });
+
+  // شمارش لغوهای ۳۰ روز نصاب — ثبت برای جریمه بیلد 020 (آستانه از تنظیمات)
+  const threshold = settings.escrow.installerCancelPenaltyThreshold;
+  if (order.installerId) {
+    const since = new Date(Date.now() - 30 * 86_400_000);
+    const cancels = await db.orderEvent.count({
+      where: { eventType: "CANCELLED_BY_INSTALLER", actorId: order.installerId, createdAt: { gte: since } },
+    });
+    await writeAudit({
+      actorId: actor.id,
+      actorName: actor.name,
+      actorRole: actor.role,
+      action: "ORDER_CANCELLED_BY_INSTALLER",
+      entityType: "Order",
+      entityId: order.id,
+      details: {
+        orderNumber: order.orderNumber,
+        cancelsLast30Days: cancels,
+        penaltyThreshold: threshold,
+        penaltyWillApplyInBuild020: cancels > threshold,
+      },
+    });
+  }
+}

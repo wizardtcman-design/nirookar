@@ -16,6 +16,7 @@ export async function GET() {
   if (!guard.ok) return guard.response;
 
   const since24h = new Date(Date.now() - 24 * 3_600_000);
+  const startOfToday = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00");
   const [
     totalUsers,
     customers,
@@ -34,6 +35,11 @@ export async function GET() {
     priorityActive,
     priorityReleased24h,
     proposals24h,
+    // ── بیلد 017 — کارت‌های حساب امانی ──
+    escrowTotalHeld,
+    escrowSettledToday,
+    escrowOpenObjections,
+    escrowReleasedTotal,
   ] = await Promise.all([
     db.user.count({ where: { role: { notIn: [...ADMIN_ROLES] } } }),
     db.user.count({ where: { role: "customer" } }),
@@ -52,6 +58,10 @@ export async function GET() {
     db.order.count({ where: { priorityStatus: "SHOP_EXCLUSIVE", shopPriorityUntil: { gt: new Date() } } }),
     db.orderEvent.count({ where: { eventType: "PRIORITY_EXPIRED", createdAt: { gte: since24h } } }),
     db.priceProposal.count({ where: { createdAt: { gte: since24h } } }),
+    db.escrowHold.aggregate({ where: { status: "HELD" }, _sum: { amountCaptured: true } }),
+    db.escrowHold.aggregate({ where: { status: "RELEASED", releasedAt: { gte: startOfToday } }, _sum: { amountReleased: true } }),
+    db.objection.count({ where: { status: "OPEN" } }),
+    db.escrowHold.aggregate({ where: { status: "RELEASED" }, _sum: { amountReleased: true } }),
   ]);
 
   return NextResponse.json({
@@ -75,6 +85,11 @@ export async function GET() {
       ordersPriorityActive: priorityActive,
       ordersPriorityReleased24h: priorityReleased24h,
       proposalsLast24h: proposals24h,
+      // ── بیلد 017 — حساب امانی، تسویه امروز، اعتراض باز ──
+      escrowTotalHeld: escrowTotalHeld._sum.amountCaptured ?? 0,
+      escrowSettledToday: escrowSettledToday._sum.amountReleased ?? 0,
+      escrowOpenObjections,
+      escrowReleasedTotal: escrowReleasedTotal._sum.amountReleased ?? 0,
     },
     recentAudit,
   });

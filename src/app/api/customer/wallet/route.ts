@@ -27,6 +27,20 @@ export async function GET() {
     wallet = await db.customerWallet.create({ data: { userId: session.id } });
   }
 
+  /* ── بیلد 017 — تاریخچه پرداخت‌های (سندباکس) مشتری + مبلغ بازگشتی ── */
+  const paymentIntents = await db.paymentIntent.findMany({
+    where: { customerId: session.id, status: { in: ["CAPTURED", "REFUNDED"] } },
+    orderBy: { createdAt: "desc" },
+    take: 100,
+    include: { order: { select: { orderNumber: true } } },
+  });
+  const totalPaid = paymentIntents
+    .filter((intent) => intent.status === "CAPTURED")
+    .reduce((sum, intent) => sum + intent.amount, 0);
+  const totalRefunded = paymentIntents
+    .filter((intent) => intent.status === "REFUNDED")
+    .reduce((sum, intent) => sum + intent.amount, 0);
+
   const settingsRow = await db.platformSettings.findUnique({ where: { id: "singleton" } });
   let bnplEnabled = false;
   let bnplInstallments = 0;
@@ -47,6 +61,20 @@ export async function GET() {
       label: bnplLabel,
       approved: wallet.bnplApproved,
     },
+    payments: paymentIntents.map((intent) => ({
+      id: intent.id,
+      orderNumber: intent.order.orderNumber,
+      amount: intent.amount,
+      kind: intent.kind,
+      status: intent.status,
+      gateway: intent.gateway,
+      refId: intent.refId,
+      cardMask: intent.cardMask,
+      createdAt: intent.createdAt.toISOString(),
+      capturedAt: intent.capturedAt?.toISOString() ?? null,
+    })),
+    totalPaid,
+    totalRefunded,
   };
 
   return NextResponse.json({ ok: true, wallet: body });

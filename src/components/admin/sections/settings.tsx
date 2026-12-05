@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Minus, Plus, Save, Trash2 } from "lucide-react";
+import { Check, Loader2, Minus, Plus, Save, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -17,7 +17,7 @@ import {
   INSTALLER_REVENUE_MODEL_FA,
   SHOP_BOOTH_MODEL_FA,
 } from "@shared/platform-settings";
-import { AVAILABLE_TRADES } from "@shared/trades";
+import { AVAILABLE_TRADES, getTradeLabel } from "@shared/trades";
 import { SPECIALTIES } from "@shared/specialties";
 
 import { DemoBadge, LiveBadge, SectionBanner } from "@/components/admin/parts";
@@ -26,6 +26,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { fetchAdminSettings, updateAdminSettings } from "@/services/admin-api";
+import { runAdminPaymentTest, type PaymentTestResult } from "@/services/escrow-api";
 import { cn } from "@/lib/utils";
 
 const ROLE_IDS = Object.keys(ADMIN_ROLE_FA) as AdminRole[];
@@ -616,6 +617,12 @@ export function SettingsSection({ role }: { role: AdminRole }) {
         ) : null}
       </SettingsCard>
 
+      {/* ── بیلد 017 — درگاه پرداخت ── */}
+      <PaymentGatewayCard settings={settings} patch={patch} canManage={canManage} />
+
+      {/* ── بیلد 017 — پرداخت امانی و گارانتی ── */}
+      <EscrowWarrantyCard settings={settings} patch={patch} canManage={canManage} />
+
       {/* ── ذخیره ── */}
       {canManage ? (
         <div className="sticky bottom-4 z-20 rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-lg backdrop-blur">
@@ -637,6 +644,288 @@ export function SettingsSection({ role }: { role: AdminRole }) {
 }
 
 /* ── اجزای کمکی ── */
+
+/**
+ * بیلد 017 — کارت «درگاه پرداخت»: سندباکس پیش‌فرض؛ در LIVE بدون merchantId
+ * غیرفعال با پیام «پیکربندی نشده». دکمه تست درگاه نتیجه واقعی resolveGateway را می‌سنجد.
+ */
+function PaymentGatewayCard({
+  settings,
+  patch,
+  canManage,
+}: {
+  settings: PlatformSettings;
+  patch: (update: Partial<PlatformSettings>) => void;
+  canManage: boolean;
+}) {
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<PaymentTestResult | null>(null);
+  const [testError, setTestError] = useState<string | null>(null);
+
+  const liveConfigured = settings.payment.merchantId.trim().length > 0;
+
+  function patchPayment(update: Partial<PlatformSettings["payment"]>) {
+    patch({ payment: { ...settings.payment, ...update } });
+  }
+
+  async function handleTest() {
+    setTesting(true);
+    setTestResult(null);
+    setTestError(null);
+    try {
+      setTestResult(await runAdminPaymentTest());
+    } catch (error) {
+      setTestError(error instanceof Error ? error.message : "خطا در تست درگاه");
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  return (
+    <SettingsCard title="درگاه پرداخت (بیلد 017)" live>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <Label htmlFor="payment-mode">حالت درگاه</Label>
+          <select
+            id="payment-mode"
+            value={settings.payment.mode}
+            disabled={!canManage}
+            onChange={(event) => patchPayment({ mode: event.target.value === "LIVE" ? "LIVE" : "SANDBOX" })}
+            className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-[13px] outline-none focus:border-brand-teal"
+          >
+            <option value="SANDBOX">سندباکس (محیط آزمایشی)</option>
+            <option value="LIVE" disabled={!liveConfigured}>
+              LIVE — واقعی{liveConfigured ? "" : " (پیکربندی نشده)"}
+            </option>
+          </select>
+          {!liveConfigured ? (
+            <p className="mt-1 text-[10.5px] leading-4 text-amber-700">
+              سوییچ LIVE بدون merchantId غیرفعال است — «پیکربندی نشده».
+            </p>
+          ) : null}
+        </div>
+        <div>
+          <Label htmlFor="payment-gateway">درگاه</Label>
+          <select
+            id="payment-gateway"
+            value={settings.payment.gateway}
+            disabled={!canManage}
+            onChange={(event) => patchPayment({ gateway: event.target.value as PlatformSettings["payment"]["gateway"] })}
+            className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-[13px] outline-none focus:border-brand-teal"
+          >
+            <option value="SANDBOX">سندباکس</option>
+            <option value="ZARINPAL">زارین‌پال</option>
+            <option value="IDPAY">آیدی‌پی</option>
+            <option value="NEXTPAY">نکست‌پی</option>
+          </select>
+        </div>
+        <div>
+          <Label htmlFor="payment-merchant">merchantId (کد پذیرندگی درگاه)</Label>
+          <Input
+            id="payment-merchant"
+            dir="ltr"
+            value={settings.payment.merchantId}
+            disabled={!canManage}
+            onChange={(event) => patchPayment({ merchantId: event.target.value })}
+            className="mt-1.5 text-[13px]"
+            placeholder="مثلاً 63c4...zarinpal-merchant"
+          />
+        </div>
+        <div>
+          <Label htmlFor="payment-callback">callbackBaseUrl (آدرس پایه بازگشت بانک)</Label>
+          <Input
+            id="payment-callback"
+            dir="ltr"
+            value={settings.payment.callbackBaseUrl}
+            disabled={!canManage}
+            onChange={(event) => patchPayment({ callbackBaseUrl: event.target.value })}
+            className="mt-1.5 text-[13px]"
+            placeholder="از NEXT_PUBLIC_APP_URL پر می‌شود"
+          />
+        </div>
+        <NumberField
+          id="payment-expiry"
+          label="اعتبار نیت پرداخت (دقیقه)"
+          value={settings.payment.intentExpiryMinutes}
+          range={PLATFORM_SETTINGS_LIMITS.intentExpiryMinutes}
+          disabled={!canManage}
+          onChange={(value) => patchPayment({ intentExpiryMinutes: value })}
+        />
+        <div className="flex items-end">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={testing}
+            onClick={() => void handleTest()}
+            className="h-10 w-full gap-1.5 text-[12.5px] font-extrabold"
+          >
+            {testing ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <span aria-hidden="true">🧪</span>}
+            تست درگاه
+          </Button>
+        </div>
+      </div>
+
+      {testError ? (
+        <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-[12px] font-bold text-rose-800">{testError}</p>
+      ) : null}
+      {testResult ? (
+        <div className="mt-3 space-y-1.5 rounded-xl border border-teal-200 bg-teal-50 p-3.5 text-[12px] leading-6 text-teal-900">
+          <p className="font-black">{testResult.message}</p>
+          <p dir="ltr" className="text-[11px] text-teal-700">
+            gateway: {testResult.gateway} — mode: {testResult.mode} — liveConfigured: {String(testResult.liveConfigured)}
+          </p>
+          <p className="text-[11px]">
+            request: {testResult.result.requestOk ? "✅" : "❌"} — verify: {testResult.result.verifySuccess ? "✅" : "❌"} — refund:{" "}
+            {testResult.result.refundOk ? "✅" : "❌"} — refId:{" "}
+            <span dir="ltr" className="font-bold">{testResult.result.refId ?? "—"}</span>
+          </p>
+        </div>
+      ) : null}
+    </SettingsCard>
+  );
+}
+
+/**
+ * بیلد 017 — کارت «پرداخت امانی و گارانتی»: پنجره تأیید، تقسیم سوخت لغو،
+ * حداقل عکس قبل/بعد، سقف فاکتور متمم، آستانه جریمه لغو نصاب و گارانتی هر شغل.
+ */
+function EscrowWarrantyCard({
+  settings,
+  patch,
+  canManage,
+}: {
+  settings: PlatformSettings;
+  patch: (update: Partial<PlatformSettings>) => void;
+  canManage: boolean;
+}) {
+  function patchEscrow(update: Partial<PlatformSettings["escrow"]>) {
+    patch({ escrow: { ...settings.escrow, ...update } });
+  }
+  function patchWarranty(update: Partial<PlatformSettings["warranty"]>) {
+    patch({ warranty: { ...settings.warranty, ...update } });
+  }
+
+  return (
+    <SettingsCard title="پرداخت امانی و گارانتی (بیلد 017)" live>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <NumberField
+          id="escrow-window"
+          label="پنجره تأیید مشتری (ساعت — تا تأیید خودکار)"
+          value={settings.escrow.approvalWindowHours}
+          range={PLATFORM_SETTINGS_LIMITS.approvalWindowHoursEscrow}
+          disabled={!canManage}
+          onChange={(value) => patchEscrow({ approvalWindowHours: value })}
+        />
+        <NumberField
+          id="escrow-split-platform"
+          label="سهم پلتفرم از سوخت لغو (٪)"
+          value={settings.escrow.forfeitSplitOnCancel.platform}
+          range={PLATFORM_SETTINGS_LIMITS.percentage}
+          disabled={!canManage}
+          onChange={(value) =>
+            patchEscrow({
+              forfeitSplitOnCancel: {
+                platform: value,
+                installer: Math.min(100 - value, settings.escrow.forfeitSplitOnCancel.installer),
+              },
+            })
+          }
+          suffix="٪"
+        />
+        <NumberField
+          id="escrow-split-installer"
+          label="سهم نصاب از سوخت لغو (٪)"
+          value={settings.escrow.forfeitSplitOnCancel.installer}
+          range={PLATFORM_SETTINGS_LIMITS.percentage}
+          disabled={!canManage}
+          onChange={(value) =>
+            patchEscrow({
+              forfeitSplitOnCancel: {
+                platform: Math.min(100 - value, settings.escrow.forfeitSplitOnCancel.platform),
+                installer: value,
+              },
+            })
+          }
+          suffix="٪"
+        />
+        <NumberField
+          id="escrow-photo-before"
+          label="حداقل عکس قبل از کار"
+          value={settings.escrow.photoRequirements.beforeMin}
+          range={PLATFORM_SETTINGS_LIMITS.maxPhotos}
+          disabled={!canManage}
+          onChange={(value) => patchEscrow({ photoRequirements: { ...settings.escrow.photoRequirements, beforeMin: value } })}
+        />
+        <NumberField
+          id="escrow-photo-after"
+          label="حداقل عکس پس از کار"
+          value={settings.escrow.photoRequirements.afterMin}
+          range={PLATFORM_SETTINGS_LIMITS.maxPhotos}
+          disabled={!canManage}
+          onChange={(value) => patchEscrow({ photoRequirements: { ...settings.escrow.photoRequirements, afterMin: value } })}
+        />
+        <NumberField
+          id="escrow-invoices-max"
+          label="سقف فاکتور متمم هر سفارش"
+          value={settings.escrow.maxSupplementaryInvoices}
+          range={PLATFORM_SETTINGS_LIMITS.maxSupplementaryInvoices}
+          disabled={!canManage}
+          onChange={(value) => patchEscrow({ maxSupplementaryInvoices: value })}
+        />
+        <NumberField
+          id="escrow-cancel-penalty"
+          label="آستانه جریمه لغو نصاب (تعداد لغو)"
+          value={settings.escrow.installerCancelPenaltyThreshold}
+          range={PLATFORM_SETTINGS_LIMITS.installerCancelPenaltyThreshold}
+          disabled={!canManage}
+          onChange={(value) => patchEscrow({ installerCancelPenaltyThreshold: value })}
+        />
+      </div>
+
+      {/* گارانتی */}
+      <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
+        <ToggleRow
+          id="warranty-enabled"
+          label="صدور گواهی گارانتی نصب پس از تأیید مشتری"
+          checked={settings.warranty.enabled}
+          disabled={!canManage}
+          onCheckedChange={(checked) => patchWarranty({ enabled: checked })}
+        />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="warranty-prefix">پیشوند سریال گواهی</Label>
+            <Input
+              id="warranty-prefix"
+              dir="ltr"
+              value={settings.warranty.serialPrefix}
+              disabled={!canManage}
+              onChange={(event) => patchWarranty({ serialPrefix: event.target.value })}
+              className="mt-1.5 text-[13px]"
+              placeholder="NK-WRT"
+            />
+          </div>
+        </div>
+        <div>
+          <p className="mb-2 text-[12.5px] font-black text-brand-navy">مدت گارانتی هر شغل فعال (ماه)</p>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {AVAILABLE_TRADES.map((trade) => (
+              <NumberField
+                key={trade.key}
+                id={`warranty-${trade.key}`}
+                label={`${trade.emoji ?? ""} ${getTradeLabel(trade.key)}`.trim()}
+                value={settings.warranty.perTradeMonths[trade.key] ?? 0}
+                range={PLATFORM_SETTINGS_LIMITS.warrantyMonths}
+                disabled={!canManage}
+                onChange={(value) => patchWarranty({ perTradeMonths: { ...settings.warranty.perTradeMonths, [trade.key]: value } })}
+                suffix="ماه"
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+    </SettingsCard>
+  );
+}
 
 /** واحد قیمت‌گذاری — برچسب فارسی */
 const CALCULATOR_UNIT_FA_ADMIN: Record<CalculatorUnitType, string> = {

@@ -1,11 +1,14 @@
 import { db } from "@/lib/db";
 import {
+  ESCROW_CONTACT_LOCK_CUSTOMER_FA,
   ORDER_PAYMENT_PENDING_FA,
   canCustomerCancel,
   computePriorityStatus,
+  isEscrowUnlocked,
   parseOrderPayload,
   priorityTimeLeftFA,
   slotLabelFA,
+  type OrderEscrowStatus,
   type OrderPricingMethod,
   type OrderPricingPayload,
   type OrderPriorityStatus,
@@ -131,6 +134,14 @@ export interface OrderCardView {
   /** یادداشت صادقانه پرداخت — همه نماها */
   paymentPendingNotice: string;
 
+  /* ── بیلد 017 — پرداخت امانی ── */
+  /** وضعیت امانی سفارش — NONE / HELD / RELEASED / REFUNDED */
+  escrowStatus: OrderEscrowStatus;
+  /** آیا آدرس و شماره تماس طرفین باز است (HELD | RELEASED) */
+  escrowUnlocked: boolean;
+  /** شماره تماس نصاب — فقط برای مشتری/ادمین و پس از پرداخت امانی */
+  installerPhone: string | null;
+
   /* ── بیلد 016 — قانون ۲ ساعته + تقویم + پیشنهاد ── */
   /** وضعیت اولویت لحظه‌ای (ALL / SHOP_EXCLUSIVE / CITY_WIDE) */
   priorityStatus: OrderPriorityStatus;
@@ -167,7 +178,9 @@ interface OrderRowInput {
   scheduledSlot?: { date: string; startTime: string; endTime: string } | null;
   referringShop?: { shopProfile?: { shopName: string } | null } | null;
   customer?: { displayName: string | null } | null;
-  installer?: { displayName: string | null; fullName?: string | null } | null;
+  installer?: { displayName: string | null; fullName?: string | null; phone?: string | null } | null;
+  /* ── بیلد 017 — امانی ── */
+  escrowStatus?: string | null;
 }
 
 /** سریال‌سازی کارت — نقش بیننده قفل‌ها را تعیین می‌کند */
@@ -177,6 +190,8 @@ export function serializeOrderCard(
 ): OrderCardView {
   const method = (order.pricingMethod as OrderPricingMethod) ?? "CALCULATOR";
   const priority = computePriorityStatus(order.referringShopId ?? null, order.shopPriorityUntil ?? null);
+  const escrowUnlocked = isEscrowUnlocked(order.escrowStatus);
+  const escrowStatus = ((order.escrowStatus as OrderEscrowStatus) ?? "NONE") satisfies OrderEscrowStatus;
   return {
     id: order.id,
     orderNumber: order.orderNumber,
@@ -193,9 +208,18 @@ export function serializeOrderCard(
     acceptedAt: order.acceptedAt?.toISOString() ?? null,
     completedAt: order.completedAt?.toISOString() ?? null,
     canCancel: viewer === "customer" && canCustomerCancel(order.status),
-    addressLocked: viewer === "installer",
-    phoneLocked: viewer === "installer",
+    addressLocked: viewer === "installer" && !escrowUnlocked,
+    phoneLocked: viewer === "installer" && !escrowUnlocked,
     paymentPendingNotice: ORDER_PAYMENT_PENDING_FA,
+
+    escrowStatus,
+    escrowUnlocked,
+    installerPhone:
+      escrowUnlocked && viewer !== "installer"
+        ? (order.installer?.phone ?? null)
+        : viewer === "customer" && order.installer
+          ? ESCROW_CONTACT_LOCK_CUSTOMER_FA
+          : null,
 
     priorityStatus: priority,
     priorityUntil: order.shopPriorityUntil?.toISOString() ?? null,
@@ -296,7 +320,22 @@ export function serializeProposalForCustomer(proposal: {
 
 /** نمای کامل سفارش — payload + تایم‌لاین + قفل‌های نقش‌محور */
 export function serializeOrderDetail(
-  order: OrderRowInput & { pricingPayload: string; events: Parameters<typeof readOrderTimeline>[0]; customer?: { phone: string | null } | null; },
+  order: OrderRowInput & {
+    pricingPayload: string;
+    events: Parameters<typeof readOrderTimeline>[0];
+    customer?: { phone: string | null } | null;
+    /* ── بیلد 017 — امانی/عکس/گارانتی (همه اختیاری تا مسیرهای قدیمی نشکنند) ── */
+    photosBeforeJson?: string | null;
+    photosAfterJson?: string | null;
+    photosBeforeUploadedAt?: Date | null;
+    photosAfterUploadedAt?: Date | null;
+    customerApprovalDeadline?: Date | null;
+    customerApprovedAt?: Date | null;
+    autoApprovedAt?: Date | null;
+    warrantyMonths?: number | null;
+    warrantyIssuedAt?: Date | null;
+    warrantySerial?: string | null;
+  },
   viewer: "customer" | "installer" | "admin",
 ): OrderCardView & {
   payload: OrderPricingPayload | null;
@@ -304,27 +343,71 @@ export function serializeOrderDetail(
   customerAddress: string | null;
   customerPhone: string | null;
   timeline: OrderTimelineEvent[];
+  /** بیلد 017 — وضعیت امانی، عکس قبل/بعد، گارانتی و مهلت تأیید */
+  escrowExtras: {
+    status: OrderEscrowStatus;
+    unlocked: boolean;
+    customerApprovalDeadline: string | null;
+    customerApprovedAt: string | null;
+    autoApprovedAt: string | null;
+    photosBefore: string[];
+    photosAfter: string[];
+    photosBeforeUploadedAt: string | null;
+    photosAfterUploadedAt: string | null;
+    warranty: { months: number; issuedAt: string; serial: string } | null;
+  };
 } {
   const card = serializeOrderCard(order, viewer);
   const parsed = parseOrderPayload(order.pricingPayload);
+  const unlocked = card.escrowUnlocked;
 
-  // ⚠️ قفل ضد تبانی در payload روش حضوری برای نمای نصاب — اعمال سمت سرور
-  // (دستور مالک: GET /api/installer/orders/[id] باید آدرس را mask کند — بیلد 015)
+  // ⚠️ قفل ضد تبانی در payload روش حضوری برای نمای نصاب — اعمال سمت سرور؛
+  // پس از پرداخت امانی (HELD | RELEASED) آدرس واقعی باز می‌شود (بیلد 017).
   let payload: OrderPricingPayload | null = parsed;
-  if (parsed?.method === "IN_PERSON_VISIT" && viewer === "installer") {
+  if (parsed?.method === "IN_PERSON_VISIT" && viewer === "installer" && !unlocked) {
     payload = { ...parsed, address: ORDER_ADDRESS_LOCK_FA };
   }
 
-  // آدرس نمایشی — برای نصاب همیشه رشته قفل
+  // آدرس نمایشی — برای نصاب تا پرداخت رشته قفل
   const customerAddress =
     payload?.method === "IN_PERSON_VISIT" ? payload.address : null;
+
+  const customerPhone =
+    viewer === "installer" ? (unlocked ? (order.customer?.phone ?? null) : ORDER_PHONE_LOCK_FA) : (order.customer?.phone ?? null);
+
+  function parsePhotos(raw: string | null | undefined): string[] {
+    if (!raw) return [];
+    try {
+      const parsedPhotos: unknown = JSON.parse(raw);
+      return Array.isArray(parsedPhotos) ? parsedPhotos.map(String) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  const warranty =
+    order.warrantySerial && order.warrantyIssuedAt && order.warrantyMonths
+      ? { months: order.warrantyMonths, issuedAt: order.warrantyIssuedAt.toISOString(), serial: order.warrantySerial }
+      : null;
 
   return {
     ...card,
     payload,
     customerAddress,
-    customerPhone: viewer === "installer" ? ORDER_PHONE_LOCK_FA : (order.customer?.phone ?? null),
+    customerPhone,
     timeline: readOrderTimeline(order.events),
+    escrowExtras: {
+      status: card.escrowStatus,
+      unlocked,
+      customerApprovalDeadline: order.customerApprovalDeadline?.toISOString() ?? null,
+      customerApprovedAt: order.customerApprovedAt?.toISOString() ?? null,
+      autoApprovedAt: order.autoApprovedAt?.toISOString() ?? null,
+      photosBefore: parsePhotos(order.photosBeforeJson),
+      photosAfter: parsePhotos(order.photosAfterJson),
+      photosBeforeUploadedAt: order.photosBeforeUploadedAt?.toISOString() ?? null,
+      photosAfterUploadedAt: order.photosAfterUploadedAt?.toISOString() ?? null,
+      warranty,
+    },
   };
 }
 

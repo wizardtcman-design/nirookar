@@ -8,6 +8,7 @@ import {
   loadInstallerAffiliatedShop,
 } from "@/server/build016";
 import { installerTrades, serializeOrderCard } from "@/server/orders";
+import { runAutoApprovalSweep } from "@/server/escrow";
 import { getSessionUser } from "@/server/session";
 
 /**
@@ -39,7 +40,9 @@ export async function GET(request: Request) {
 
   /* قانون ۲ ساعته + انقضای پیشنهادها — computed at read (بدون cron) */
   await expireShopPriorities();
+  await runAutoApprovalSweep();
   await expireStaleProposals();
+  await runAutoApprovalSweep();
 
   const url = new URL(request.url);
   const filter = (url.searchParams.get("filter") ?? "all") as InstallerCartableFilter;

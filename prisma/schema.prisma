@@ -85,6 +85,17 @@ model User {
    */
   shopPriceProposals PriceProposal[]    @relation("PriceProposalShop")
 
+  // ── بیلد 017 — پرداخت امانی، کیف پول، اعلان‌ها ──
+  paymentIntents         PaymentIntent[]        @relation("PaymentIntentCustomer")
+  escrowHoldsAsCustomer  EscrowHold[]           @relation("EscrowHoldCustomer")
+  escrowHoldsAsInstaller EscrowHold[]           @relation("EscrowHoldInstaller")
+  escrowHoldsAsShop      EscrowHold[]           @relation("EscrowHoldShop")
+  installerWallet        InstallerWallet?       @relation("InstallerWalletUser")
+  ledgerEntries          WalletLedger[]         @relation("WalletLedgerUser")
+  supplementaryInvoices  SupplementaryInvoice[] @relation("SupplementaryInvoiceInstaller")
+  objections             Objection[]            @relation("ObjectionCustomer")
+  notifications          Notification[]
+
   @@unique([phone, role])
   @@unique([nationalId, role])
   @@index([phone])
@@ -526,6 +537,24 @@ model Order {
   scheduledAt DateTime?
   completedAt DateTime?
 
+  // ── بیلد 017 — پرداخت امانی، عکس قبل/بعد، گارانتی، تأیید مشتری ──
+  /** NONE | HELD | RELEASED | REFUNDED */
+  escrowStatus             String    @default("NONE")
+  /** مهلت تأیید خودکار مشتری — now + escrow.approvalWindowHours از تنظیمات */
+  customerApprovalDeadline DateTime?
+  /** JSON آرایه dataURL عکس‌های قبل از کار — تا ۵ عکس */
+  photosBeforeJson         String?
+  /** JSON آرایه dataURL عکس‌های پایان کار — تا ۵ عکس */
+  photosAfterJson          String?
+  photosBeforeUploadedAt   DateTime?
+  photosAfterUploadedAt    DateTime?
+  warrantyMonths           Int?
+  warrantyIssuedAt         DateTime?
+  /** سریال یکتا — NK-WRT-YYYY-XXXXX */
+  warrantySerial           String?   @unique
+  customerApprovedAt       DateTime?
+  autoApprovedAt           DateTime?
+
   customer      User  @relation("OrderCustomer", fields: [customerId], references: [id], onDelete: Cascade)
   installer     User? @relation("OrderInstaller", fields: [installerId], references: [id], onDelete: SetNull)
   shop          User? @relation("OrderShop", fields: [shopId], references: [id], onDelete: SetNull)
@@ -544,12 +573,19 @@ model Order {
    */
   scheduledSlot AvailabilitySlot? @relation("OrderScheduledSlot", fields: [scheduledSlotId], references: [id], onDelete: SetNull)
 
+  // ── بیلد 017 ──
+  paymentIntents        PaymentIntent[]        
+  escrowHold            EscrowHold?
+  supplementaryInvoices SupplementaryInvoice[]
+  objections            Objection[]
+
   @@index([customerId, status])
   @@index([installerId, status])
   @@index([status])
   @@index([tradeCode])
   @@index([createdAt])
   @@index([priorityStatus, shopPriorityUntil])
+  @@index([escrowStatus])
 }
 
 /**
@@ -681,4 +717,199 @@ model AvailabilitySlot {
 
   @@unique([installerId, date, startTime])
   @@index([installerId, date])
+}
+
+/* ═══════════ بیلد 017 — پرداخت امانی (Escrow) ═══════════ */
+
+/**
+ * نیت پرداخت — هر تراکنش درگاه (سندباکس یا واقعی در آینده) یک ردیف.
+ * جریان: INITIATED → (CAPTURED | FAILED) و REFUNDED پس از لغو.
+ * درگاه در وضعیت LIVE با Credentials واقعی جایگزین سندباکس می‌شود؛
+ * ساختار و مسیرها بدون تغییر می‌مانند (لایه انتزاعی src/lib/payment).
+ */
+model PaymentIntent {
+  id         String    @id @default(cuid())
+  orderId    String
+  customerId String
+  /** مبلغ به تومان */
+  amount     Int
+  /** VISIT_DEPOSIT | FINAL_SETTLEMENT | SUPPLEMENTARY */
+  kind       String
+  /** INITIATED | AUTHORIZED | CAPTURED | REFUNDED | FAILED | CANCELLED */
+  status     String    @default("INITIATED")
+  /** SANDBOX | ZARINPAL | IDPAY | NEXTPAY */
+  gateway    String
+  authority  String?
+  refId      String?
+  cardMask   String?
+  metadata   String?
+  createdAt  DateTime  @default(now())
+  capturedAt DateTime?
+  expiresAt  DateTime
+
+  order    Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  customer User  @relation("PaymentIntentCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([customerId, status])
+  @@index([authority])
+}
+
+/**
+ * حساب امانی سفارش — Snapshot کمیسیون‌ها هنگام پرداخت (سند مادر).
+ * ⚠️ پس از پرداخت، هر تغییر تنظیمات ادمین روی این ردیف اثر ندارد —
+ * درصدها و مبالغ در لحظه CAPTURED قفل می‌شوند.
+ * قانون مهم: تسویه نهایی از pendingBalance نصاب انجام می‌شود؛
+ * سهم فروشگاه از محل کارمزد پلتفرم پرداخت می‌شود نه سهم نصاب.
+ */
+model EscrowHold {
+  id              String    @id @default(cuid())
+  orderId         String    @unique
+  customerId      String
+  installerId     String
+  shopId          String?
+  /** مبلغ واقعی که از کارت مشتری گرفته شد */
+  amountCaptured  Int
+  /** مبلغ تسویه‌شده نهایی به نصاب */
+  amountReleased  Int       @default(0)
+  /** HELD | RELEASED | REFUNDED | PARTIALLY_FORFEITED */
+  status          String    @default("HELD")
+  // ── Snapshot کمیسیون‌ها هنگام پرداخت ──
+  commissionPercentSnapshot Float
+  shopSharePercentSnapshot  Float
+  platformShareAmount       Int
+  shopShareAmount           Int
+  installerShareAmount      Int
+  /** بخش بیعانه سوخته در لغو مشتری (تقسیم طبق تنظیمات لحظه پرداخت) */
+  forfeitPlatformAmount     Int       @default(0)
+  forfeitInstallerAmount    Int       @default(0)
+  createdAt       DateTime  @default(now())
+  releasedAt      DateTime?
+  refundedAt      DateTime?
+  reason          String?
+
+  order     Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  customer  User  @relation("EscrowHoldCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  installer User  @relation("EscrowHoldInstaller", fields: [installerId], references: [id], onDelete: Cascade)
+  shop      User? @relation("EscrowHoldShop", fields: [shopId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([installerId, status])
+}
+
+/**
+ * کیف پول نصاب — در این بیلد فقط مشاهده و ثبت خودکار تسویه امانی؛
+ * برداشت واقعی شبا در بیلد 019 فعال می‌شود (رزرو صادقانه).
+ */
+model InstallerWallet {
+  id               String   @id @default(cuid())
+  installerId      String   @unique
+  /** موجودی قابل برداشت — تومان */
+  availableBalance Int      @default(0)
+  /** در انتظار تأیید مشتری — تومان */
+  pendingBalance   Int      @default(0)
+  totalEarned      Int      @default(0)
+  totalWithdrawn   Int      @default(0)
+  updatedAt        DateTime @updatedAt
+
+  installer User @relation("InstallerWalletUser", fields: [installerId], references: [id], onDelete: Cascade)
+
+  @@index([installerId])
+}
+
+/**
+ * دفتر تراکنش کیف پول — Append-Only؛ هیچ مسیر ویرایش/حذف ندارد.
+ * userId = null یعنی ردیف متعلق به پلتفرم (سهم بیعانه سوخته پلتفرم).
+ */
+model WalletLedger {
+  id           String   @id @default(cuid())
+  /** null = پلتفرم */
+  userId       String?
+  role         String
+  /** ESCROW_CREDIT | FORFEIT_CREDIT | WITHDRAWAL | REFUND | ADJUSTMENT */
+  kind         String
+  /** مبلغ به تومان — همیشه مثبت؛ جهت با kind مشخص می‌شود */
+  amount       Int
+  orderId      String?
+  description  String
+  balanceAfter Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  user User? @relation("WalletLedgerUser", fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([orderId])
+  @@index([kind])
+}
+
+/**
+ * فاکتور متمم در محل — نصاب پس از پرداخت امانی صادر می‌کند؛
+ * مشتری تأیید (پرداخت مابه‌التفاوت) یا رد می‌کند؛ رد در بیلد 020 داوری می‌شود.
+ * سقف تعداد فعال per سفارش: escrow.maxSupplementaryInvoices از تنظیمات.
+ */
+model SupplementaryInvoice {
+  id              String    @id @default(cuid())
+  orderId         String
+  installerId     String
+  /** مبلغ متمم به تومان */
+  amount          Int
+  /** دلیل — ۱۰ تا ۵۰۰ کاراکتر الزامی */
+  reason          String
+  /** عکس شاهد فشرده ۲۰۰KB (اختیاری — dataURL) */
+  evidencePhotoUrl String?
+  /** PENDING | APPROVED | REJECTED */
+  status          String    @default("PENDING")
+  createdAt       DateTime  @default(now())
+  decidedAt       DateTime?
+
+  order     Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  installer User  @relation("SupplementaryInvoiceInstaller", fields: [installerId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, status])
+  @@index([installerId, createdAt])
+}
+
+/**
+ * پایه شکایت/اعتراض مشتری — بیلد 017 فقط ثبت؛ ارتقا به سیستم داوری کامل
+ * در بیلد 020 (دستور مالک). اعتراض OPEN تأیید خودکار ۲۴ ساعته را متوقف می‌کند.
+ */
+model Objection {
+  id             String    @id @default(cuid())
+  orderId        String
+  customerId     String
+  reason         String
+  /** OPEN | RESOLVED | ESCALATED */
+  status         String    @default("OPEN")
+  createdAt      DateTime  @default(now())
+  resolvedAt     DateTime?
+  resolutionNote String?
+
+  order    Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  customer User  @relation("ObjectionCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, status])
+  @@index([customerId, createdAt])
+}
+
+/**
+ * اعلان درون‌برنامه‌ای — بدون پیامک (SMS در بیلد 019).
+ * انواع: ESCROW_HELD / PHOTOS_BEFORE_UPLOADED / PHOTOS_AFTER_UPLOADED /
+ * APPROVAL_REMINDER_12H / AUTO_APPROVED / CUSTOMER_APPROVED /
+ * SUPPLEMENTARY_REQUESTED / SUPPLEMENTARY_APPROVED / SUPPLEMENTARY_REJECTED /
+ * WARRANTY_ISSUED / CANCELLED_BY_INSTALLER / ESCROW_REFUNDED
+ */
+model Notification {
+  id             String   @id @default(cuid())
+  userId         String
+  role           String
+  type           String
+  title          String
+  body           String
+  relatedOrderId String?
+  isRead         Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
 }
