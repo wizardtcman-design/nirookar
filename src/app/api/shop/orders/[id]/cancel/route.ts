@@ -52,19 +52,27 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const prevStatus = order.status;
   const hadEscrow = order.escrowHold?.status === "HELD";
 
+  /* بیلد 024 — چرخهٔ رزرو موجودی:
+   * - سفارش پرداخت‌شده (COMMITTED) → بازگشت موجودی + حرکت IN_RETURN طبق restockOnCancel
+   * - سفارش پرداخت‌نشده (ACTIVE) → آزادسازی رزرو بدون تغییر onHand */
+  const inventoryMod = await import("@/server/inventory");
+  if (hadEscrow) {
+    await inventoryMod.restockOrderItems(order.id, {
+      kind: "CANCEL",
+      actorUserId: session.id,
+      actorName: profile.shopName,
+      actorRole: "shop",
+    });
+  } else {
+    await inventoryMod.releaseOrderReservations(order.id, reason);
+  }
+
   await db.$transaction(async (tx) => {
     await tx.order.update({
       where: { id: order.id },
       data: { status: "CANCELLED", cancelReason: reason, cancelBy: "shop", escrowStatus: hadEscrow ? "REFUNDED" : "NONE" },
     });
-    /* برگرداندن موجودی رزروشده */
-    for (const item of order.items) {
-      if (!item.productId) continue;
-      await tx.product.updateMany({
-        where: { id: item.productId },
-        data: { stock: { increment: item.quantity } },
-      });
-    }
+    /* بیلد 024 — فیلد قدیمی stock دیگر نوشته نمی‌شود (مهاجرت فقط) */
     /* کوچک‌کردن شمارنده استفاده تخفیف‌های اعمال‌شده */
     const discountIds = [...new Set(order.items.map((i) => i.discountId).filter((v): v is string => Boolean(v)))];
     for (const discountId of discountIds) {

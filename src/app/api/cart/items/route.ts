@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { getSessionUser } from "@/server/session";
 import { loadPlatformSettings } from "@/server/installer-view";
 import { cleanupExpiredCartItems } from "@/server/shop-products";
+import { availabilityFor } from "@/server/inventory";
 
 /**
  * POST /api/cart/items — افزودن محصول به سبد (بیلد 022، بخش ۴.۲).
@@ -43,10 +44,31 @@ export async function POST(request: Request) {
 
   const product = await db.product.findFirst({
     where: { id: productId, isActive: true, deletedAt: null },
-    include: { shop: { select: { shopProfile: { select: { status: true, shopName: true } } } } },
+    include: {
+      shop: { select: { shopProfile: { select: { status: true, shopName: true, inventoryEnabled: true } } } },
+      inventoryItem: { select: { onHand: true, reserved: true, lowStockThreshold: true } },
+    },
   });
   if (!product || product.shop.shopProfile?.status !== "ACTIVE") {
     return NextResponse.json({ ok: false, error: "این محصول در حال حاضر در دسترس نیست." }, { status: 404 });
+  }
+
+  /* بیلد 024 — سقف موجودی فقط برای کالای انباردار؛ بقیه نامحدود */
+  const availability = availabilityFor(
+    {
+      trackStock: product.trackStock,
+      shopInventoryEnabled: product.shop.shopProfile?.inventoryEnabled ?? false,
+      onHand: product.inventoryItem?.onHand,
+      reserved: product.inventoryItem?.reserved,
+      lowStockThreshold: product.inventoryItem?.lowStockThreshold,
+    },
+    settings,
+  );
+  if (availability.status === "OUT_OF_STOCK") {
+    return NextResponse.json(
+      { ok: false, code: "OUT_OF_STOCK", error: `«${product.title}» فعلاً موجود نیست — این کالا فعلاً قابل خرید نیست.` },
+      { status: 409 },
+    );
   }
 
   const existing = await db.cartItem.findUnique({
@@ -66,9 +88,14 @@ export async function POST(request: Request) {
     );
   }
 
-  if (nextQuantity > product.stock) {
+  if (availability.available !== undefined && nextQuantity > availability.available) {
     return NextResponse.json(
-      { ok: false, error: `موجودی «${product.title}» کافی نیست — فقط ${product.stock.toLocaleString("fa-IR")} عدد موجود است.` },
+      {
+        ok: false,
+        code: "INSUFFICIENT_STOCK",
+        items: [{ productId, title: product.title, requested: nextQuantity, available: availability.available }],
+        error: `موجودی «${product.title}» کافی نیست — تنها ${availability.available.toLocaleString("fa-IR")} عدد قابل فروش است.`,
+      },
       { status: 409 },
     );
   }

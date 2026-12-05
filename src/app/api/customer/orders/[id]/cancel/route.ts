@@ -48,6 +48,25 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
 
   const settings = await loadPlatformSettings();
 
+  /* بیلد 024 — چرخهٔ رزرو موجودی:
+   * - سفارش محصول پرداخت‌نشده (ACTIVE رزرو) → آزادسازی بدون تغییر onHand
+   * - سفارش محصول پرداخت‌شده (COMMITTED) → بازگشت موجودی طبق restockOnCancel */
+  try {
+    const { releaseOrderReservations, restockOrderItems } = await import("@/server/inventory");
+    if (order.escrowStatus === "HELD") {
+      await restockOrderItems(order.id, {
+        kind: "CANCEL",
+        actorUserId: session.id,
+        actorName: session.displayName,
+        actorRole: session.role,
+      });
+    } else {
+      await releaseOrderReservations(order.id, reason);
+    }
+  } catch {
+    /* سفارش خدمت — رزروی وجود ندارد؛ بی‌اثر */
+  }
+
   const updated = await db.order.update({
     where: { id: order.id },
     data: {

@@ -171,6 +171,26 @@ export function OrdersSection() {
     }
   }
 
+  /** بیلد 024 — بازخوانی جزئیات پس از داوری اعتراض */
+  async function reloadDetail(orderId: string) {
+    setDetailLoading(true);
+    try {
+      const result = await ordersApi.getAdminOrder(orderId);
+      setDetail({
+        ...result.order,
+        payments: result.payments ?? [],
+        supplementaryInvoices: result.supplementaryInvoices ?? [],
+        objections: result.objections ?? [],
+        escrowHold: result.escrowHold ?? null,
+        productItems: result.productItems ?? [],
+      });
+    } catch {
+      /* خطای بازخوانی جزئیات — بی‌صدا */
+    } finally {
+      setDetailLoading(false);
+    }
+  }
+
   return (
     <div className="space-y-5">
       <SectionBanner
@@ -734,6 +754,15 @@ export function OrdersSection() {
                           </span>
                         </div>
                         <p className="mt-1 text-[10.5px] text-slate-400">{formatJalaliDateTime(objection.createdAt)}</p>
+                        {/* بیلد 024 — داوری ادمین: تأیید مرجوعی محصول → بازگشت موجودی + مبلغ امانی */}
+                        {objection.status === "OPEN" || objection.status === "ESCALATED" ? (
+                          <ObjectionDecision
+                            objectionId={objection.id}
+                            onDecided={() => {
+                              void reloadDetail(detail.id);
+                            }}
+                          />
+                        ) : null}
                       </li>
                     ))}
                   </ul>
@@ -825,5 +854,62 @@ function AdminFullTimeline({ events }: { events: AdminTimelineEvent[] }) {
         );
       })}
     </ol>
+  );
+}
+
+
+/**
+ * بیلد 024 — دکمه‌های داوری اعتراض/مرجوعی (تأیید → بازگشت موجودی + مبلغ امانی؛ رد → اعلان مشتری).
+ * فقط با مجوز shops.manage روی سرور (PATCH /api/admin/objections/[id]/decide).
+ */
+function ObjectionDecision({ objectionId, onDecided }: { objectionId: string; onDecided: () => void }) {
+  const [busy, setBusy] = useState<"APPROVED" | "REJECTED" | null>(null);
+  const [note, setNote] = useState("");
+
+  async function decide(decision: "APPROVED" | "REJECTED") {
+    setBusy(decision);
+    try {
+      const { decideAdminObjection } = await import("@/services/admin-api");
+      await decideAdminObjection(objectionId, decision, note.trim() || undefined);
+      onDecided();
+    } catch (error) {
+      console.error("[admin-orders] objection decide failed:", error);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="mt-2 space-y-2 border-t border-amber-200/70 pt-2">
+      <input
+        type="text"
+        value={note}
+        onChange={(event) => setNote(event.target.value)}
+        placeholder="یادداشت داوری (اختیاری)..."
+        aria-label="یادداشت داوری اعتراض"
+        className="h-9 w-full rounded-lg border border-amber-200 bg-white px-3 text-[11.5px] outline-none focus:border-brand-teal"
+      />
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          size="sm"
+          disabled={busy !== null}
+          onClick={() => void decide("APPROVED")}
+          className="min-h-[36px] flex-1 rounded-lg bg-emerald-600 text-[11px] font-black text-white hover:bg-emerald-700"
+        >
+          {busy === "APPROVED" ? "در حال تأیید..." : "تأیید مرجوعی"}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={busy !== null}
+          onClick={() => void decide("REJECTED")}
+          className="min-h-[36px] flex-1 rounded-lg border-rose-200 text-[11px] font-black text-rose-700 hover:bg-rose-50"
+        >
+          {busy === "REJECTED" ? "در حال رد..." : "رد درخواست"}
+        </Button>
+      </div>
+    </div>
   );
 }

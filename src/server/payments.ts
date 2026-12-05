@@ -208,6 +208,10 @@ export async function processPaymentCapture(
       data: { escrowStatus: "HELD", status: "PAID" },
     });
 
+    /* بیلد 024 — قطعی‌شدن رزرو موجودی: onHand −= qty، حرکت OUT_SALE، اعلان کم‌موجودی */
+    const { commitOrderReservations } = await import("@/server/inventory");
+    await commitOrderReservations(order.id, intent.customerId);
+
     await appendOrderEvent({
       orderId: order.id,
       fromStatus: "PENDING_PAYMENT",
@@ -375,6 +379,15 @@ export async function markPaymentFailed(intentId: string, authority: string, rea
   if (intent.status === "CAPTURED") return;
 
   await db.paymentIntent.update({ where: { id: intentId }, data: { status: "FAILED", authority } });
+
+  /* بیلد 024 — آزادسازی رزرو موجودی سفارش محصول (بدون تغییر onHand) */
+  try {
+    const { releaseOrderReservations } = await import("@/server/inventory");
+    await releaseOrderReservations(intent.orderId, reason || "پرداخت ناموفق");
+  } catch {
+    /* رزروی وجود نداشت — سفارش خدمت؛ بی‌اثر */
+  }
+
   await notify({
     userId: intent.customerId,
     role: "customer",

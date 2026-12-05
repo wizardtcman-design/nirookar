@@ -22,6 +22,10 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   }
 
   const photos = parseStringArray(product.photos);
+  const item = await db.inventoryItem.findUnique({
+    where: { productId: product.id },
+    select: { onHand: true, reserved: true, lowStockThreshold: true, lastMovementAt: true },
+  });
   return NextResponse.json({
     ok: true,
     product: {
@@ -30,7 +34,16 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
       description: product.description,
       price: product.price,
       comparePrice: product.comparePrice,
-      stock: product.stock,
+      /* بیلد 024 — فیلد قدیمی stock دیگر برگردانده نمی‌شود */
+      trackStock: product.trackStock,
+      inventory: item
+        ? {
+            onHand: item.onHand,
+            reserved: item.reserved,
+            lowStockThreshold: item.lowStockThreshold,
+            lastMovementAt: item.lastMovementAt?.toISOString() ?? null,
+          }
+        : null,
       sku: product.sku,
       photos,
       categoryCode: product.categoryCode,
@@ -45,7 +58,6 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
       maxPhotosPerProduct: settings.product.maxPhotosPerProduct,
       featuredMaxPerShop: settings.product.featuredMaxPerShop,
       maxDiscountPercent: settings.product.maxDiscountPercent,
-      lowStockThreshold: settings.product.lowStockThreshold,
     },
   });
 }
@@ -82,7 +94,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       description: (body.description ?? product.description) as string,
       price: (body.price ?? product.price) as number,
       comparePrice: (body.comparePrice !== undefined ? body.comparePrice : product.comparePrice) as number | null,
-      stock: (body.stock ?? product.stock) as number,
+      /* بیلد 024 — موجودی از مسیر انبار (PATCH tracking / movements) مدیریت می‌شود */
       sku: (body.sku !== undefined ? body.sku : product.sku) as string | null,
       photos: ((body.photos as string[] | undefined) ?? parseStringArray(product.photos)),
       categoryCode: (body.categoryCode ?? product.categoryCode) as string,
@@ -110,7 +122,6 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     }
   }
 
-  const prevStock = product.stock;
   const updated = await db.product.update({
     where: { id: product.id },
     data: {
@@ -118,7 +129,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       description: value.description,
       price: value.price,
       comparePrice: value.comparePrice,
-      stock: value.stock,
+      /* بیلد 024 — فیلد قدیمی stock دیگر نوشته نمی‌شود (مهاجرت فقط) */
       sku: value.sku,
       photos: JSON.stringify(value.photos),
       categoryCode: value.categoryCode,
@@ -134,12 +145,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     action: "PRODUCT_UPDATED",
     entityType: "Product",
     entityId: product.id,
-    details: { title: value.title, price: value.price, stock: value.stock, prevStock },
+    details: { title: value.title, price: value.price },
   });
-
-  /* اعلان گذر از آستانه موجودی — ضد اسپم */
-  const { maybeNotifyStockLevel } = await import("@/server/shop-products");
-  void maybeNotifyStockLevel(session.id, profile.shopName, updated, settings.product.lowStockThreshold, prevStock);
 
   return NextResponse.json({ ok: true });
 }
@@ -183,9 +190,21 @@ export async function DELETE(_request: Request, context: { params: Promise<{ id:
     );
   }
 
+  /* بیلد 024 — کالای حذف/غیرفعال‌شده با رزرو فعال: رد شود با 409 */
+  const activeReservation = await db.stockReservation.findFirst({
+    where: { productId: product.id, status: "ACTIVE" },
+    select: { id: true, orderId: true },
+  });
+  if (activeReservation) {
+    return NextResponse.json(
+      { ok: false, error: "این کالا رزرو فعال دارد — ابتدا سفارش مرتبط را نهایی یا منقضی کنید." },
+      { status: 409 },
+    );
+  }
+
   await db.$transaction([
     db.cartItem.deleteMany({ where: { productId: product.id } }),
-    db.product.update({ where: { id: product.id }, data: { deletedAt: new Date(), isActive: false, isFeatured: false } }),
+    db.product.update({ where: { id: product.id }, data: { deletedAt: new Date(), isActive: false, isFeatured: false, trackStock: false } }),
   ]);
 
   await refreshProductRowSafely(product.id);

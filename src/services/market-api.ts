@@ -48,8 +48,13 @@ export interface MarketProductCard {
   price: number;
   comparePrice: number | null;
   photoCover: string | null;
-  stock: number;
-  inStock: boolean;
+  /** بیلد 024 — وضعیت از helper مشترک هسته؛ هرگز onHand خام عمومی نمی‌آید */
+  availability: {
+    status: "UNLIMITED" | "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
+    available: number | null;
+    label: string;
+  };
+  purchasable: boolean;
   salesCount: number;
   categoryCode: string;
   categoryTitle: string;
@@ -99,8 +104,14 @@ export interface ProductDetailData {
   priceAfterDiscount: number;
   photos: string[];
   tags: string[];
-  stock: number;
-  inStock: boolean;
+  /** بیلد 024 — وضعیت موجودی + سقف انتخاب تعداد (null = نامحدود) */
+  availability: {
+    status: "UNLIMITED" | "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
+    available: number | null;
+    label: string;
+    maxQuantity: number | null;
+  };
+  purchasable: boolean;
   salesCount: number;
   viewsCount: number;
   categoryCode: string;
@@ -130,8 +141,12 @@ export interface ProductDetailResponse {
     price: number;
     comparePrice: number | null;
     photoCover: string | null;
-    stock: number;
-    inStock: boolean;
+    availability: {
+      status: "UNLIMITED" | "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
+      available: number | null;
+      label: string;
+    };
+    purchasable: boolean;
   }[];
   bnpl: { enabled: boolean; installmentsCount: number; label: string };
 }
@@ -152,7 +167,10 @@ export interface CartLineItem {
   price: number;
   comparePrice: number | null;
   quantity: number;
-  stock: number;
+  /** بیلد 024 — سقف قابل فروش (null = نامحدود)؛ فیلد قدیمی stock حذف شد */
+  maxQuantity: number | null;
+  availabilityStatus: string;
+  availabilityLabel: string;
   lineTotal: number;
   discountAmount: number;
   lineTotalAfterDiscount: number;

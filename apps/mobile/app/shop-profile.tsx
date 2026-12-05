@@ -59,6 +59,8 @@ interface ShopProfileResponse {
   shop: ShopPublicProfile;
   relatedShops: { id: string; name: string; categoryCode: string; categoryTitle: string; logoUrl: string | null }[];
   upcomingProducts: boolean;
+  /** بیلد 024 — بج اختیاری «📦 موجودی به‌روز» فقط وقتی انبار فروشگاه روشن است */
+  inventoryBadge?: boolean;
   error?: string;
 }
 
@@ -71,6 +73,7 @@ export default function ShopProfileScreen() {
 
   const [profile, setProfile] = useState<ShopPublicProfile | null>(null);
   const [relatedShops, setRelatedShops] = useState<ShopProfileResponse["relatedShops"]>([]);
+  const [inventoryBadge, setInventoryBadge] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -82,6 +85,7 @@ export default function ShopProfileScreen() {
       if (!data.ok) throw new Error(data.error ?? "فروشگاه یافت نشد");
       setProfile(data.shop);
       setRelatedShops(data.relatedShops);
+      setInventoryBadge(Boolean(data.inventoryBadge));
     } catch (err) {
       setError(connectionErrorMessage(err));
     } finally {
@@ -141,6 +145,12 @@ export default function ShopProfileScreen() {
                 </Text>
               </View>
               <Text style={styles.membershipText}>⏳ {toPersianDigits(profile.membershipDays)} روز در نیروکار</Text>
+              {/* بیلد 024 — بج اختیاری «📦 موجودی به‌روز» */}
+              {inventoryBadge ? (
+                <View style={styles.inventoryBadgeChip}>
+                  <Text style={styles.inventoryBadgeText}>📦 موجودی به‌روز</Text>
+                </View>
+              ) : null}
             </View>
           </View>
         </View>
@@ -269,6 +279,15 @@ const styles = StyleSheet.create({
   },
   headerChipText: { color: COLORS.white, fontSize: 11, fontWeight: "800" },
   membershipText: { color: "rgba(255,255,255,0.85)", fontSize: 11.5, fontWeight: "bold" },
+  inventoryBadgeChip: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.3)",
+    backgroundColor: "rgba(255,255,255,0.12)",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  inventoryBadgeText: { fontSize: 10, fontWeight: "900", color: COLORS.white },
   bioText: { fontSize: 12.5, lineHeight: 22, color: "rgba(255,255,255,0.85)", textAlign: "right" },
 
   sectionCard: {

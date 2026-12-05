@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { PUBLIC_PRODUCT_SORTS, PUBLIC_PRODUCT_SORT_FA, type PublicProductSort } from "@shared/shop-products";
 import { getShopCategoryLabel } from "@shared/shop-categories";
+import { availabilityFor, availabilityLabel, sweepExpiredReservations } from "@/server/inventory";
+import { loadPlatformSettings } from "@/server/installer-view";
 
 /**
  * GET /api/shops/[id]/products — لیست عمومی محصولات یک فروشگاه (بیلد 022، بخش ۴.۱).
@@ -37,6 +39,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     isActive: true,
     deletedAt: null,
   };
+
+  /* بیلد 024 — sweep رزروهای منقضی؛ وضعیت موجودی همیشه تازه */
+  await sweepExpiredReservations();
+  const settings = await loadPlatformSettings();
+
   const where = {
     ...visibility,
     ...(categoryCode && categoryCode !== "all" ? { categoryCode } : {}),
@@ -61,7 +68,20 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       orderBy,
       skip: (page - 1) * pageSize,
       take: pageSize,
-      select: { id: true, title: true, price: true, comparePrice: true, photos: true, stock: true, salesCount: true, categoryCode: true, isFeatured: true, shopId: true },
+      select: {
+        id: true,
+        title: true,
+        price: true,
+        comparePrice: true,
+        photos: true,
+        salesCount: true,
+        categoryCode: true,
+        isFeatured: true,
+        shopId: true,
+        trackStock: true,
+        shop: { select: { shopProfile: { select: { inventoryEnabled: true } } } },
+        inventoryItem: { select: { onHand: true, reserved: true, lowStockThreshold: true } },
+      },
     }),
   ]);
 
@@ -80,14 +100,29 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     } catch {
       photos = [];
     }
+    /* بیلد 024 — بج وضعیت فقط برای کالای انباردار؛ هرگز onHand خام عمومی نمی‌آید */
+    const availability = availabilityFor(
+      {
+        trackStock: row.trackStock,
+        shopInventoryEnabled: row.shop?.shopProfile?.inventoryEnabled ?? false,
+        onHand: row.inventoryItem?.onHand,
+        reserved: row.inventoryItem?.reserved,
+        lowStockThreshold: row.inventoryItem?.lowStockThreshold,
+      },
+      settings,
+    );
     return {
       id: row.id,
       title: row.title,
       price: row.price,
       comparePrice: row.comparePrice,
       photoCover: photos[0] ?? null,
-      stock: row.stock,
-      inStock: row.stock > 0,
+      availability: {
+        status: availability.status,
+        available: availability.available ?? null,
+        label: availabilityLabel(availability, settings),
+      },
+      purchasable: availability.status !== "OUT_OF_STOCK",
       salesCount: row.salesCount,
       categoryCode: row.categoryCode,
       categoryTitle: getShopCategoryLabel(row.categoryCode),
@@ -95,11 +130,17 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     };
   });
 
+  /* بیلد 024 — رفتار HIDE_FROM_SHOWCASE: کالای ناموجود از لیست عمومی حذف */
+  const visibleProducts =
+    settings.shopInventory.outOfStockBehavior === "HIDE_FROM_SHOWCASE"
+      ? products.filter((p) => p.availability.status !== "OUT_OF_STOCK")
+      : products;
+
   return NextResponse.json(
     {
       ok: true,
-      products,
-      total,
+      products: visibleProducts,
+      total: visibleProducts.length,
       page,
       pageSize,
       categoriesUsed: categoryRows.map((row) => ({

@@ -35,7 +35,10 @@ interface CartItemData {
   price: number;
   comparePrice: number | null;
   quantity: number;
-  stock: number;
+  /** بیلد 024 — سقف قابل فروش (null = نامحدود)؛ فیلد قدیمی stock حذف شد */
+  maxQuantity: number | null;
+  availabilityStatus: string;
+  availabilityLabel: string;
   lineTotal: number;
   discountAmount: number;
   lineTotalAfterDiscount: number;
@@ -371,8 +374,8 @@ export function MarketCartSection({ onCountChange }: { onCountChange?: (count: n
                           accessibilityRole="button"
                           accessibilityLabel={`افزایش تعداد ${item.title}`}
                           onPress={() => void changeQuantity(item, item.quantity + 1)}
-                          disabled={busyItemId === item.id || item.quantity >= item.stock}
-                          style={({ pressed }) => [styles.stepperButton, (busyItemId === item.id || item.quantity >= item.stock) && { opacity: 0.5 }, pressed && { opacity: 0.7 }]}
+                          disabled={busyItemId === item.id || (item.maxQuantity != null ? item.quantity >= item.maxQuantity : false)}
+                          style={({ pressed }) => [styles.stepperButton, (busyItemId === item.id || (item.maxQuantity != null ? item.quantity >= item.maxQuantity : false)) && { opacity: 0.5 }, pressed && { opacity: 0.7 }]}
                         >
                           <Ionicons name="add" size={14} color={COLORS.navy} />
                         </Pressable>

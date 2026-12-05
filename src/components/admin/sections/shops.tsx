@@ -14,10 +14,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  fetchAdminShopInventory,
+  fetchAdminShopInventoryMovements,
   fetchAdminShops,
+  reconcileAdminInventory,
+  updateAdminShopInventorySettings,
   verifyShop,
+  type AdminShopInventoryMovement,
   type AdminShopRow,
 } from "@/services/admin-api";
+import { cn } from "@/lib/utils";
 
 /** مدیریت فروشگاه‌ها — پرونده واقعی فروشگاه‌ها از دیتابیس + تأیید همکاری */
 export function ShopsSection() {
@@ -157,6 +163,9 @@ export function ShopsSection() {
                 </div>
               </div>
 
+              {/* ── بیلد 024 — انبار اختیاری فروشگاه از دید ادمین ── */}
+              <AdminShopInventoryPanel shopId={selected.userId} shopName={selected.shopName} />
+
               {selected.status === "ACTIVE" ? (
                 <p className="mt-4 flex items-center gap-2 rounded-xl bg-emerald-50 p-3.5 text-[12px] font-bold text-emerald-700">
                   <BadgeCheck className="size-4" aria-hidden="true" />
@@ -188,4 +197,170 @@ function Row({ label, value, ltr }: { label: string; value: string | null; ltr?:
       </span>
     </div>
   );
+}
+
+/**
+ * بیلد 024 — پنل انبار یک فروشگاه در پرونده ادمین: وضعیت، اقلام، کاردکس،
+ * reconcile و روشن/خاموش کردن اجباری انبار (همه در Audit).
+ */
+function AdminShopInventoryPanel({ shopId, shopName }: { shopId: string; shopName: string }) {
+  const [data, setData] = useState<Awaited<ReturnType<typeof fetchAdminShopInventory>> | null>(null);
+  const [movements, setMovements] = useState<AdminShopInventoryMovement[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [showKardex, setShowKardex] = useState(false);
+  const [open, setOpen] = useState(false);
+
+  function load() {
+    setLoading(true);
+    fetchAdminShopInventory(shopId)
+      .then((result) => setData(result))
+      .catch(() => setData(null))
+      .finally(() => setLoading(false));
+  }
+
+  useEffect(() => {
+    if (open) load();
+  }, [open, shopId]);
+
+  function loadKardex() {
+    fetchAdminShopInventoryMovements(shopId, { pageSize: 30 })
+      .then((result) => setMovements(result.movements))
+      .catch(() => setMovements(null));
+  }
+
+  return (
+    <div className="mt-4 rounded-2xl border border-slate-200 bg-white">
+      <button
+        type="button"
+        onClick={() => setOpen((previous) => !previous)}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-2 p-3.5 text-right"
+      >
+        <span className="text-[13px] font-black text-brand-navy">📦 انبار فروشگاه (اختیاری)</span>
+        <span className="text-[11px] font-bold text-slate-400">{open ? "بستن" : "باز کردن"}</span>
+      </button>
+      {open ? (
+        loading ? (
+          <p className="p-4 text-[12px] text-slate-500">در حال خواندن انبار...</p>
+        ) : data ? (
+          <div className="space-y-3 border-t border-slate-100 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+              <span className="font-bold text-slate-600">
+                وضعیت: {data.globalEnabled ? (data.shop.inventoryEnabled ? "روشن" : "خاموش (اختیاری)") : "سراسری خاموش"}
+              </span>
+              <span className="text-slate-500">رزرو فعال: {toPersianDigitsFa(data.activeReservations)}</span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await updateAdminShopInventorySettings(shopId, !data.shop.inventoryEnabled);
+                    toast.success(`انبار «${shopName}» ${!data.shop.inventoryEnabled ? "روشن" : "خاموش"} شد (Audit ثبت شد).`);
+                    load();
+                  } catch (error) {
+                    toast.error(error instanceof Error ? error.message : "خطا در تغییر وضعیت");
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="min-h-[38px] rounded-lg border-slate-200 text-[11px]"
+              >
+                {data.shop.inventoryEnabled ? "خاموش کردن اجباری انبار" : "روشن کردن اجباری انبار"}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    const result = await reconcileAdminInventory(shopId);
+                    toast.success(
+                      `Reconcile انجام شد — ${toPersianDigitsFa(result.reconcile.checked)} قلم بررسی، ${toPersianDigitsFa(result.reconcile.corrected)} مغایرت اصلاح شد.`,
+                    );
+                    load();
+                    if (showKardex) loadKardex();
+                  } catch (error) {
+                    toast.error(error instanceof Error ? error.message : "خطا در reconcile");
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="min-h-[38px] rounded-lg border-teal-200 text-[11px] text-teal-700"
+              >
+                بازسازی از کاردکس (Reconcile)
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setShowKardex((previous) => !previous);
+                  if (!showKardex) loadKardex();
+                }}
+                className="min-h-[38px] rounded-lg border-slate-200 text-[11px]"
+              >
+                {showKardex ? "پنهان کردن کاردکس" : "نمایش کاردکس"}
+              </Button>
+            </div>
+            <ul className="space-y-1.5" aria-label="اقلام انبار فروشگاه">
+              {data.items.slice(0, 12).map((item) => (
+                <li key={item.productId} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl bg-slate-50 px-3 py-2 text-[11.5px]">
+                  <span className="min-w-0 flex-1 truncate font-bold text-slate-700">{item.title}</span>
+                  <span className="text-slate-500">
+                    {item.status === "UNLIMITED"
+                      ? "نامحدود"
+                      : `موجودی ${toPersianDigitsFa(item.onHand ?? 0)} / قابل فروش ${toPersianDigitsFa(item.available ?? 0)}`}
+                  </span>
+                  <span
+                    className={cn(
+                      "rounded-full border px-2 py-0.5 text-[10px] font-black",
+                      item.status === "OUT_OF_STOCK"
+                        ? "border-rose-200 bg-rose-50 text-rose-700"
+                        : item.status === "LOW_STOCK"
+                          ? "border-amber-200 bg-amber-50 text-amber-700"
+                          : "border-emerald-200 bg-emerald-50 text-emerald-700",
+                    )}
+                  >
+                    {item.label}
+                  </span>
+                </li>
+              ))}
+              {data.items.length === 0 ? (
+                <li className="rounded-xl bg-slate-50 p-3 text-[11.5px] text-slate-500">قلم انبارداری ثبت نشده است.</li>
+              ) : null}
+            </ul>
+            {showKardex ? (
+              <ul className="max-h-56 space-y-1.5 overflow-y-auto rounded-xl border border-slate-100 bg-slate-50/60 p-2 scrollbar-thin" aria-label="کاردکس فروشگاه">
+                {(movements ?? []).map((row) => (
+                  <li key={row.id} className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="min-w-0 flex-1 truncate text-slate-600">{row.productTitle}</span>
+                    <span className={cn("font-black", row.quantity > 0 ? "text-emerald-700" : "text-rose-700")} dir="ltr">
+                      {row.quantity > 0 ? "+" : ""}
+                      {toPersianDigitsFa(row.quantity)}
+                    </span>
+                    <span className="text-slate-400">{new Date(row.createdAt).toLocaleDateString("fa-IR")}</span>
+                  </li>
+                ))}
+                {(movements?.length ?? 0) === 0 ? <li className="p-2 text-[11px] text-slate-500">حرکتی ثبت نشده است.</li> : null}
+              </ul>
+            ) : null}
+          </div>
+        ) : (
+          <p className="p-4 text-[12px] text-rose-700">خطا در خواندن انبار فروشگاه.</p>
+        )
+      ) : null}
+    </div>
+  );
+}
+
+function toPersianDigitsFa(value: number): string {
+  return value.toLocaleString("fa-IR");
 }

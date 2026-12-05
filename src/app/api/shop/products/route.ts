@@ -3,7 +3,6 @@ import { db } from "@/lib/db";
 import { writeAudit } from "@/server/audit";
 import { refreshProductRowSafely } from "@/server/search-indexer";
 import {
-  productStockStatus,
   SHOP_PRODUCT_SORTS,
   validateProductForm,
   type ShopProductSort,
@@ -14,22 +13,31 @@ import {
   requireShopSession,
   shopActiveGuard,
 } from "@/server/shop-products";
+import {
+  availabilityFor,
+  availabilityLabel,
+  sweepExpiredReservations,
+} from "@/server/inventory";
 
 /**
- * GET /api/shop/products — لیست محصولات فروشگاه خودم (بیلد 022).
+ * GET /api/shop/products — لیست محصولات فروشگاه خودم (بیلد 022 + انبار 024).
  *
- * فیلترها: q (جستجوی عنوان/SKU)، categoryCode، isActive (true/false/all)،
- * stockStatus (in-stock | low-stock | out-of-stock)، sort (newest | top-selling | low-stock).
- * صفحه‌بندی: page / pageSize (سقف ۵۰).
+ * فیلترها: q، categoryCode، isActive، stockStatus (in-stock | low-stock | out-of-stock | untracked)،
+ * sort (newest | top-selling | low-stock). صفحه‌بندی: page / pageSize (سقف ۵۰).
+ *
+ * بیلد 024 — قانون طلایی: بج موجودی فقط برای کالای انباردار؛ کالای نامحدود هیچ
+ * بج موجودی ندارد و در لیست با وضعیت UNLIMITED می‌آید. فیلد قدیمی stock هرگز
+ * خوانده/نوشته نمی‌شود.
  */
 export async function GET(request: Request) {
   const guard = await requireShopSession();
   if (!guard.ok) return guard.response;
   const { session, profile, settings } = guard;
 
-  /* lazy cron سبک — پاک‌سازی سبد منقضی و سفارش‌های پرداخت‌نشده */
+  /* lazy cron سبک — پاک‌سازی سبد منقضی، سفارش پرداخت‌نشده و رزرو منقضی */
   void cleanupExpiredCartItems();
   void cancelStaleProductOrders();
+  void sweepExpiredReservations();
 
   const { searchParams } = new URL(request.url);
   const q = (searchParams.get("q") ?? "").trim();
@@ -53,54 +61,91 @@ export async function GET(request: Request) {
 
   const allRows = await db.product.findMany({
     where,
-    orderBy:
-      sort === "top-selling"
-        ? [{ salesCount: "desc" }, { createdAt: "desc" }]
-        : sort === "low-stock"
-          ? [{ stock: "asc" }, { createdAt: "desc" }]
-          : [{ createdAt: "desc" }],
+    include: {
+      shop: { select: { shopProfile: { select: { inventoryEnabled: true } } } },
+      inventoryItem: { select: { onHand: true, reserved: true, lowStockThreshold: true, lastMovementAt: true } },
+    },
+    orderBy: sort === "top-selling" ? [{ salesCount: "desc" }, { createdAt: "desc" }] : [{ createdAt: "desc" }],
   });
 
-  /* فیلتر وضعیت موجودی — از تنظیمات آستانه خوانده می‌شود */
-  const filtered =
-    stockStatusParam === "all"
-      ? allRows
-      : allRows.filter((row) => productStockStatus(row.stock, settings.product.lowStockThreshold) === stockStatusParam);
+  /* وضعیت هر محصول از helper مشترک هسته (وب و موبایل یکسان) */
+  const enriched = allRows.map((row) => {
+    const availability = availabilityFor(
+      {
+        trackStock: row.trackStock,
+        shopInventoryEnabled: row.shop?.shopProfile?.inventoryEnabled ?? false,
+        onHand: row.inventoryItem?.onHand,
+        reserved: row.inventoryItem?.reserved,
+        lowStockThreshold: row.inventoryItem?.lowStockThreshold,
+      },
+      settings,
+    );
+    return { row, availability, label: availabilityLabel(availability, settings) };
+  });
+
+  /* فیلتر وضعیت موجودی — نگاشت به وضعیت‌های هسته مشترک */
+  const STATUS_MAP: Record<string, string> = {
+    "in-stock": "IN_STOCK",
+    "low-stock": "LOW_STOCK",
+    "out-of-stock": "OUT_OF_STOCK",
+    untracked: "UNLIMITED",
+  };
+  const wantStatus = STATUS_MAP[stockStatusParam];
+  const filtered = wantStatus ? enriched.filter((e) => e.availability.status === wantStatus) : enriched;
+
+  /* مرتب‌سازی کم‌موجودی — در حافظه بر اساس available صعودی */
+  if (sort === "low-stock") {
+    filtered.sort((a, b) => (a.availability.available ?? Infinity) - (b.availability.available ?? Infinity));
+  }
 
   const total = filtered.length;
   const rows = filtered.slice((page - 1) * pageSize, (page - 1) * pageSize + pageSize);
 
-  const products = rows.map((row) => {
-    const stockLabel = productStockStatus(row.stock, settings.product.lowStockThreshold);
-    const photos = parseStringArray(row.photos);
-    return {
-      id: row.id,
-      title: row.title,
-      description: row.description,
-      price: row.price,
-      comparePrice: row.comparePrice,
-      stock: row.stock,
-      sku: row.sku,
-      photos,
-      categoryCode: row.categoryCode,
-      tags: parseStringArray(row.tags),
-      isActive: row.isActive,
-      isFeatured: row.isFeatured,
-      viewsCount: row.viewsCount,
-      salesCount: row.salesCount,
-      stockStatus: stockLabel,
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-    };
-  });
+  const products = rows.map(({ row, availability, label }) => ({
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    price: row.price,
+    comparePrice: row.comparePrice,
+    /* بیلد 024 — فیلد قدیمی stock دیگر برگردانده نمی‌شود */
+    sku: row.sku,
+    photos: parseStringArray(row.photos),
+    categoryCode: row.categoryCode,
+    tags: parseStringArray(row.tags),
+    isActive: row.isActive,
+    isFeatured: row.isFeatured,
+    viewsCount: row.viewsCount,
+    salesCount: row.salesCount,
+    /* ── انبار بیلد 024 ── */
+    trackStock: row.trackStock,
+    availability: {
+      status: availability.status,
+      available: availability.available,
+      onHand: availability.status === "UNLIMITED" ? null : (row.inventoryItem?.onHand ?? null),
+      reserved: availability.status === "UNLIMITED" ? null : (row.inventoryItem?.reserved ?? null),
+      threshold: availability.threshold ?? null,
+      label,
+      lastMovementAt: row.inventoryItem?.lastMovementAt?.toISOString() ?? null,
+    },
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  }));
 
-  /* شمارنده‌های بالای صفحه — ۴ KPI پنل */
-  const [allCount, activeCount, inactiveCount, lowStockCount, outOfStockCount, featuredCount] = await Promise.all([
+  /* شمارنده‌های بالای صفحه — از وضعیت هسته مشترک (نه فیلد قدیمی stock) */
+  let trackedCount = 0;
+  let lowStockCount = 0;
+  let outOfStockCount = 0;
+  for (const entry of enriched) {
+    if (entry.availability.status === "UNLIMITED") continue;
+    trackedCount += 1;
+    if (entry.availability.status === "LOW_STOCK") lowStockCount += 1;
+    if (entry.availability.status === "OUT_OF_STOCK") outOfStockCount += 1;
+  }
+
+  const [allCount, activeCount, inactiveCount, featuredCount] = await Promise.all([
     db.product.count({ where: { shopId: session.id, deletedAt: null } }),
     db.product.count({ where: { shopId: session.id, deletedAt: null, isActive: true } }),
     db.product.count({ where: { shopId: session.id, deletedAt: null, isActive: false } }),
-    db.product.count({ where: { shopId: session.id, deletedAt: null, isActive: true, stock: { gt: 0, lte: settings.product.lowStockThreshold } } }),
-    db.product.count({ where: { shopId: session.id, deletedAt: null, stock: { lte: 0 } } }),
     db.product.count({ where: { shopId: session.id, deletedAt: null, isFeatured: true } }),
   ]);
 
@@ -110,13 +155,26 @@ export async function GET(request: Request) {
     total,
     page,
     pageSize,
-    counters: { all: allCount, active: activeCount, inactive: inactiveCount, lowStock: lowStockCount, outOfStock: outOfStockCount, featured: featuredCount },
+    counters: {
+      all: allCount,
+      active: activeCount,
+      inactive: inactiveCount,
+      tracked: trackedCount,
+      lowStock: lowStockCount,
+      outOfStock: outOfStockCount,
+      featured: featuredCount,
+    },
+    inventory: {
+      globalEnabled: settings.shopInventory.enabled,
+      shopInventoryEnabled: profile.inventoryEnabled,
+      defaultLowStockThreshold:
+        profile.lowStockThresholdDefault ?? settings.shopInventory.defaultLowStockThreshold,
+    },
     limits: {
       maxActivePerShop: settings.product.maxActivePerShop,
       featuredMaxPerShop: settings.product.featuredMaxPerShop,
       maxPhotosPerProduct: settings.product.maxPhotosPerProduct,
       maxPhotoSizeKb: settings.product.maxPhotoSizeKb,
-      lowStockThreshold: settings.product.lowStockThreshold,
       maxDiscountPercent: settings.product.maxDiscountPercent,
     },
     profileStatus: profile.status,
@@ -124,8 +182,11 @@ export async function GET(request: Request) {
 }
 
 /**
- * POST /api/shop/products — ایجاد محصول (بیلد 022).
+ * POST /api/shop/products — ایجاد محصول (بیلد 022 + انبار 024).
  * شرایط: فروشگاه ACTIVE، سقف settings.product.maxActivePerShop، SKU یونیک در فروشگاه.
+ * بیلد 024 — فیلد قدیمی stock نوشته نمی‌شود؛ اگر انبار فروشگاه روشن و
+ * defaultTrackStock فعال باشد، قلم انبار با موجودی صفر ساخته می‌شود (نامحدود تا
+ * ورود اول از تب انبار یا PATCH tracking).
  */
 export async function POST(request: Request) {
   const guard = await requireShopSession();
@@ -201,21 +262,33 @@ export async function POST(request: Request) {
     }
   }
 
-  const product = await db.product.create({
-    data: {
-      shopId: session.id,
-      title: value.title,
-      description: value.description,
-      price: value.price,
-      comparePrice: value.comparePrice,
-      stock: value.stock,
-      sku: value.sku,
-      photos: JSON.stringify(value.photos),
-      categoryCode: value.categoryCode,
-      tags: JSON.stringify(value.tags),
-      isActive: true,
-      isFeatured,
-    },
+  /* بیلد 024 — ردیابی پیش‌فرض از تنظیمات؛ فقط وقتی انبار فروشگاه روشن است معنا دارد */
+  const shopInventoryActive = settings.shopInventory.enabled && profile.inventoryEnabled;
+  const trackStock = shopInventoryActive && settings.shopInventory.defaultTrackStock;
+
+  const product = await db.$transaction(async (tx) => {
+    const created = await tx.product.create({
+      data: {
+        shopId: session.id,
+        title: value.title,
+        description: value.description,
+        price: value.price,
+        comparePrice: value.comparePrice,
+        sku: value.sku,
+        photos: JSON.stringify(value.photos),
+        categoryCode: value.categoryCode,
+        tags: JSON.stringify(value.tags),
+        isActive: true,
+        isFeatured,
+        trackStock,
+      },
+    });
+    if (trackStock) {
+      await tx.inventoryItem.create({
+        data: { shopId: session.id, productId: created.id, onHand: 0, reserved: 0 },
+      });
+    }
+    return created;
   });
 
   await refreshProductRowSafely(product.id);
@@ -226,7 +299,7 @@ export async function POST(request: Request) {
     action: "PRODUCT_CREATED",
     entityType: "Product",
     entityId: product.id,
-    details: { title: value.title, price: value.price, stock: value.stock },
+    details: { title: value.title, price: value.price, trackStock },
   });
 
   return NextResponse.json({ ok: true, product: { id: product.id } });

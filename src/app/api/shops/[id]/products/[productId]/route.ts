@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getShopCategoryLabel } from "@shared/shop-categories";
 import { loadPlatformSettings } from "@/server/installer-view";
+import { availabilityFor, availabilityLabel, sweepExpiredReservations } from "@/server/inventory";
 
 /**
  * GET /api/shops/[id]/products/[productId] — جزئیات عمومی محصول + مشابه‌ها (بیلد 022).
@@ -57,7 +58,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 
   const product = await db.product.findFirst({
     where: { id: productId, shopId: shopUser.id, isActive: true, deletedAt: null },
-    include: { shop: { select: { createdAt: true } } },
+    include: {
+      shop: { select: { createdAt: true, shopProfile: { select: { inventoryEnabled: true } } } },
+      inventoryItem: { select: { onHand: true, reserved: true, lowStockThreshold: true } },
+    },
   });
   if (!product) {
     return NextResponse.json({ ok: false, error: "محصول یافت نشد یا در دسترس نیست." }, { status: 404 });
@@ -66,6 +70,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   recordProductView(product.id);
 
   const settings = await loadPlatformSettings();
+
+  /* بیلد 024 — sweep رزروهای منقضی؛ وضعیت موجودی تازه در لینک مستقیم */
+  await sweepExpiredReservations();
 
   /* تخفیف‌های خودکار فعال روی این محصول — بهترین تخفیف (موتور مشترک) */
   const { computeBestDiscount, filterValidDiscounts } = await import("@shared/discount-engine");
@@ -92,12 +99,21 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const engine = computeBestDiscount([{ productId: product.id, quantity: 1, price: product.price }], auto);
   const bestOff = engine.discountTotal;
 
-  /* محصولات مشابه — همان دسته، حداکثر ۶ */
+  /* محصولات مشابه — همان دسته، حداکثر ۶؛ کالای ناموجود از پیشنهاد حذف می‌شود */
   const similar = await db.product.findMany({
     where: { shopId: shopUser.id, isActive: true, deletedAt: null, categoryCode: product.categoryCode, NOT: { id: product.id } },
     orderBy: [{ salesCount: "desc" }, { createdAt: "desc" }],
-    take: 6,
-    select: { id: true, title: true, price: true, comparePrice: true, photos: true, stock: true },
+    take: 12,
+    select: {
+      id: true,
+      title: true,
+      price: true,
+      comparePrice: true,
+      photos: true,
+      trackStock: true,
+      shop: { select: { shopProfile: { select: { inventoryEnabled: true } } } },
+      inventoryItem: { select: { onHand: true, reserved: true, lowStockThreshold: true } },
+    },
   });
 
   let photos: string[] = [];
@@ -118,6 +134,18 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const { membershipFromCreatedAt } = await import("@/server/installer-view");
   const membership = membershipFromCreatedAt(product.shop.createdAt);
 
+  /* بیلد 024 — وضعیت موجودی محصول از helper مشترک (لینک مستقیم همیشه با پیام صادقانه باز می‌شود، نه 404) */
+  const availability = availabilityFor(
+    {
+      trackStock: product.trackStock,
+      shopInventoryEnabled: product.shop?.shopProfile?.inventoryEnabled ?? false,
+      onHand: product.inventoryItem?.onHand,
+      reserved: product.inventoryItem?.reserved,
+      lowStockThreshold: product.inventoryItem?.lowStockThreshold,
+    },
+    settings,
+  );
+
   const similarMapped = similar.map((row) => {
     let photoCover: string | null = null;
     try {
@@ -126,16 +154,30 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     } catch {
       photoCover = null;
     }
+    const availability = availabilityFor(
+      {
+        trackStock: row.trackStock,
+        shopInventoryEnabled: row.shop?.shopProfile?.inventoryEnabled ?? false,
+        onHand: row.inventoryItem?.onHand,
+        reserved: row.inventoryItem?.reserved,
+        lowStockThreshold: row.inventoryItem?.lowStockThreshold,
+      },
+      settings,
+    );
     return {
       id: row.id,
       title: row.title,
       price: row.price,
       comparePrice: row.comparePrice,
       photoCover,
-      stock: row.stock,
-      inStock: row.stock > 0,
+      availability: {
+        status: availability.status,
+        available: availability.available ?? null,
+        label: availabilityLabel(availability, settings),
+      },
+      purchasable: availability.status !== "OUT_OF_STOCK",
     };
-  });
+  }).filter((row) => settings.shopInventory.outOfStockBehavior === "HIDE_FROM_SHOWCASE" ? row.purchasable : true).slice(0, 6);
 
   return NextResponse.json(
     {
@@ -151,8 +193,14 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
         priceAfterDiscount: product.price - bestOff,
         photos,
         tags,
-        stock: product.stock,
-        inStock: product.stock > 0,
+        /* بیلد 024 — بج وضعیت فقط برای کالای انباردار؛ سقف انتخاب تعداد از helper مشترک */
+        availability: {
+          status: availability.status,
+          available: availability.available ?? null,
+          label: availabilityLabel(availability, settings),
+          maxQuantity: availability.status === "UNLIMITED" ? null : (availability.available ?? 0),
+        },
+        purchasable: availability.status !== "OUT_OF_STOCK",
         salesCount: product.salesCount,
         viewsCount: product.viewsCount,
         categoryCode: product.categoryCode,

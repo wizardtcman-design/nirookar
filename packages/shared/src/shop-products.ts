@@ -141,7 +141,8 @@ export interface ProductFormInput {
   description: string;
   price: number;
   comparePrice: number | null;
-  stock: number;
+  /** بیلد 024 — منسوخ: موجودی از انبار (InventoryItem) مدیریت می‌شود؛ این فیلد فقط برای سازگاری تایپ کالرهای قدیمی و هرگز در DB نوشته نمی‌شود */
+  stock?: number;
   sku: string | null;
   photos: string[];
   categoryCode: string;
@@ -206,10 +207,8 @@ export function validateProductForm(
     return { ok: false, error: "قیمت خط‌خورده نامعتبر است." };
   }
 
-  const stock = toInt(input.stock, -1);
-  if (!(stock >= 0)) {
-    return { ok: false, error: "موجودی باید عددی صفر یا بیشتر باشد." };
-  }
+  /* بیلد 024 — فیلد قدیمی stock از فرم حذف شد؛ اگر کالری قدیمی عدد فرستاد نادیده گرفته می‌شود */
+  const stock = Math.max(0, toInt(input.stock, 0));
 
   const skuRaw = input.sku === null || input.sku === undefined ? null : String(input.sku).trim().toUpperCase().slice(0, 40);
   const sku = skuRaw && skuRaw.length > 0 ? skuRaw : null;

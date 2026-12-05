@@ -282,6 +282,43 @@ export interface ReferralSettings {
   linkBaseUrl: string;
 }
 
+/** رفتار محصول ناموجود در ویترین — بیلد 024 (صفر هاردکد) */
+export type OutOfStockBehavior = "SHOW_BADGE" | "HIDE_FROM_SHOWCASE";
+
+/** انبار اختیاری فروشگاه — بیلد 024 (تمام کلیدها از پنل ادمین قابل تغییر زنده) */
+export interface ShopInventorySettings {
+  /** کلید سراسری — خاموش → انبار برای همه پنهان و بدون اعمال محدودیت خرید؛ داده‌ها حفظ می‌شوند */
+  enabled: boolean;
+  /** پیش‌فرض inventoryEnabled فروشگاه‌های جدید */
+  defaultShopInventoryEnabled: boolean;
+  /** پیش‌فرض trackStock محصولات جدید فروشگاه انباردار */
+  defaultTrackStock: boolean;
+  /** آستانه پیش‌فرض هشدار کم‌موجودی — وقتی فروشگاه و محصول آستانه اختصاصی نداشته باشند */
+  defaultLowStockThreshold: number;
+  /** SHOW_BADGE (نمایش بج ناموجود) | HIDE_FROM_SHOWCASE (حذف از ویترین/جستجو با لینک مستقیم روشن) */
+  outOfStockBehavior: OutOfStockBehavior;
+  /** نمایش «تنها X عدد باقی مانده» به مشتری */
+  showLowStockCount: boolean;
+  /** رزرو موجودی هنگام چک‌اوت سفارش محصول */
+  reservationEnabled: boolean;
+  /** عمر رزرو تا انقضای خودکار (دقیقه) — با lazy sweep آزاد می‌شود */
+  reservationExpiryMinutes: number;
+  /** بازگشت موجودی هنگام لغو سفارش پرداخت‌شده */
+  restockOnCancel: boolean;
+  /** بازگشت موجودی هنگام تأیید مرجوعی توسط ادمین */
+  restockOnApprovedReturn: boolean;
+  /** اجازه مقدار اصلاح کمتر از رزروشده/منفی در اصلاح دستی */
+  allowNegativeStock: boolean;
+  /** فاصله حداقلی بین دو هشدار LOW_STOCK برای یک محصول (ساعت) */
+  lowStockAlertThrottleHours: number;
+  /** سقف اقلام ورود گروهی */
+  bulkAdjustMaxItems: number;
+  /** نگه‌داری حرکات کاردکس به روز — ۰ = نامحدود */
+  movementRetentionDays: number;
+  /** گارد داخلی مهاجرت idempotent (نمایش در پنل ادمین فقط برای اطمینان) */
+  inventoryMigrationDone: boolean;
+}
+
 /** پیکربندی گارانتی برای یک دسته شغلی */
 export interface WarrantyCategoryConfig {
   /** کلید دسته شغلی — همان کلیدهای تخصص‌ها (specialties) */
@@ -502,6 +539,10 @@ export interface PlatformSettings {
   withdrawal: WithdrawalSettings;
   /** لینک معرف ۳۰ روزه فروشگاه */
   referral: ReferralSettings;
+
+  // ── بیلد 024 — انبار اختیاری فروشگاه ──
+  /** انبار اختیاری فروشگاه + قوانین رزرو و هشدار */
+  shopInventory: ShopInventorySettings;
 }
 
 /** مقادیر پیش‌فرض — فقط مقدار اولیه سیستم؛ ادمین می‌تواند همه را زنده تغییر دهد */
@@ -708,6 +749,25 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
     shopCommissionSharePercent: 5,
     linkBaseUrl: "https://app.nirookar.ir",
   },
+
+  // ── بیلد 024 — انبار اختیاری فروشگاه ──
+  shopInventory: {
+    enabled: true,
+    defaultShopInventoryEnabled: false,
+    defaultTrackStock: false,
+    defaultLowStockThreshold: 5,
+    outOfStockBehavior: "SHOW_BADGE",
+    showLowStockCount: true,
+    reservationEnabled: true,
+    reservationExpiryMinutes: 30,
+    restockOnCancel: true,
+    restockOnApprovedReturn: true,
+    allowNegativeStock: false,
+    lowStockAlertThrottleHours: 24,
+    bulkAdjustMaxItems: 500,
+    movementRetentionDays: 0,
+    inventoryMigrationDone: false,
+  },
 };
 
 /**
@@ -890,6 +950,12 @@ export const PLATFORM_SETTINGS_LIMITS = {
   referralWindowDays: { min: 1, max: 365 },
   referralCookieDays: { min: 1, max: 365 },
   referralSharePercent: { min: 0, max: 50 },
+  // ── بیلد 024 — انبار اختیاری فروشگاه ──
+  shopInventoryDefaultLowStockThreshold: { min: 1, max: 500 },
+  shopInventoryReservationExpiryMinutes: { min: 5, max: 1440 },
+  shopInventoryLowStockAlertThrottleHours: { min: 1, max: 168 },
+  shopInventoryBulkAdjustMaxItems: { min: 1, max: 2000 },
+  shopInventoryMovementRetentionDays: { min: 0, max: 3650 },
 } as const;
 
 /** محدود کردن عدد ورودی به بازه مجاز — در پنل ادمین و سرور یکسان استفاده می‌شود */
@@ -1019,7 +1085,58 @@ export function sanitizePlatformSettings(input: Partial<PlatformSettings>): Plat
 
     // ── بیلد 023 — تسویه شبا + لینک معرف ──
     ...sanitizeBuild023Settings(input, base),
+
+    // ── بیلد 024 — انبار اختیاری فروشگاه ──
+    ...sanitizeBuild024Settings(input, base),
   };
+}
+
+/** پاک‌سازی تنظیمات بیلد 024 — انبار اختیاری فروشگاه (صفر هاردکد) */
+function sanitizeBuild024Settings(
+  input: Partial<PlatformSettings>,
+  base: PlatformSettings,
+): { shopInventory: ShopInventorySettings } {
+  const limits = PLATFORM_SETTINGS_LIMITS;
+  const si = input.shopInventory;
+  const behavior: OutOfStockBehavior =
+    si?.outOfStockBehavior === "HIDE_FROM_SHOWCASE" || si?.outOfStockBehavior === "SHOW_BADGE"
+      ? si.outOfStockBehavior
+      : base.shopInventory.outOfStockBehavior;
+
+  const shopInventory: ShopInventorySettings = {
+    enabled: Boolean(si?.enabled ?? base.shopInventory.enabled),
+    defaultShopInventoryEnabled: Boolean(si?.defaultShopInventoryEnabled ?? base.shopInventory.defaultShopInventoryEnabled),
+    defaultTrackStock: Boolean(si?.defaultTrackStock ?? base.shopInventory.defaultTrackStock),
+    defaultLowStockThreshold: clampToRange(
+      Math.round(Number(si?.defaultLowStockThreshold ?? base.shopInventory.defaultLowStockThreshold)),
+      limits.shopInventoryDefaultLowStockThreshold,
+    ),
+    outOfStockBehavior: behavior,
+    showLowStockCount: Boolean(si?.showLowStockCount ?? base.shopInventory.showLowStockCount),
+    reservationEnabled: Boolean(si?.reservationEnabled ?? base.shopInventory.reservationEnabled),
+    reservationExpiryMinutes: clampToRange(
+      Math.round(Number(si?.reservationExpiryMinutes ?? base.shopInventory.reservationExpiryMinutes)),
+      limits.shopInventoryReservationExpiryMinutes,
+    ),
+    restockOnCancel: Boolean(si?.restockOnCancel ?? base.shopInventory.restockOnCancel),
+    restockOnApprovedReturn: Boolean(si?.restockOnApprovedReturn ?? base.shopInventory.restockOnApprovedReturn),
+    allowNegativeStock: Boolean(si?.allowNegativeStock ?? base.shopInventory.allowNegativeStock),
+    lowStockAlertThrottleHours: clampToRange(
+      Math.round(Number(si?.lowStockAlertThrottleHours ?? base.shopInventory.lowStockAlertThrottleHours)),
+      limits.shopInventoryLowStockAlertThrottleHours,
+    ),
+    bulkAdjustMaxItems: clampToRange(
+      Math.round(Number(si?.bulkAdjustMaxItems ?? base.shopInventory.bulkAdjustMaxItems)),
+      limits.shopInventoryBulkAdjustMaxItems,
+    ),
+    movementRetentionDays: clampToRange(
+      Math.round(Number(si?.movementRetentionDays ?? base.shopInventory.movementRetentionDays)),
+      limits.shopInventoryMovementRetentionDays,
+    ),
+    inventoryMigrationDone: Boolean(si?.inventoryMigrationDone ?? base.shopInventory.inventoryMigrationDone),
+  };
+
+  return { shopInventory };
 }
 
 /** پاک‌سازی تنظیمات بیلد 023 — تسویه شبا با تأیید ادمین + لینک معرف */

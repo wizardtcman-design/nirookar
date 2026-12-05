@@ -30,6 +30,14 @@ export const STOCK_STATUS_BADGE_CLASS: Record<string, string> = {
   "out-of-stock": "border-rose-200 bg-rose-50 text-rose-700",
 };
 
+/** بیلد 024 — رنگ Badge وضعیت هسته مشترک انبار (وب و موبایل هم‌رنگ) */
+export const AVAILABILITY_BADGE_CLASS: Record<string, string> = {
+  UNLIMITED: "border-slate-200 bg-slate-100 text-slate-600",
+  IN_STOCK: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  LOW_STOCK: "border-amber-200 bg-amber-50 text-amber-700",
+  OUT_OF_STOCK: "border-rose-200 bg-rose-50 text-rose-700",
+};
+
 /** رنگ Badge فاز تخفیف */
 export const DISCOUNT_PHASE_BADGE_CLASS: Record<string, string> = {
   active: "border-emerald-200 bg-emerald-50 text-emerald-700",

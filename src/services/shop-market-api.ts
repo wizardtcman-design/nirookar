@@ -26,13 +26,24 @@
 
 export type ProductStockStatusValue = "in-stock" | "low-stock" | "out-of-stock";
 
+/** بیلد 024 — وضعیت موجودی از helper مشترک هسته (وب و موبایل یکسان) */
+export interface ProductAvailabilityView {
+  status: "UNLIMITED" | "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
+  available: number | null;
+  onHand: number | null;
+  reserved: number | null;
+  threshold: number | null;
+  label: string;
+  lastMovementAt: string | null;
+}
+
 export interface ShopProduct {
   id: string;
   title: string;
   description: string;
   price: number;
   comparePrice: number | null;
-  stock: number;
+  /** بیلد 024 — فیلد قدیمی stock حذف شد */
   sku: string | null;
   photos: string[];
   categoryCode: string;
@@ -41,7 +52,8 @@ export interface ShopProduct {
   isFeatured: boolean;
   viewsCount: number;
   salesCount: number;
-  stockStatus: ProductStockStatusValue;
+  trackStock: boolean;
+  availability: ProductAvailabilityView;
   createdAt: string;
   updatedAt: string;
 }
@@ -50,6 +62,8 @@ export interface ShopProductCounters {
   all: number;
   active: number;
   inactive: number;
+  /** بیلد 024 — تعداد کالای انباردار (trackStock=true) */
+  tracked: number;
   lowStock: number;
   outOfStock: number;
   featured: number;
@@ -60,7 +74,6 @@ export interface ShopProductLimits {
   featuredMaxPerShop: number;
   maxPhotosPerProduct: number;
   maxPhotoSizeKb: number;
-  lowStockThreshold: number;
   maxDiscountPercent: number;
 }
 
@@ -69,7 +82,8 @@ export interface ShopProductsQuery {
   categoryCode?: string;
   /** true | false | all */
   isActive?: "true" | "false" | "all";
-  stockStatus?: ProductStockStatusValue | "all";
+  /** بیلد 024 — وضعیت هسته مشترک */
+  stockStatus?: "UNLIMITED" | "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK" | "in-stock" | "low-stock" | "out-of-stock" | "untracked" | "all";
   sort?: "newest" | "top-selling" | "low-stock";
   page?: number;
   pageSize?: number;
@@ -90,7 +104,10 @@ export interface ShopProductPayload {
   description: string;
   price: number;
   comparePrice: number | null;
-  stock: number;
+  /** بیلد 024 — منسوخ؛ موجودی از انبار (InventoryItem) مدیریت می‌شود و در DB نوشته نمی‌شود */
+  stock?: number;
+  /** بیلد 024 — ردیابی موجودی این کالا (فقط وقتی انبار فروشگاه روشن است معنا دارد) */
+  trackStock?: boolean;
   sku: string | null;
   photos: string[];
   categoryCode: string;
@@ -488,4 +505,140 @@ export async function cancelShopOrder(orderId: string, reason: string): Promise<
 
 export async function fetchShopDashboard(): Promise<ShopDashboardData> {
   return requestJson<ShopDashboardData>("/api/shop/dashboard");
+}
+
+/* ─────────── انبار اختیاری فروشگاه — بیلد 024 ─────────── */
+
+export interface ShopInventorySettings {
+  globalEnabled: boolean;
+  shopInventoryEnabled: boolean;
+  shopLowStockThresholdDefault: number | null;
+  globalDefaultLowStockThreshold: number;
+  showLowStockCount: boolean;
+  reservationEnabled: boolean;
+  reservationExpiryMinutes: number;
+  outOfStockBehavior: "SHOW_BADGE" | "HIDE_FROM_SHOWCASE";
+  bulkAdjustMaxItems: number;
+}
+
+export interface InventoryListItem {
+  productId: string;
+  title: string;
+  sku: string | null;
+  isActive: boolean;
+  trackStock: boolean;
+  onHand: number | null;
+  reserved: number | null;
+  available: number | null;
+  threshold: number | null;
+  status: "UNLIMITED" | "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
+  label: string;
+  lastMovementAt: string | null;
+}
+
+export interface InventoryListResponse {
+  items: InventoryListItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+  kpi: { tracked: number; low: number; out: number };
+  inventoryActive: boolean;
+  statusFilters: Record<string, string>;
+  defaultThreshold: number;
+  bulkAdjustMaxItems: number;
+}
+
+export interface InventoryMovementRow {
+  id: string;
+  productId: string;
+  productTitle: string;
+  sku: string | null;
+  type: string;
+  quantity: number;
+  onHandAfter: number;
+  reason: string | null;
+  orderId: string | null;
+  actorUserId: string;
+  createdAt: string;
+}
+
+/** GET وضعیت انبار فروشگاه خودم */
+export async function fetchShopInventorySettings(): Promise<ShopInventorySettings> {
+  const data = await requestJson<{ inventory: ShopInventorySettings }>("/api/shop/inventory/settings");
+  return data.inventory;
+}
+
+/** PATCH روشن/خاموش انبار + آستانه پیش‌فرض */
+export async function updateShopInventorySettings(
+  payload: { inventoryEnabled?: boolean; lowStockThresholdDefault?: number | null },
+): Promise<{ shopInventoryEnabled: boolean; shopLowStockThresholdDefault: number | null }> {
+  const data = await requestJson<{ inventory: { shopInventoryEnabled: boolean; shopLowStockThresholdDefault: number | null } }>(
+    "/api/shop/inventory/settings",
+    { method: "PATCH", body: JSON.stringify(payload) },
+  );
+  return data.inventory;
+}
+
+/** GET لیست اقلام انبار */
+export async function fetchShopInventory(
+  query: { q?: string; status?: string; page?: number; pageSize?: number } = {},
+): Promise<InventoryListResponse> {
+  return requestJson<InventoryListResponse>(
+    `/api/shop/inventory${buildQueryString({ q: query.q, status: query.status, page: query.page, pageSize: query.pageSize })}`,
+  );
+}
+
+/** GET اقلام کم‌موجود/ناموجود */
+export async function fetchLowStock(): Promise<{ items: InventoryListItem[]; total: number }> {
+  return requestJson<{ items: InventoryListItem[]; total: number }>("/api/shop/inventory/low-stock");
+}
+
+/** POST حرکت تک‌کالا */
+export async function createInventoryMovement(payload: {
+  productId: string;
+  type: string;
+  quantity: number;
+  reason: string;
+}): Promise<{ onHandAfter: number; delta: number }> {
+  return requestJson<{ onHandAfter: number; delta: number }>("/api/shop/inventory/movements", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** GET کاردکس */
+export async function fetchInventoryMovements(
+  query: { productId?: string; from?: string; to?: string; page?: number; pageSize?: number } = {},
+): Promise<{ movements: InventoryMovementRow[]; total: number; page: number; pageSize: number }> {
+  return requestJson(`/api/shop/inventory/movements${buildQueryString({ ...query })}`);
+}
+
+/** POST ورود گروهی */
+export async function bulkInventoryAdjust(
+  items: { productId: string; type: "IN_PURCHASE" | "ADJUST_SET"; quantity: number; reason?: string }[],
+): Promise<{
+  okItems: { productId: string; onHandAfter: number }[];
+  failed: { productId: string; code: string; message: string }[];
+  maxAllowed: number;
+}> {
+  return requestJson("/api/shop/inventory/bulk", {
+    method: "POST",
+    body: JSON.stringify({ items }),
+  });
+}
+
+/** PATCH ردیابی موجودی یک محصول + موجودی اولیه + آستانه */
+export async function updateProductTracking(
+  productId: string,
+  payload: { trackStock?: boolean; initialStock?: number; lowStockThreshold?: number | null },
+): Promise<{ trackStock: boolean; onHand?: number }> {
+  return requestJson(`/api/shop/products/${encodeURIComponent(productId)}/tracking`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** GET خروجی CSV انبار — دانلود مستقیم */
+export function inventoryExportUrl(): string {
+  return "/api/shop/inventory/export";
 }

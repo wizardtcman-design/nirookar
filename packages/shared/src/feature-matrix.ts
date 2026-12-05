@@ -654,6 +654,16 @@ export const FEATURE_MATRIX: readonly FeatureMatrixRow[] = [
     note: "✅ بیلد 023 (نسخه 0.1.13): مدل Wallet یکپارچه با یونیک (userId, role) + مهاجرت یک‌بارمصرف از CustomerWallet/InstallerWallet (backup نگه‌داری می‌شود) + WalletLedger با walletId/direction/۱۷ نوع ردیف + ثبت شبا Mod-97 با تأیید ادمین + درخواست تسویه با قفل مبلغ و تصمیم ادمین (تأیید/رد با دلیل/mark-sent با bankRefId) + لینک معرف /r/{code} با کوکی ۳۰ روزه، انتساب در ثبت‌نام و واریز سهم ۵٪ از کمیسیون هنگام آزادسازی امانی + QR معرف + داشبورد مالی ادمین با ۶ تب و KPI واقعی + پنل کیف پول در وب و موبایل هر ۳ نقش — همه آستانه‌ها از تنظیمات پویا",
   },
   {
+    id: "shop-inventory",
+    feature: "انبار اختیاری فروشگاه + همگام‌سازی ویترین (کاردکس فقط-افزودنی، رزرو ضد فروش بیش از موجودی، reconcile ادمین)",
+    mobile: "yes",
+    web: "yes",
+    phase: "۲",
+    status: "done",
+    needsBackend: true,
+    note: "✅ بیلد 024 (نسخه 0.1.14): قانون طلایی — ویترین/سبد/تخفیف/پرداخت امانی/سفارش‌ها برای همه فروشگاه‌ها یکسان؛ انبار ابزار اختیاری پشت‌صحنه. InventoryItem (کش onHand/reserved؛ available = max(0, onHand−reserved)) + InventoryMovement فقط-افزودنی (۷ نوع، بدون ویرایش/حذف) + StockReservation با انقضا lazy sweep + مهاجرت idempotent از stock بیلد 022 با MIGRATION_BASELINE + helper مشترک getProductAvailability در هسته مشترک (وب و موبایل فقط از همین) + تنظیمات shopInventory ۱۴ کلیدی صفر-هاردکد + APIهای فروشگاه/ادمین + commit در HELD و release در ناموفق/لغو/انقضا + restock در لغو/مرجوعی + reconcile + اعلان LOW_STOCK با throttle/OUT_OF_STOCK/STOCK_RESTORED + پنل فروشگاه ویترین|انبار|کاردکس با lazy-load در موبایل — فیلد قدیمی stock فقط برای مهاجرت",
+  },
+  {
     id: "arbitration-rating",
     feature: "داوری و امتیازدهی عملیاتی (رسیدگی اعتراض و جبران خسارت + مرجوعی محصول)",
     mobile: "no",

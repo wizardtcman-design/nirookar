@@ -59,6 +59,7 @@ import { ShopCategoryCard } from "@/components/nirookar/chat/shop-category-card"
 import { ShopBioCard } from "@/components/nirookar/shop/shop-bio-card";
 import { DashboardTab, type MarketTabKey } from "@/components/nirookar/shop/market/dashboard-tab";
 import { DiscountsTab } from "@/components/nirookar/shop/market/discounts-tab";
+import { InventoryTab } from "@/components/nirookar/shop/market/inventory-tab";
 import { ProductsTab } from "@/components/nirookar/shop/market/products-tab";
 import { ShopOrdersTab } from "@/components/nirookar/shop/market/shop-orders-tab";
 import { ReferralTab } from "@/components/nirookar/shop/referral-tab";
@@ -121,6 +122,9 @@ export function ShopPanelView() {
   const [loadError, setLoadError] = useState<string | null>(null);
   /** بیلد 022 — محصولی که از تب محصولات با «تخفیف این محصول» انتخاب شده */
   const [discountPreselect, setDiscountPreselect] = useState<string | null>(null);
+  /** بیلد 024 — segmented control سه‌گانه زیربخش محصولات: ویترین | انبار | کاردکس */
+  const [marketSegment, setMarketSegment] = useState<"vitrine" | "inventory" | "kardex">("vitrine");
+  const [productsRefreshTick, setProductsRefreshTick] = useState(0);
 
   const handleManageDiscounts = useCallback(
     (productId?: string) => {
@@ -219,10 +223,46 @@ export function ShopPanelView() {
       {activeTab === "showcase" ? <ShowcasePreviewTab overview={overview} /> : null}
       {activeTab === "dashboard" ? <DashboardTab onNavigate={handleDashboardNavigate} /> : null}
       {activeTab === "products" ? (
-        <ProductsTab
-          onManageDiscounts={handleManageDiscounts}
-          defaultCategoryCode={profile?.categoryCode ?? "general_tools"}
-        />
+        <div className="space-y-4">
+          {/* ── بیلد 024 — segmented control سه‌گانه (انبار اختیاری) ── */}
+          <div role="tablist" aria-label="بخش محصولات" className="grid grid-cols-3 gap-1 rounded-2xl border border-slate-200/80 bg-slate-100/70 p-1">
+            {(
+              [
+                { key: "vitrine", label: "ویترین" },
+                { key: "inventory", label: "انبار" },
+                { key: "kardex", label: "کاردکس" },
+              ] as const
+            ).map((segment) => {
+              const active = marketSegment === segment.key;
+              return (
+                <button
+                  key={segment.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setMarketSegment(segment.key)}
+                  className={cn(
+                    "min-h-[40px] rounded-xl px-3 text-[12px] font-black transition-colors",
+                    active ? "bg-white text-brand-navy shadow-sm" : "text-slate-500 hover:text-brand-navy",
+                  )}
+                >
+                  {segment.label}
+                </button>
+              );
+            })}
+          </div>
+          {marketSegment === "vitrine" ? (
+            <ProductsTab
+              onManageDiscounts={handleManageDiscounts}
+              defaultCategoryCode={profile?.categoryCode ?? "general_tools"}
+            />
+          ) : (
+            <InventoryTab
+              mode={marketSegment === "inventory" ? "items" : "kardex"}
+              onProductsChanged={() => setProductsRefreshTick((tick) => tick + 1)}
+            />
+          )}
+        </div>
       ) : null}
       {activeTab === "discounts" ? <DiscountsTab preselectedProductId={discountPreselect} /> : null}
       {activeTab === "orders" ? <ShopOrdersTab /> : null}

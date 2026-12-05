@@ -24,8 +24,13 @@ export interface ProductCardProduct {
   price: number;
   comparePrice: number | null;
   photoCover: string | null;
-  stock: number;
-  inStock?: boolean;
+  /** بیلد 024 — وضعیت از helper مشترک هسته؛ فیلد قدیمی stock حذف شد */
+  availability?: {
+    status: "UNLIMITED" | "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
+    available: number | null;
+    label: string;
+  };
+  purchasable?: boolean;
   isFeatured?: boolean;
 }
 
@@ -38,7 +43,9 @@ interface ProductCardProps {
 }
 
 export function ProductCard({ product, onClick, showShop, className }: ProductCardProps) {
-  const inStock = product.inStock ?? product.stock > 0;
+  /* بیلد 024 — قانون طلایی: کالای نامحدود هیچ بج موجودی ندارد؛ بج فقط برای انباردار */
+  const availability = product.availability ?? null;
+  const inStock = availability ? availability.status !== "OUT_OF_STOCK" : true;
   const hasDiscount = product.comparePrice != null && product.comparePrice > product.price;
   const discountPercent = hasDiscount
     ? Math.round(((product.comparePrice! - product.price) / product.comparePrice!) * 100)
@@ -101,14 +108,19 @@ export function ProductCard({ product, onClick, showShop, className }: ProductCa
           ) : null}
         </span>
         <span className="flex items-center gap-1 text-[10.5px] font-extrabold">
-          {inStock ? (
+          {!availability ? null : availability.status === "OUT_OF_STOCK" ? (
+            <span className="text-rose-600">ناموجود</span>
+          ) : availability.status === "LOW_STOCK" ? (
+            <span className="text-amber-700">
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-amber-500" />
+              {availability.label}
+            </span>
+          ) : availability.status === "IN_STOCK" ? (
             <span className="flex items-center gap-1 text-emerald-700">
               <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-500" />
               موجود
             </span>
-          ) : (
-            <span className="text-rose-600">ناموجود</span>
-          )}
+          ) : null}
         </span>
       </span>
     </button>

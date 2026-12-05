@@ -20,14 +20,15 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import { SHOP_PRODUCT_SORT_FA, PRODUCT_STOCK_STATUS_FA, type ShopProductSort } from "@shared/shop-products";
+import { SHOP_PRODUCT_SORT_FA, type ShopProductSort } from "@shared/shop-products";
+import type { AvailabilityStatus } from "@shared/inventory-core";
 import { toPersianDigits } from "@shared/installer-catalog";
 import { getShopCategoryLabel, SHOP_CATEGORIES_REGISTRY } from "@shared/shop-categories";
 
 import { HonestNotice } from "@/components/nirookar/honest-notice";
 import { PrimaryButton } from "@/components/nirookar/primary-button";
 import { ProductFormModal } from "@/components/nirookar/shop/market/product-form-modal";
-import { countFa, moneyFa, STOCK_STATUS_BADGE_CLASS } from "@/components/nirookar/shop/market/market-format";
+import { countFa, moneyFa, AVAILABILITY_BADGE_CLASS } from "@/components/nirookar/shop/market/market-format";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -70,7 +71,6 @@ import {
   deleteShopProduct,
   fetchShopProducts,
   toggleShopProductActive,
-  type ProductStockStatusValue,
   type ShopProduct,
   type ShopProductsPage,
 } from "@/services/shop-market-api";
@@ -133,7 +133,7 @@ export function ProductsTab({ onManageDiscounts, defaultCategoryCode }: Products
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState<"true" | "false" | "all">("all");
-  const [stockFilter, setStockFilter] = useState<ProductStockStatusValue | "all">("all");
+  const [stockFilter, setStockFilter] = useState<AvailabilityStatus | "all">("all");
   const [sortFilter, setSortFilter] = useState<ShopProductSort>("newest");
   const [page, setPage] = useState(1);
 
@@ -381,7 +381,7 @@ export function ProductsTab({ onManageDiscounts, defaultCategoryCode }: Products
           <Select
             value={stockFilter}
             onValueChange={(value) => {
-              setStockFilter(value as ProductStockStatusValue | "all");
+              setStockFilter(value as AvailabilityStatus | "all");
               setPage(1);
             }}
           >
@@ -390,8 +390,9 @@ export function ProductsTab({ onManageDiscounts, defaultCategoryCode }: Products
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">همه موجودی‌ها</SelectItem>
+              <SelectItem value="untracked">نامحدود</SelectItem>
               <SelectItem value="in-stock">موجود</SelectItem>
-              <SelectItem value="low-stock">موجودی کم</SelectItem>
+              <SelectItem value="low-stock">کم‌موجود</SelectItem>
               <SelectItem value="out-of-stock">ناموجود</SelectItem>
             </SelectContent>
           </Select>
@@ -525,13 +526,18 @@ export function ProductsTab({ onManageDiscounts, defaultCategoryCode }: Products
                         ⭐ ویژه
                       </Badge>
                     ) : null}
-                    <Badge
-                      variant="outline"
-                      className={cn("absolute bottom-2 right-2 text-[10px] font-black", STOCK_STATUS_BADGE_CLASS[product.stockStatus])}
-                    >
-                      {PRODUCT_STOCK_STATUS_FA[product.stockStatus]}
-                      {product.stockStatus !== "out-of-stock" ? ` — ${countFa(product.stock)}` : ""}
-                    </Badge>
+                    {/* بیلد 024 — بج فقط برای کالای انباردار؛ کالای نامحدود بج موجودی ندارد */}
+                    {product.availability.status !== "UNLIMITED" ? (
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          "absolute bottom-2 right-2 text-[10px] font-black",
+                          AVAILABILITY_BADGE_CLASS[product.availability.status],
+                        )}
+                      >
+                        {product.availability.label}
+                      </Badge>
+                    ) : null}
                   </div>
                   <div className="space-y-2 p-3">
                     <div className="flex items-start justify-between gap-2">
@@ -660,7 +666,6 @@ export function ProductsTab({ onManageDiscounts, defaultCategoryCode }: Products
             featuredMaxPerShop: 6,
             maxPhotosPerProduct: 5,
             maxPhotoSizeKb: 200,
-            lowStockThreshold: 5,
             maxDiscountPercent: 50,
           }
         }

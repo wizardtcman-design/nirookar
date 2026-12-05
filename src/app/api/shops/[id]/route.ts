@@ -5,6 +5,7 @@ import { getTradeLabel } from "@shared/trades";
 import { db } from "@/lib/db";
 import { ensureSeed } from "@/server/seed";
 import { membershipFromCreatedAt, parseSecondaryTrades, ratingForProfile, loadPlatformSettings } from "@/server/installer-view";
+import { availabilityFor, availabilityLabel } from "@/server/inventory";
 
 /**
  * GET /api/shops/[id] — پروفایل عمومی فروشگاه (نسخه سبک) — بیلد ۰۱۹ (بخش ۴.۱).
@@ -94,7 +95,16 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       where: { ...productVisibility, shopId: profile.user.id, isFeatured: true },
       orderBy: [{ salesCount: "desc" }, { createdAt: "desc" }],
       take: 6,
-      select: { id: true, title: true, price: true, comparePrice: true, photos: true, stock: true },
+      select: {
+        id: true,
+        title: true,
+        price: true,
+        comparePrice: true,
+        photos: true,
+        trackStock: true,
+        shop: { select: { shopProfile: { select: { inventoryEnabled: true } } } },
+        inventoryItem: { select: { onHand: true, reserved: true, lowStockThreshold: true } },
+      },
     }),
     db.product.findMany({
       where: { ...productVisibility, shopId: profile.user.id },
@@ -139,14 +149,33 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       })),
       /* ── بیلد 022 — محصولات و تخفیف‌های فعال ویترین ── */
       productsTotal,
-      featuredProducts: featuredProducts.map((product) => ({
-        id: product.id,
-        title: product.title,
-        price: product.price,
-        comparePrice: product.comparePrice,
-        photoCover: firstPhoto(product.photos),
-        stock: product.stock,
-      })),
+      /* بیلد 024 — بج اختیاری «📦 موجودی به‌روز» فقط وقتی انبار فروشگاه روشن است */
+      inventoryBadge: settings.shopInventory.enabled && profile.inventoryEnabled,
+      featuredProducts: featuredProducts.map((product) => {
+        const availability = availabilityFor(
+          {
+            trackStock: product.trackStock,
+            shopInventoryEnabled: product.shop?.shopProfile?.inventoryEnabled ?? false,
+            onHand: product.inventoryItem?.onHand,
+            reserved: product.inventoryItem?.reserved,
+            lowStockThreshold: product.inventoryItem?.lowStockThreshold,
+          },
+          settings,
+        );
+        return {
+          id: product.id,
+          title: product.title,
+          price: product.price,
+          comparePrice: product.comparePrice,
+          photoCover: firstPhoto(product.photos),
+          availability: {
+            status: availability.status,
+            available: availability.available ?? null,
+            label: availabilityLabel(availability, settings),
+          },
+          purchasable: availability.status !== "OUT_OF_STOCK",
+        };
+      }).filter((p) => (settings.shopInventory.outOfStockBehavior === "HIDE_FROM_SHOWCASE" ? p.purchasable : true)),
       categoriesUsed: categoryRows.map((row) => row.categoryCode),
       activeDiscounts,
       /* بیلد 020 پرچم صادقانه بود — از 0.1.12 محصولات واقعی برمی‌گردند */

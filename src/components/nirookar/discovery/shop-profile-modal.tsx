@@ -43,6 +43,7 @@ export function ShopProfileModal({ shopId, onClose, onOpenShop }: ShopProfileMod
   /* بیلد ۰۲۲ — ویترین محصولات واقعی از همان پاسخ پروفایل */
   const [productsTotal, setProductsTotal] = useState(0);
   const [featuredProducts, setFeaturedProducts] = useState<ShopPublicProfileResponse["featuredProducts"]>([]);
+  const [inventoryBadge, setInventoryBadge] = useState(false);
   const [activeDiscounts, setActiveDiscounts] = useState<ShopPublicProfileResponse["activeDiscounts"]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -70,6 +71,7 @@ export function ShopProfileModal({ shopId, onClose, onOpenShop }: ShopProfileMod
         setRelatedShops(data.relatedShops);
         setProductsTotal(data.productsTotal ?? 0);
         setFeaturedProducts(data.featuredProducts ?? []);
+        setInventoryBadge(Boolean(data.inventoryBadge));
         setActiveDiscounts(data.activeDiscounts ?? []);
       } catch (loadError: unknown) {
         if (!cancelled) {
@@ -152,6 +154,12 @@ export function ShopProfileModal({ shopId, onClose, onOpenShop }: ShopProfileMod
                       <Clock3 className="size-3.5" aria-hidden="true" />
                       ⏳ {toPersianDigits(profile.membershipDays)} روز در نیروکار
                     </span>
+                    {/* بیلد 024 — بج اختیاری «📦 موجودی به‌روز» فقط وقتی انبار فروشگاه روشن است */}
+                    {inventoryBadge ? (
+                      <span className="flex items-center gap-1 rounded-full border border-white/30 bg-white/10 px-2.5 py-1 text-[10.5px] font-black text-white">
+                        📦 موجودی به‌روز
+                      </span>
+                    ) : null}
                   </div>
                 </div>
               </div>

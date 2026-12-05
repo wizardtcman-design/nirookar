@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import {
+  ActivityIndicator,
   Alert,
   Image,
   Modal,
@@ -13,7 +14,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useCallback, useEffect, useMemo, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useMemo, useState, type ComponentProps, lazy, Suspense} from "react";
 
 import { PrimaryButton, SkeletonList, StatusChip, type ProfileStatus } from "./ui";
 import { COLORS, RADII, SPACING } from "./theme";
@@ -21,6 +22,10 @@ import { ChatThreadsSection, useChatUnreadCount } from "./chat";
 import { ShopCategoryCardMobile } from "./shop-category-card";
 import { UnifiedWalletTab } from "./wallet-shared";
 import { ReferralTab } from "./referral-tab";
+/* بیلد 024 — انبار lazy-load می‌شود تا حجم باندل محصولات رشد نکند */
+const InventorySection = lazy(() =>
+  import("./shop-inventory").then((module) => ({ default: module.InventorySection })),
+);
 import { apiGet, apiPatch, apiPost, apiDelete, connectionErrorMessage } from "./lib/api-client";
 import { compressImageTo200KB } from "./image-compressor";
 import { toPersianDigits } from "@shared/installer-catalog";
@@ -116,7 +121,17 @@ interface ShopProductData {
   description: string;
   price: number;
   comparePrice: number | null;
-  stock: number;
+  /* بیلد 024 — فیلد قدیمی stock حذف شد؛ وضعیت از helper مشترک هسته */
+  availability: {
+    status: "UNLIMITED" | "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
+    available: number | null;
+    onHand: number | null;
+    reserved: number | null;
+    threshold: number | null;
+    label: string;
+    lastMovementAt: string | null;
+  };
+  trackStock: boolean;
   sku: string | null;
   photos: string[];
   categoryCode: string;
@@ -125,7 +140,6 @@ interface ShopProductData {
   isFeatured: boolean;
   viewsCount: number;
   salesCount: number;
-  stockStatus: "in-stock" | "low-stock" | "out-of-stock";
   createdAt: string;
   updatedAt: string;
 }
@@ -257,7 +271,7 @@ interface ShopDashboardData {
     createdAt: string;
     items: { productTitle: string; quantity: number }[];
   }[];
-  lowStockProducts: { id: string; title: string; stock: number; cover: string | null; price: number }[];
+  lowStockProducts: { id: string; title: string; available: number; cover: string | null; price: number; status: string; label: string }[];
   activeDiscounts: { id: string; title: string; type: string; value: number; isCoupon: boolean }[];
 }
 
@@ -499,7 +513,7 @@ function DashboardTab({
                 <Text style={styles.lowStockMeta}>{formatToman(product.price)}</Text>
               </View>
               <View style={styles.lowStockBadge}>
-                <Text style={styles.lowStockBadgeText}>{toPersianDigits(product.stock)} عدد</Text>
+                <Text style={styles.lowStockBadgeText}>{product.label} — {toPersianDigits(product.available)}</Text>
               </View>
             </View>
           ))
@@ -593,6 +607,8 @@ function OrderStatusBadge({ status }: { status: string }) {
 const PAGE_SIZE = 10;
 
 function ProductsTab({ discountsOpenSignal }: { discountsOpenSignal: number }) {
+  /* بیلد 024 — segmented control سه‌گانه: ویترین | انبار | کاردکس (نوار پایین تغییر نمی‌کند) */
+  const [marketSegment, setMarketSegment] = useState<"vitrine" | "inventory" | "kardex">("vitrine");
   const [products, setProducts] = useState<ShopProductData[]>([]);
   const [counters, setCounters] = useState<ProductsListResponse["counters"] | null>(null);
   const [limits, setLimits] = useState<ShopProductsLimits | null>(null);
@@ -608,7 +624,7 @@ function ProductsTab({ discountsOpenSignal }: { discountsOpenSignal: number }) {
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [activeFilter, setActiveFilter] = useState<"all" | "true" | "false">("all");
-  const [stockFilter, setStockFilter] = useState<"all" | "in-stock" | "low-stock" | "out-of-stock">("all");
+  const [stockFilter, setStockFilter] = useState<"all" | "UNLIMITED" | "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK">("all");
   const [sort, setSort] = useState<ShopProductSort>("newest");
 
   /* فرم و اکشن‌ها */
@@ -751,6 +767,39 @@ function ProductsTab({ discountsOpenSignal }: { discountsOpenSignal: number }) {
 
   return (
     <>
+      {/* ── بیلد 024 — segmented control سه‌گانه زیربخش محصولات ── */}
+      <View style={styles.marketSegmentBar}>
+        {(
+          [
+            { key: "vitrine", label: "ویترین", icon: "grid-outline" as const },
+            { key: "inventory", label: "انبار", icon: "cube-outline" as const },
+            { key: "kardex", label: "کاردکس", icon: "receipt-outline" as const },
+          ] as const
+        ).map((segment) => {
+          const active = marketSegment === segment.key;
+          return (
+            <Pressable
+              key={segment.key}
+              accessibilityRole="button"
+              accessibilityLabel={segment.label}
+              onPress={() => setMarketSegment(segment.key)}
+              style={({ pressed }) => [
+                styles.marketSegmentPill,
+                active && styles.marketSegmentPillActive,
+                pressed && { opacity: 0.9 },
+              ]}
+            >
+              <Ionicons name={segment.icon} size={13} color={active ? COLORS.navy : COLORS.textSecondary} />
+              <Text style={[styles.marketSegmentText, active && styles.marketSegmentTextActive]}>{segment.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {marketSegment !== "vitrine" ? (
+        <Suspense fallback={<ActivityIndicator color={COLORS.teal} style={{ paddingVertical: 28 }} />}>
+          <InventorySection mode={marketSegment === "inventory" ? "items" : "kardex"} />
+        </Suspense>
+      ) : (
       <ScrollView
         showsVerticalScrollIndicator={false}
         nestedScrollEnabled
@@ -812,9 +861,10 @@ function ProductsTab({ discountsOpenSignal }: { discountsOpenSignal: number }) {
             <FilterChip active={activeFilter === "true"} label="فعال" onPress={() => setActiveFilter("true")} />
             <FilterChip active={activeFilter === "false"} label="غیرفعال" onPress={() => setActiveFilter("false")} />
             <FilterChip active={stockFilter === "all"} label="موجودی: همه" onPress={() => setStockFilter("all")} />
-            <FilterChip active={stockFilter === "in-stock"} label="موجود" onPress={() => setStockFilter("in-stock")} />
-            <FilterChip active={stockFilter === "low-stock"} label="موجودی کم" onPress={() => setStockFilter("low-stock")} />
-            <FilterChip active={stockFilter === "out-of-stock"} label="ناموجود" onPress={() => setStockFilter("out-of-stock")} />
+            <FilterChip active={stockFilter === "UNLIMITED"} label="نامحدود" onPress={() => setStockFilter("UNLIMITED")} />
+            <FilterChip active={stockFilter === "IN_STOCK"} label="موجود" onPress={() => setStockFilter("IN_STOCK")} />
+            <FilterChip active={stockFilter === "LOW_STOCK"} label="کم‌موجود" onPress={() => setStockFilter("LOW_STOCK")} />
+            <FilterChip active={stockFilter === "OUT_OF_STOCK"} label="ناموجود" onPress={() => setStockFilter("OUT_OF_STOCK")} />
             <FilterChip active={sort === "newest"} label={SHOP_PRODUCT_SORT_FA.newest} onPress={() => setSort("newest")} />
             <FilterChip active={sort === "top-selling"} label={SHOP_PRODUCT_SORT_FA["top-selling"]} onPress={() => setSort("top-selling")} />
             <FilterChip active={sort === "low-stock"} label={SHOP_PRODUCT_SORT_FA["low-stock"]} onPress={() => setSort("low-stock")} />
@@ -870,6 +920,8 @@ function ProductsTab({ discountsOpenSignal }: { discountsOpenSignal: number }) {
           </>
         )}
       </ScrollView>
+      )}
+      {/* پایان شرط سگمنت ویترین — بیلد 024 */}
 
       {/* اکشن‌شیت محصول (لانگ‌پرس / آیکون ⋯) */}
       <Modal visible={actionSheetProduct !== null} transparent animationType="fade" onRequestClose={() => setActionSheetProduct(null)}>
@@ -962,16 +1014,12 @@ function FilterChip({ active, label, onPress }: { active: boolean; label: string
   );
 }
 
-const STOCK_BADGE_COLORS: Record<string, { bg: string; color: string }> = {
-  "in-stock": { bg: "#ecfdf5", color: "#047857" },
-  "low-stock": { bg: COLORS.amberBg, color: COLORS.amberText },
-  "out-of-stock": { bg: "#fef2f2", color: "#b91c1c" },
-};
-
-const STOCK_BADGE_FA: Record<string, string> = {
-  "in-stock": "موجود",
-  "low-stock": "موجودی کم",
-  "out-of-stock": "ناموجود",
+/* بیلد 024 — رنگ بج از وضعیت هسته مشترک (هم‌رنگ با وب) */
+const AVAILABILITY_BADGE_COLORS: Record<string, { bg: string; color: string }> = {
+  UNLIMITED: { bg: COLORS.slateLight, color: COLORS.textSecondary },
+  IN_STOCK: { bg: "#ecfdf5", color: "#047857" },
+  LOW_STOCK: { bg: COLORS.amberBg, color: COLORS.amberText },
+  OUT_OF_STOCK: { bg: "#fef2f2", color: "#b91c1c" },
 };
 
 function ProductRowCard({
@@ -985,7 +1033,7 @@ function ProductRowCard({
   onToggle: () => void;
   onOpenActions: () => void;
 }) {
-  const badge = STOCK_BADGE_COLORS[product.stockStatus] ?? STOCK_BADGE_COLORS["in-stock"];
+  const badge = AVAILABILITY_BADGE_COLORS[product.availability.status] ?? AVAILABILITY_BADGE_COLORS["IN_STOCK"];
   const hasCompare = product.comparePrice !== null && (product.comparePrice ?? 0) > product.price;
   return (
     <Pressable
@@ -1026,11 +1074,14 @@ function ProductRowCard({
           {hasCompare ? <Text style={styles.productCompare}>{formatToman(product.comparePrice ?? 0)}</Text> : null}
         </View>
         <View style={styles.productMetaRow}>
-          <View style={[styles.stockBadge, { backgroundColor: badge.bg }]}>
-            <Text style={[styles.stockBadgeText, { color: badge.color }]}>{STOCK_BADGE_FA[product.stockStatus]}</Text>
-          </View>
+          {/* بیلد 024 — بج فقط برای کالای انباردار؛ کالای نامحدود بج موجودی ندارد */}
+          {product.availability.status !== "UNLIMITED" ? (
+            <View style={[styles.stockBadge, { backgroundColor: badge.bg }]}>
+              <Text style={[styles.stockBadgeText, { color: badge.color }]}>{product.availability.label}</Text>
+            </View>
+          ) : null}
           <Text style={styles.productMetaText}>
-            موجودی: {toPersianDigits(product.stock)} — فروش: {toPersianDigits(product.salesCount)}
+            فروش: {toPersianDigits(product.salesCount)}
             {product.sku ? ` — ${product.sku}` : ""}
           </Text>
         </View>
@@ -1052,7 +1103,7 @@ function ProductRowCard({
 
 /* ─────────── فرم ۴ مرحله‌ای محصول ─────────── */
 
-const FORM_STEPS_FA = ["۱. پایه", "۲. قیمت/موجودی", "۳. عکس‌ها", "۴. بازبینی"] as const;
+const FORM_STEPS_FA = ["۱. پایه", "۲. قیمت", "۳. عکس‌ها", "۴. بازبینی"] as const;
 
 interface ProductFormState {
   title: string;
@@ -1061,7 +1112,9 @@ interface ProductFormState {
   tags: string;
   price: string;
   comparePrice: string;
-  stock: string;
+  /* بیلد 024 — فیلد قدیمی stock حذف شد؛ بخش انبار جایگزین شد */
+  trackStock: boolean;
+  trackThreshold: string;
   sku: string;
   photos: { url: string; sizeKb: number }[];
 }
@@ -1085,7 +1138,8 @@ function ProductFormModal({
     tags: (editing?.tags ?? []).join("، "),
     price: editing ? String(editing.price) : "",
     comparePrice: editing?.comparePrice != null ? String(editing.comparePrice) : "",
-    stock: editing ? String(editing.stock) : "",
+    trackStock: editing?.trackStock ?? false,
+    trackThreshold: editing?.availability.threshold != null ? String(editing.availability.threshold) : "",
     sku: editing?.sku ?? "",
     photos: (editing?.photos ?? []).map((url) => ({ url, sizeKb: 0 })),
   });
@@ -1175,10 +1229,7 @@ function ProductFormModal({
           return false;
         }
       }
-      if (form.stock.replace(/[^\d]/g, "") === "") {
-        setError("موجودی را وارد کنید (۰ = ناموجود).");
-        return false;
-      }
+      /* بیلد 024 — موجودی از انبار مدیریت می‌شود؛ اعتبارسنجی قدیمی stock حذف شد */
       return true;
     }
     if (current === 2) {
@@ -1209,7 +1260,6 @@ function ProductFormModal({
         description: form.description,
         price: Number(form.price.replace(/[^\d]/g, "") || "0"),
         comparePrice: form.comparePrice.trim() ? Number(form.comparePrice.replace(/[^\d]/g, "")) : null,
-        stock: Number(form.stock.replace(/[^\d]/g, "") || "0"),
         sku: form.sku.trim() || null,
         photos: form.photos.map((photo) => photo.url),
         categoryCode: form.categoryCode,
@@ -1229,10 +1279,24 @@ function ProductFormModal({
     setSaving(true);
     setError(null);
     try {
+      /* بیلد 024 — ردیابی موجودی و آستانه اختصاصی از مسیر انبار (PATCH tracking) */
+      const payload = { ...validation.value, trackStock: form.trackStock };
+      let savedId: string | null = editing?.id ?? null;
       if (editing) {
-        await apiPatch(`/api/shop/products/${encodeURIComponent(editing.id)}`, validation.value);
+        await apiPatch(`/api/shop/products/${encodeURIComponent(editing.id)}`, payload);
       } else {
-        await apiPost("/api/shop/products", validation.value);
+        const created = await apiPost<{ ok: boolean; product: { id: string } }>("/api/shop/products", payload);
+        savedId = created?.product?.id ?? null;
+      }
+      if (savedId) {
+        try {
+          await apiPatch(`/api/shop/products/${encodeURIComponent(savedId)}/tracking`, {
+            trackStock: form.trackStock,
+            lowStockThreshold: form.trackThreshold ? Math.max(1, Number(form.trackThreshold.replace(/[^\d]/g, "") || "1")) : null,
+          });
+        } catch {
+          /* محصول ثبت شد؛ تنظیم ردیابی بعداً از تب انبار ممکن است */
+        }
       }
       Alert.alert("ثبت شد", editing ? "ویرایش محصول با موفقیت ذخیره شد." : "محصول جدید در ویترین شما فعال شد.");
       onSaved();
@@ -1333,15 +1397,37 @@ function ProductFormModal({
                 placeholder="520000"
                 placeholderTextColor={COLORS.textMuted}
               />
-              <Text style={styles.fieldLabel}>موجودی انبار *</Text>
-              <TextInput
-                style={styles.input}
-                value={form.stock}
-                onChangeText={(value) => update("stock", value)}
-                keyboardType="number-pad"
-                placeholder="25"
-                placeholderTextColor={COLORS.textMuted}
-              />
+              {/* ── بیلد 024 — بخش موجودی (جایگزین فیلد قدیمی stock) ── */}
+              <View style={{ borderRadius: 12, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.slateLight, padding: 12, gap: 8 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                  <View style={{ flex: 1, paddingRight: 8 }}>
+                    <Text style={styles.fieldLabel}>ردیابی موجودی این کالا</Text>
+                    <Text style={{ fontSize: 10.5, lineHeight: 17, color: COLORS.textSecondary }}>
+                      اگر ردیابی خاموش باشد، این محصول بدون محدودیت قابل خرید است
+                    </Text>
+                  </View>
+                  <Switch
+                    value={form.trackStock}
+                    onValueChange={(value) => update("trackStock", value)}
+                    trackColor={{ false: COLORS.border, true: COLORS.teal }}
+                    thumbColor={COLORS.white}
+                    accessibilityLabel="ردیابی موجودی این کالا"
+                  />
+                </View>
+                {form.trackStock ? (
+                  <>
+                    <Text style={styles.fieldLabel}>آستانه هشدار کم‌موجودی (اختیاری — خالی = پیش‌فرض فروشگاه)</Text>
+                    <TextInput
+                      style={styles.input}
+                      value={form.trackThreshold}
+                      onChangeText={(value) => update("trackThreshold", value.replace(/[^\d]/g, ""))}
+                      keyboardType="number-pad"
+                      placeholder="5"
+                      placeholderTextColor={COLORS.textMuted}
+                    />
+                  </>
+                ) : null}
+              </View>
               <Text style={styles.fieldLabel}>کد کالا / SKU (اختیاری)</Text>
               <TextInput
                 style={styles.input}
@@ -1412,7 +1498,7 @@ function ProductFormModal({
                 {form.comparePrice.trim() ? (
                   <ReviewRow label="قیمت خط‌خورده" value={formatToman(Number(form.comparePrice.replace(/[^\d]/g, "") || "0"))} />
                 ) : null}
-                <ReviewRow label="موجودی" value={toPersianDigits(form.stock.replace(/[^\d]/g, "") || "0")} />
+                <ReviewRow label="موجودی" value={form.trackStock ? `انباردار${form.trackThreshold ? ` — آستانه ${toPersianDigits(form.trackThreshold)}` : ""}` : "نامحدود (بدون بج)"} />
                 {form.sku.trim() ? <ReviewRow label="SKU" value={form.sku} /> : null}
                 <ReviewRow label="عکس‌ها" value={`${toPersianDigits(form.photos.length)} عکس آپلود‌شده`} />
                 {form.tags.trim() ? <ReviewRow label="تگ‌ها" value={form.tags} /> : null}
@@ -2815,6 +2901,32 @@ function ErrorBox({ message, onRetry, busy }: { message: string; onRetry: () => 
 const styles = StyleSheet.create({
   /* تب‌ها */
   tabBar: { gap: 8, paddingBottom: 4 },
+  /* بیلد 024 — segmented control ویترین|انبار|کاردکس */
+  marketSegmentBar: {
+    flexDirection: "row",
+    gap: 6,
+    backgroundColor: COLORS.slateLight,
+    borderRadius: 16,
+    padding: 4,
+  },
+  marketSegmentPill: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    borderRadius: 12,
+    paddingVertical: 9,
+  },
+  marketSegmentPillActive: {
+    backgroundColor: COLORS.white,
+    shadowColor: "#000",
+    shadowOpacity: 0.06,
+    shadowRadius: 4,
+    elevation: 1,
+  },
+  marketSegmentText: { fontSize: 12, fontWeight: "700", color: COLORS.textSecondary },
+  marketSegmentTextActive: { fontWeight: "900", color: COLORS.navy },
   tabPill: {
     flexDirection: "row-reverse",
     alignItems: "center",

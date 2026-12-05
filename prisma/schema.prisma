@@ -53,7 +53,7 @@ model User {
    * از همه لیست‌های عمومی و ورود حذف می‌شود (فیلتر deletedAt=null) و داده‌های
    * مرجع او برای گزارش‌های تاریخی باقی می‌ماند (بدون حذف واقعی رکورد).
    */
-  deletedAt    DateTime?
+  deletedAt DateTime?
 
   /**
    * بیلد 021 — آخرین فعالیت واقعی کاربر (از رویدادهای Telemetry به‌روزرسانی می‌شود)
@@ -61,7 +61,9 @@ model User {
    */
   lastActiveAt DateTime?
 
-  /** بیلد 021 — اعلان‌های گروهی ایجادشده توسط این ادمین */
+  /**
+   * بیلد 021 — اعلان‌های گروهی ایجادشده توسط این ادمین
+   */
   broadcastsCreated BroadcastNotification[] @relation("BroadcastCreator")
 
   customerProfile  CustomerProfile?
@@ -72,20 +74,34 @@ model User {
   wallet           CustomerWallet?
 
   // ── بیلد 023 — کیف پول یکپارچه ۳ نقش (CUSTOMER | INSTALLER | SHOP) ──
-  /** کیف پول‌های این کاربر — حداکثر یکی به‌ازای هر نقش */
-  wallets             Wallet[]            @relation("WalletUser")
-  /** درخواست‌های تسویه شبا این کاربر */
-  withdrawalRequests  WithdrawalRequest[] @relation("WithdrawalUser")
-  /** بیلد 023 — لینک معرف این فروشگاه (فقط نقش SHOP) */
-  referralCode        ReferralCode?       @relation("ReferralCodeShop")
-  /** بیلد 023 — کلیک‌های ثبت‌شده روی لینک‌های معرف این فروشگاه */
-  referralClicks      ReferralClick[]     @relation("ReferralClickShop")
-  /** بیلد 023 — انتساب‌های معرف که این مشتری در آنها جذب شده */
+  /**
+   * /** کیف پول‌های این کاربر — حداکثر یکی به‌ازای هر نقش
+   */
+  wallets                        Wallet[]              @relation("WalletUser")
+  /**
+   * درخواست‌های تسویه شبا این کاربر
+   */
+  withdrawalRequests             WithdrawalRequest[]   @relation("WithdrawalUser")
+  /**
+   * بیلد 023 — لینک معرف این فروشگاه (فقط نقش SHOP)
+   */
+  referralCode                   ReferralCode?         @relation("ReferralCodeShop")
+  /**
+   * بیلد 023 — کلیک‌های ثبت‌شده روی لینک‌های معرف این فروشگاه
+   */
+  referralClicks                 ReferralClick[]       @relation("ReferralClickShop")
+  /**
+   * بیلد 023 — انتساب‌های معرف که این مشتری در آنها جذب شده
+   */
   referralAttributionsAsCustomer ReferralAttribution[] @relation("ReferralAttrCustomer")
-  /** بیلد 023 — انتساب‌های معرف متعلق به این فروشگاه */
+  /**
+   * بیلد 023 — انتساب‌های معرف متعلق به این فروشگاه
+   */
   referralAttributionsAsShop     ReferralAttribution[] @relation("ReferralAttrShop")
-  /** بیلد 023 — درآمدهای معرف این فروشگاه */
-  referralEarnings    ReferralEarning[]   @relation("ReferralEarningShop")
+  /**
+   * بیلد 023 — درآمدهای معرف این فروشگاه
+   */
+  referralEarnings               ReferralEarning[]     @relation("ReferralEarningShop")
 
   /**
    * بیلد 015 — سفارش‌هایی که مشتری ثبت کرده
@@ -129,21 +145,45 @@ model User {
   notifications          Notification[]
 
   // ── بیلد 018 — چت امن ──
-  /** گفتگوهایی که این کاربر مشتری آن است */
-  chatThreadsAsCustomer  ChatThread[]           @relation("ChatThreadCustomer")
-  /** گفتگوهایی که این کاربر نصابِ طرف مقابل آن است */
-  chatThreadsAsInstallerPeer ChatThread[]       @relation("ChatThreadInstallerPeer")
+  /**
+   * /** گفتگوهایی که این کاربر مشتری آن است
+   */
+  chatThreadsAsCustomer      ChatThread[] @relation("ChatThreadCustomer")
+  /**
+   * گفتگوهایی که این کاربر نصابِ طرف مقابل آن است
+   */
+  chatThreadsAsInstallerPeer ChatThread[] @relation("ChatThreadInstallerPeer")
 
   // ── بیلد 020 — آگهی‌های مشتری ──
   customerPosts CustomerPost[] @relation("CustomerPostCustomer")
 
   // ── بیلد 022 — بازار محصولات فروشگاه ──
-  /** محصولات ثبت‌شده این فروشگاه */
-  products   Product[]   @relation("ProductShop")
-  /** تخفیف‌های تعریف‌شده این فروشگاه */
-  discounts  Discount[]  @relation("DiscountShop")
-  /** اقلام سبد خرید مشتری */
-  cartItems  CartItem[]  @relation("CartItemCustomer")
+  /**
+   * /** محصولات ثبت‌شده این فروشگاه
+   */
+  products  Product[]  @relation("ProductShop")
+  /**
+   * تخفیف‌های تعریف‌شده این فروشگاه
+   */
+  discounts Discount[] @relation("DiscountShop")
+  /**
+   * اقلام سبد خرید مشتری
+   */
+  cartItems CartItem[] @relation("CartItemCustomer")
+
+  // ── بیلد 024 — انبار اختیاری فروشگاه ──
+  /**
+   * /** اقلام انبار این فروشگاه (کش محاسبه‌شده؛ صحت نهایی از کاردکس)
+   */
+  inventoryItems     InventoryItem[]     @relation("InventoryShop")
+  /**
+   * حرکات کاردکس این فروشگاه — فقط-افزودنی
+   */
+  inventoryMovements InventoryMovement[] @relation("InventoryMovementShop")
+  /**
+   * رزروهای موجودی این فروشگاه
+   */
+  stockReservations  StockReservation[]  @relation("StockReservationShop")
 
   @@unique([phone, role])
   @@unique([nationalId, role])
@@ -205,6 +245,7 @@ model InstallerProfile {
    */
   /**
    * /**
+   * /**
    * /** بیوگرافی کوتاه برای پروفایل عمومی
    */
   bio                String?
@@ -242,6 +283,7 @@ model InstallerProfile {
    */
   /**
    * /**
+   * /**
    * شغل اصلی از TRADES_REGISTRY (الزامی برای نصاب‌های جدید) —
    * فیلدهای قدیمی ممکن است null باشند تا مهاجرت خودکار Seed پرشان کند.
    */
@@ -271,12 +313,18 @@ model InstallerProfile {
   /**
    * ── بیلد 018 — فیلدهای تخصصی خدمت وانت بار (فقط برای شغل pickup_truck_driver) ──
    */
-  /** نوع خودرو: وانت / کامیونت / نیسان — خالی یعنی پر نشده */
-  vanetbarVehicleType   String?
-  /** ظرفیت بار به کیلوگرم */
+  /**
+   * /** نوع خودرو: وانت / کامیونت / نیسان — خالی یعنی پر نشده
+   */
+  vanetbarVehicleType    String?
+  /**
+   * ظرفیت بار به کیلوگرم
+   */
   vanetbarLoadCapacityKg Int?
-  /** آیا کمک‌کار دارد؟ */
-  vanetbarHasHelper     Boolean?
+  /**
+   * آیا کمک‌کار دارد؟
+   */
+  vanetbarHasHelper      Boolean?
 
   @@index([status])
   @@index([isShowcase, status])
@@ -319,9 +367,20 @@ model ShopProfile {
    * می‌شود؛ داده تماسی (شماره/آدرس/شبا) هرگز در endpoint عمومی نمی‌آید.
    */
   bio              String?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
-  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // ── بیلد 024 — انبار اختیاری فروشگاه ──
+  /**
+   * /** کلید اصلی انبار این فروشگاه — پیش‌فرض خاموش؛ خاموش = همه محصولات نامحدود
+   */
+  inventoryEnabled         Boolean @default(false)
+  /**
+   * آستانه پیش‌فرض هشدار کم‌موجودی این فروشگاه — خالی = تنظیمات جهانی shopInventory.defaultLowStockThreshold
+   */
+  lowStockThresholdDefault Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   /**
    * درخواست‌های اتصال نصاب به این فروشگاه — بیلد 013
@@ -340,6 +399,117 @@ model ShopProfile {
  * - هر نصاب فقط یک اتصال APPROVED دارد؛ با تأیید درخواست جدید، اتصال قبلی
  * به‌صورت شفاف REJECTED می‌شود (همه در Audit Log ثبت می‌شود).
  */
+/**
+ * بیلد 024 — قلم انبار هر محصول (کش محاسبه‌شده).
+ * ⚠️ onHand و reserved کش هستند؛ صحت نهایی از جمع حرکات کاردکس بازسازی می‌شود
+ * (POST /api/admin/inventory/reconcile). فقط وقتی Product.trackStock = true و
+ * inventoryEnabled فروشگاه روشن است اعتبار دارد؛ در غیر این صورت محصول «نامحدود» است.
+ * available = max(0, onHand − reserved) — همیشه ≥ 0 نمایش داده می‌شود.
+ */
+model InventoryItem {
+  id                String    @id @default(cuid())
+  /**
+   * شناسه کاربر فروشگاه (الگوی shopId در کل کد)
+   */
+  shopId            String
+  /**
+   * یونیک — هر محصول حداکثر یک قلم انبار
+   */
+  productId         String    @unique
+  /**
+   * موجودی فیزیکی (کش)
+   */
+  onHand            Int       @default(0)
+  /**
+   * رزروشده برای سفارش‌های در انتظار پرداخت (کش)
+   */
+  reserved          Int       @default(0)
+  /**
+   * آستانه اختصاصی هشدار کم‌موجودی — خالی = فروشگاه/جهانی
+   */
+  lowStockThreshold Int?
+  lastMovementAt    DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  shop    User    @relation("InventoryShop", fields: [shopId], references: [id], onDelete: Cascade)
+  product Product @relation("InventoryProduct", fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([shopId])
+  @@index([shopId, onHand])
+}
+
+/**
+ * بیلد 024 — کاردکس انبار (فقط-افزودنی / Append-Only).
+ * ⚠️ هیچ API ویرایش/حذف ندارد؛ اصلاح فقط با ثبت حرکت جدید (ماده ۱۳ دستور).
+ * quantity علامت‌دار است: مثبت = ورود، منفی = خروج؛ onHandAfter snapshot پس از حرکت.
+ */
+model InventoryMovement {
+  id          String   @id @default(cuid())
+  shopId      String
+  productId   String
+  /**
+   * IN_PURCHASE | IN_RETURN | OUT_SALE | OUT_DAMAGE | ADJUST_SET | ADJUST_DELTA | MIGRATION_BASELINE
+   */
+  type        String
+  /**
+   * علامت‌دار — مثبت ورود، منفی خروج
+   */
+  quantity    Int
+  /**
+   * موجودی onHand پس از این حرکت
+   */
+  onHandAfter Int
+  /**
+   * دلیل — برای کاهش/اصلاح اجباری (صفر-هاردکد: پیام از shared)
+   */
+  reason      String?
+  orderId     String?
+  orderItemId String?
+  actorUserId String
+  createdAt   DateTime @default(now())
+
+  shop    User    @relation("InventoryMovementShop", fields: [shopId], references: [id], onDelete: Cascade)
+  product Product @relation("InventoryMovementProduct", fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, createdAt])
+  @@index([shopId, createdAt])
+}
+
+/**
+ * بیلد 024 — رزرو موجودی سفارش محصول تا پرداخت (ضد فروش بیش از موجودی).
+ * ACTIVE (چک‌اوت) → COMMITTED (پرداخت موفق / HELD) یا RELEASED (ناموفق/لغو/انقضا).
+ * انقضا: expiresAt = now + shopInventory.reservationExpiryMinutes — با lazy sweep آزاد می‌شود.
+ */
+model StockReservation {
+  id          String    @id @default(cuid())
+  orderId     String
+  orderItemId String
+  productId   String
+  shopId      String
+  quantity    Int
+  /**
+   * ACTIVE | COMMITTED | RELEASED
+   */
+  status      String    @default("ACTIVE")
+  expiresAt   DateTime
+  createdAt   DateTime  @default(now())
+  resolvedAt  DateTime?
+
+  order     Order     @relation("StockReservationOrder", fields: [orderId], references: [id], onDelete: Cascade)
+  orderItem OrderItem @relation("StockReservationOrderItem", fields: [orderItemId], references: [id], onDelete: Cascade)
+  product   Product   @relation("StockReservationProduct", fields: [productId], references: [id], onDelete: Cascade)
+  shop      User      @relation("StockReservationShop", fields: [shopId], references: [id], onDelete: Cascade)
+
+  /**
+   * هر قلم سفارش حداکثر یک رزرو — ضد دوباره‌ثبتی
+   */
+  @@unique([orderItemId])
+  @@index([status, expiresAt])
+  @@index([orderId])
+  @@index([shopId, status])
+}
+
 model AffiliationRequest {
   id              String    @id @default(cuid())
   installerId     String
@@ -542,6 +712,7 @@ model Order {
    * ── بیلد 016 — قانون ۲ ساعته اولویت فروشگاه + تقویم + پیشنهاد قیمت ──
    */
   /**
+   * /**
    * /** فروشگاه معرف سفارش — اگر مشتری از طریق لینک/پروفایل فروشگاه خاصی سفارش داده باشد
    */
   referringShopId    String?
@@ -565,35 +736,55 @@ model Order {
   /**
    * کلید شغل از TRADES_REGISTRY — بیلد 022: در سفارش محصول (PRODUCT) خالی است.
    */
-  tradeCode         String?
+  tradeCode     String?
   /**
    * CALCULATOR / PHOTO_VISIT / IN_PERSON_VISIT — بیلد 022: سفارش محصول = DIRECT_PURCHASE
    */
-  pricingMethod     String
+  pricingMethod String
 
   // ── بیلد 022 — سفارش محصول (بازار باسلامی) ──
-  /** SERVICE (خدمت نصاب) | PRODUCT (سفارش محصول فروشگاه) */
-  orderType        String   @default("SERVICE")
-  /** آدرس ارسال مرسوله — فقط سفارش PRODUCT */
-  shippingAddress  String?
-  /** شماره تماس گیرنده — فقط سفارش PRODUCT؛ تا escrowStatus=HELD به فروشگاه داده نمی‌شود */
-  shippingPhone    String?
-  /** توضیح ارسال اختیاری */
-  shippingNotes    String?
-  /** شماره پیگیری مرسوله — در انتقال PREPARING→SHIPPED اجباری */
-  trackingNumber   String?
-  shippedAt        DateTime?
-  deliveredAt      DateTime?
-  /** جمع قیمت اقلام بدون تخفیف */
-  productSubtotal  Int?
-  /** هزینه ارسال (snapshot از تنظیمات لحظه ثبت) */
-  productShipping  Int?
-  /** جمع تخفیف اعمال‌شده */
-  productDiscount  Int?
-  /** مبلغ نهایی قابل پرداخت = subtotal − discount + shipping */
-  productTotal     Int?
-  /** یادداشت داخلی فروشگاه — فقط خودش می‌بیند */
-  internalNote     String?
+  /**
+   * /** SERVICE (خدمت نصاب) | PRODUCT (سفارش محصول فروشگاه)
+   */
+  orderType         String    @default("SERVICE")
+  /**
+   * آدرس ارسال مرسوله — فقط سفارش PRODUCT
+   */
+  shippingAddress   String?
+  /**
+   * شماره تماس گیرنده — فقط سفارش PRODUCT؛ تا escrowStatus=HELD به فروشگاه داده نمی‌شود
+   */
+  shippingPhone     String?
+  /**
+   * توضیح ارسال اختیاری
+   */
+  shippingNotes     String?
+  /**
+   * شماره پیگیری مرسوله — در انتقال PREPARING→SHIPPED اجباری
+   */
+  trackingNumber    String?
+  shippedAt         DateTime?
+  deliveredAt       DateTime?
+  /**
+   * جمع قیمت اقلام بدون تخفیف
+   */
+  productSubtotal   Int?
+  /**
+   * هزینه ارسال (snapshot از تنظیمات لحظه ثبت)
+   */
+  productShipping   Int?
+  /**
+   * جمع تخفیف اعمال‌شده
+   */
+  productDiscount   Int?
+  /**
+   * مبلغ نهایی قابل پرداخت = subtotal − discount + shipping
+   */
+  productTotal      Int?
+  /**
+   * یادداشت داخلی فروشگاه — فقط خودش می‌بیند
+   */
+  internalNote      String?
   /**
    * JSON محتوای روش قیمت‌گذاری (packages/shared/order-core.ts)
    */
@@ -601,7 +792,7 @@ model Order {
   /**
    * AWAITING_INSTALLER / INSTALLER_ACCEPTED / SCHEDULED / IN_PROGRESS / AWAITING_CUSTOMER_APPROVAL / COMPLETED / CANCELLED
    */
-  status            String  @default("AWAITING_INSTALLER")
+  status            String    @default("AWAITING_INSTALLER")
   /**
    * تخمین قیمت — در ماشین‌حساب محاسبه می‌شود؛ در دو روش دیگر تا قیمت‌دهی خالی
    */
@@ -617,11 +808,11 @@ model Order {
   /**
    * درصد کارمزد لحظه ثبت — snapshot از تنظیمات (سند مادر)
    */
-  commissionPercent Float   @default(0)
+  commissionPercent Float     @default(0)
   /**
    * درخواست خرید اقساطی مشتری — فقط وقتی bnpl.enabled و مبلغ در بازه تنظیمات
    */
-  bnplRequested     Boolean @default(false)
+  bnplRequested     Boolean   @default(false)
   /**
    * دلیل لغو + لغوکننده (customer/installer/admin)
    */
@@ -634,19 +825,29 @@ model Order {
   completedAt DateTime?
 
   // ── بیلد 017 — پرداخت امانی، عکس قبل/بعد، گارانتی، تأیید مشتری ──
-  /** NONE | HELD | RELEASED | REFUNDED */
+  /**
+   * /** NONE | HELD | RELEASED | REFUNDED
+   */
   escrowStatus             String    @default("NONE")
-  /** مهلت تأیید خودکار مشتری — now + escrow.approvalWindowHours از تنظیمات */
+  /**
+   * مهلت تأیید خودکار مشتری — now + escrow.approvalWindowHours از تنظیمات
+   */
   customerApprovalDeadline DateTime?
-  /** JSON آرایه dataURL عکس‌های قبل از کار — تا ۵ عکس */
+  /**
+   * JSON آرایه dataURL عکس‌های قبل از کار — تا ۵ عکس
+   */
   photosBeforeJson         String?
-  /** JSON آرایه dataURL عکس‌های پایان کار — تا ۵ عکس */
+  /**
+   * JSON آرایه dataURL عکس‌های پایان کار — تا ۵ عکس
+   */
   photosAfterJson          String?
   photosBeforeUploadedAt   DateTime?
   photosAfterUploadedAt    DateTime?
   warrantyMonths           Int?
   warrantyIssuedAt         DateTime?
-  /** سریال یکتا — NK-WRT-YYYY-XXXXX */
+  /**
+   * سریال یکتا — NK-WRT-YYYY-XXXXX
+   */
   warrantySerial           String?   @unique
   customerApprovedAt       DateTime?
   autoApprovedAt           DateTime?
@@ -667,17 +868,20 @@ model Order {
   /**
    * بیلد 022 — اقلام سفارش محصول (اسنپ‌شات قیمت) — فقط سفارش PRODUCT
    */
-  items         OrderItem[]   @relation("OrderItemOrder")
+  items         OrderItem[]       @relation("OrderItemOrder")
   /**
    * بیلد 016 — شیفت رزروشده این سفارش از تقویم
    */
   scheduledSlot AvailabilitySlot? @relation("OrderScheduledSlot", fields: [scheduledSlotId], references: [id], onDelete: SetNull)
 
   // ── بیلد 017 ──
-  paymentIntents        PaymentIntent[]        
+  paymentIntents        PaymentIntent[]
   escrowHold            EscrowHold?
   supplementaryInvoices SupplementaryInvoice[]
   objections            Objection[]
+
+  // ── بیلد 024 — رزروهای موجودی این سفارش ──
+  stockReservations StockReservation[] @relation("StockReservationOrder")
 
   @@index([customerId, status])
   @@index([installerId, status])
@@ -822,7 +1026,9 @@ model AvailabilitySlot {
   @@index([installerId, date])
 }
 
-/* ═══════════ بیلد 017 — پرداخت امانی (Escrow) ═══════════ */
+/**
+ * ═══════════ بیلد 017 — پرداخت امانی (Escrow) ═══════════
+ */
 
 /**
  * نیت پرداخت — هر تراکنش درگاه (سندباکس یا واقعی در آینده) یک ردیف.
@@ -834,13 +1040,21 @@ model PaymentIntent {
   id         String    @id @default(cuid())
   orderId    String
   customerId String
-  /** مبلغ به تومان */
+  /**
+   * مبلغ به تومان
+   */
   amount     Int
-  /** VISIT_DEPOSIT | FINAL_SETTLEMENT | SUPPLEMENTARY */
+  /**
+   * VISIT_DEPOSIT | FINAL_SETTLEMENT | SUPPLEMENTARY
+   */
   kind       String
-  /** INITIATED | AUTHORIZED | CAPTURED | REFUNDED | FAILED | CANCELLED */
+  /**
+   * INITIATED | AUTHORIZED | CAPTURED | REFUNDED | FAILED | CANCELLED
+   */
   status     String    @default("INITIATED")
-  /** SANDBOX | ZARINPAL | IDPAY | NEXTPAY */
+  /**
+   * SANDBOX | ZARINPAL | IDPAY | NEXTPAY
+   */
   gateway    String
   authority  String?
   refId      String?
@@ -866,33 +1080,45 @@ model PaymentIntent {
  * سهم فروشگاه از محل کارمزد پلتفرم پرداخت می‌شود نه سهم نصاب.
  */
 model EscrowHold {
-  id              String    @id @default(cuid())
-  orderId         String    @unique
-  customerId      String
-  /** بیلد 022: در سفارش محصول نصاب وجود ندارد — null */
-  installerId     String?
-  shopId          String?
-  /** مبلغ واقعی که از کارت مشتری گرفته شد */
-  amountCaptured  Int
-  /** مبلغ تسویه‌شده نهایی به نصاب */
-  amountReleased  Int       @default(0)
-  /** HELD | RELEASED | REFUNDED | PARTIALLY_FORFEITED */
-  status          String    @default("HELD")
+  id                        String    @id @default(cuid())
+  orderId                   String    @unique
+  customerId                String
+  /**
+   * بیلد 022: در سفارش محصول نصاب وجود ندارد — null
+   */
+  installerId               String?
+  shopId                    String?
+  /**
+   * مبلغ واقعی که از کارت مشتری گرفته شد
+   */
+  amountCaptured            Int
+  /**
+   * مبلغ تسویه‌شده نهایی به نصاب
+   */
+  amountReleased            Int       @default(0)
+  /**
+   * HELD | RELEASED | REFUNDED | PARTIALLY_FORFEITED
+   */
+  status                    String    @default("HELD")
   // ── Snapshot کمیسیون‌ها هنگام پرداخت ──
   commissionPercentSnapshot Float
   shopSharePercentSnapshot  Float
   platformShareAmount       Int
   shopShareAmount           Int
   installerShareAmount      Int
-  /** SERVICE | PRODUCT — بیلد 022 */
+  /**
+   * SERVICE | PRODUCT — بیلد 022
+   */
   orderType                 String    @default("SERVICE")
-  /** بخش بیعانه سوخته در لغو مشتری (تقسیم طبق تنظیمات لحظه پرداخت) */
+  /**
+   * بخش بیعانه سوخته در لغو مشتری (تقسیم طبق تنظیمات لحظه پرداخت)
+   */
   forfeitPlatformAmount     Int       @default(0)
   forfeitInstallerAmount    Int       @default(0)
-  createdAt       DateTime  @default(now())
-  releasedAt      DateTime?
-  refundedAt      DateTime?
-  reason          String?
+  createdAt                 DateTime  @default(now())
+  releasedAt                DateTime?
+  refundedAt                DateTime?
+  reason                    String?
 
   order     Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
   customer  User  @relation("EscrowHoldCustomer", fields: [customerId], references: [id], onDelete: Cascade)
@@ -910,9 +1136,13 @@ model EscrowHold {
 model InstallerWallet {
   id               String   @id @default(cuid())
   installerId      String   @unique
-  /** موجودی قابل برداشت — تومان */
+  /**
+   * موجودی قابل برداشت — تومان
+   */
   availableBalance Int      @default(0)
-  /** در انتظار تأیید مشتری — تومان */
+  /**
+   * در انتظار تأیید مشتری — تومان
+   */
   pendingBalance   Int      @default(0)
   totalEarned      Int      @default(0)
   totalWithdrawn   Int      @default(0)
@@ -932,16 +1162,26 @@ model InstallerWallet {
  */
 model WalletLedger {
   id           String   @id @default(cuid())
-  /** null = پلتفرم */
+  /**
+   * null = پلتفرم
+   */
   userId       String?
   role         String
-  /** بیلد 023 — FK به کیف پول یکپارچه؛ null = ردیف پلتفرم */
+  /**
+   * بیلد 023 — FK به کیف پول یکپارچه؛ null = ردیف پلتفرم
+   */
   walletId     String?
-  /** ESCROW_CREDIT | FORFEIT_CREDIT | WITHDRAWAL_REQUEST | ... (بیلد 023 توسعه یافت) */
+  /**
+   * ESCROW_CREDIT | FORFEIT_CREDIT | WITHDRAWAL_REQUEST | ... (بیلد 023 توسعه یافت)
+   */
   kind         String
-  /** بیلد 023 — CREDIT = واریز به کیف، DEBIT = برداشت از کیف */
+  /**
+   * بیلد 023 — CREDIT = واریز به کیف، DEBIT = برداشت از کیف
+   */
   direction    String   @default("CREDIT")
-  /** مبلغ به تومان — همیشه مثبت؛ جهت با direction مشخص می‌شود */
+  /**
+   * مبلغ به تومان — همیشه مثبت؛ جهت با direction مشخص می‌شود
+   */
   amount       Int
   orderId      String?
   description  String
@@ -963,33 +1203,49 @@ model WalletLedger {
  * موجودی‌ها به تومان؛ withdrawal.sheba فقط پس از تأیید ادمین قابل استفاده است.
  */
 model Wallet {
-  id              String   @id @default(cuid())
-  userId          String
-  /** CUSTOMER | INSTALLER | SHOP */
-  role            String
-  /** موجودی قابل برداشت — از escrow آزادشده */
-  availableBalance Int     @default(0)
-  /** در انتظار تأیید مشتری / قفل‌شده در درخواست تسویه */
-  pendingBalance  Int      @default(0)
-  /** کل درآمد عمر — فروشگاه = فروش، نصاب = دستمزد، مشتری = بازگشتی‌ها */
-  totalEarned     Int      @default(0)
-  totalWithdrawn  Int      @default(0)
-  totalCommissionPaid Int  @default(0)
-  totalRefunded   Int      @default(0)
-  /** فقط نقش CUSTOMER — اعتبار اقساطی مصوب */
-  bnplApproved    Boolean  @default(false)
-  /** سقف اعتبار BNPL — از تنظیمات پویا هنگام مصوب شدن کپی می‌شود */
-  bnplLimit       Int      @default(0)
-  /** شماره شبا — بدون IR؛ ذخیره نرمال‌شده ۲۴ رقمی */
-  shebaNumber     String?
-  shebaHolderName String?
-  /** فقط ادمین verify می‌کند — هر تغییر شبا به false برمی‌گردد */
-  shebaVerified   Boolean  @default(false)
-  shebaVerifiedAt DateTime?
-  updatedAt       DateTime @updatedAt
+  id                  String    @id @default(cuid())
+  userId              String
+  /**
+   * CUSTOMER | INSTALLER | SHOP
+   */
+  role                String
+  /**
+   * موجودی قابل برداشت — از escrow آزادشده
+   */
+  availableBalance    Int       @default(0)
+  /**
+   * در انتظار تأیید مشتری / قفل‌شده در درخواست تسویه
+   */
+  pendingBalance      Int       @default(0)
+  /**
+   * کل درآمد عمر — فروشگاه = فروش، نصاب = دستمزد، مشتری = بازگشتی‌ها
+   */
+  totalEarned         Int       @default(0)
+  totalWithdrawn      Int       @default(0)
+  totalCommissionPaid Int       @default(0)
+  totalRefunded       Int       @default(0)
+  /**
+   * فقط نقش CUSTOMER — اعتبار اقساطی مصوب
+   */
+  bnplApproved        Boolean   @default(false)
+  /**
+   * سقف اعتبار BNPL — از تنظیمات پویا هنگام مصوب شدن کپی می‌شود
+   */
+  bnplLimit           Int       @default(0)
+  /**
+   * شماره شبا — بدون IR؛ ذخیره نرمال‌شده ۲۴ رقمی
+   */
+  shebaNumber         String?
+  shebaHolderName     String?
+  /**
+   * فقط ادمین verify می‌کند — هر تغییر شبا به false برمی‌گردد
+   */
+  shebaVerified       Boolean   @default(false)
+  shebaVerifiedAt     DateTime?
+  updatedAt           DateTime  @updatedAt
 
-  user             User                @relation("WalletUser", fields: [userId], references: [id], onDelete: Cascade)
-  ledgerEntries    WalletLedger[]      @relation("WalletLedgerWallet")
+  user               User                @relation("WalletUser", fields: [userId], references: [id], onDelete: Cascade)
+  ledgerEntries      WalletLedger[]      @relation("WalletLedgerWallet")
   withdrawalRequests WithdrawalRequest[] @relation("WithdrawalWallet")
 
   @@unique([userId, role])
@@ -1003,26 +1259,34 @@ model Wallet {
  * درخواست اثری ندارد. ثبت درخواست = قفل مبلغ در availableBalance.
  */
 model WithdrawalRequest {
-  id                String    @id @default(cuid())
-  walletId          String
-  userId            String
-  /** INSTALLER | SHOP */
-  role              String
-  /** مبلغ به تومان */
-  amount            Int
-  /** اسنپ‌شات شبای کامل IR + ۲۴ رقم هنگام درخواست */
-  shebaSnapshot     String
+  id                  String    @id @default(cuid())
+  walletId            String
+  userId              String
+  /**
+   * INSTALLER | SHOP
+   */
+  role                String
+  /**
+   * مبلغ به تومان
+   */
+  amount              Int
+  /**
+   * اسنپ‌شات شبای کامل IR + ۲۴ رقم هنگام درخواست
+   */
+  shebaSnapshot       String
   shebaHolderSnapshot String
-  /** PENDING | APPROVED | REJECTED | SENT | FAILED */
-  status            String    @default("PENDING")
-  requestedAt       DateTime  @default(now())
-  decidedAt         DateTime?
-  decidedBy         String?
-  rejectionReason   String?
-  sentAt            DateTime?
-  bankRefId         String?
-  transactionDate   DateTime?
-  adminNote         String?
+  /**
+   * PENDING | APPROVED | REJECTED | SENT | FAILED
+   */
+  status              String    @default("PENDING")
+  requestedAt         DateTime  @default(now())
+  decidedAt           DateTime?
+  decidedBy           String?
+  rejectionReason     String?
+  sentAt              DateTime?
+  bankRefId           String?
+  transactionDate     DateTime?
+  adminNote           String?
 
   wallet Wallet @relation("WithdrawalWallet", fields: [walletId], references: [id], onDelete: Cascade)
   user   User   @relation("WithdrawalUser", fields: [userId], references: [id], onDelete: Cascade)
@@ -1038,7 +1302,9 @@ model WithdrawalRequest {
 model ReferralCode {
   id        String   @id @default(cuid())
   shopId    String   @unique
-  /** ۸ کاراکتر alphanum بزرگ */
+  /**
+   * ۸ کاراکتر alphanum بزرگ
+   */
   code      String   @unique
   createdAt DateTime @default(now())
 
@@ -1071,13 +1337,13 @@ model ReferralClick {
  * پس از expiresAt هیچ کمیسیون معرف پرداخت نمی‌شود (فقط تاریخچه).
  */
 model ReferralAttribution {
-  id                       String   @id @default(cuid())
-  customerId               String
-  shopId                   String
-  attributedAt             DateTime
-  expiresAt                DateTime
-  totalOrdersFromReferral  Int      @default(0)
-  totalCommissionShared    Int      @default(0)
+  id                      String   @id @default(cuid())
+  customerId              String
+  shopId                  String
+  attributedAt            DateTime
+  expiresAt               DateTime
+  totalOrdersFromReferral Int      @default(0)
+  totalCommissionShared   Int      @default(0)
 
   customer User @relation("ReferralAttrCustomer", fields: [customerId], references: [id], onDelete: Cascade)
   shop     User @relation("ReferralAttrShop", fields: [shopId], references: [id], onDelete: Cascade)
@@ -1091,18 +1357,22 @@ model ReferralAttribution {
  * هنگام آزادسازی escrow صادر و مستقیماً به Wallet فروشگاه واریز می‌شود.
  */
 model ReferralEarning {
-  id                    String    @id @default(cuid())
-  orderId               String
-  customerId            String
-  shopId                String
-  /** کمیسیون پایه پلتفرم از این سفارش — مبنای محاسبه سهم */
-  commissionBaseAmount  Int
-  shopSharePercent      Int
-  shopShareAmount       Int
-  /** PENDING | RELEASED */
-  status                String    @default("RELEASED")
-  createdAt             DateTime  @default(now())
-  releasedAt            DateTime?
+  id                   String    @id @default(cuid())
+  orderId              String
+  customerId           String
+  shopId               String
+  /**
+   * کمیسیون پایه پلتفرم از این سفارش — مبنای محاسبه سهم
+   */
+  commissionBaseAmount Int
+  shopSharePercent     Int
+  shopShareAmount      Int
+  /**
+   * PENDING | RELEASED
+   */
+  status               String    @default("RELEASED")
+  createdAt            DateTime  @default(now())
+  releasedAt           DateTime?
 
   shop User @relation("ReferralEarningShop", fields: [shopId], references: [id], onDelete: Cascade)
 
@@ -1116,19 +1386,27 @@ model ReferralEarning {
  * سقف تعداد فعال per سفارش: escrow.maxSupplementaryInvoices از تنظیمات.
  */
 model SupplementaryInvoice {
-  id              String    @id @default(cuid())
-  orderId         String
-  installerId     String
-  /** مبلغ متمم به تومان */
-  amount          Int
-  /** دلیل — ۱۰ تا ۵۰۰ کاراکتر الزامی */
-  reason          String
-  /** عکس شاهد فشرده ۲۰۰KB (اختیاری — dataURL) */
+  id               String    @id @default(cuid())
+  orderId          String
+  installerId      String
+  /**
+   * مبلغ متمم به تومان
+   */
+  amount           Int
+  /**
+   * دلیل — ۱۰ تا ۵۰۰ کاراکتر الزامی
+   */
+  reason           String
+  /**
+   * عکس شاهد فشرده ۲۰۰KB (اختیاری — dataURL)
+   */
   evidencePhotoUrl String?
-  /** PENDING | APPROVED | REJECTED */
-  status          String    @default("PENDING")
-  createdAt       DateTime  @default(now())
-  decidedAt       DateTime?
+  /**
+   * PENDING | APPROVED | REJECTED
+   */
+  status           String    @default("PENDING")
+  createdAt        DateTime  @default(now())
+  decidedAt        DateTime?
 
   order     Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
   installer User  @relation("SupplementaryInvoiceInstaller", fields: [installerId], references: [id], onDelete: Cascade)
@@ -1146,9 +1424,13 @@ model Objection {
   orderId        String
   customerId     String
   reason         String
-  /** بیلد 022: SERVICE (کار نصاب) | PRODUCT_RETURN (مرجوعی محصول) */
+  /**
+   * بیلد 022: SERVICE (کار نصاب) | PRODUCT_RETURN (مرجوعی محصول)
+   */
   objectionType  String    @default("SERVICE")
-  /** OPEN | RESOLVED | ESCALATED */
+  /**
+   * OPEN | RESOLVED | ESCALATED
+   */
   status         String    @default("OPEN")
   createdAt      DateTime  @default(now())
   resolvedAt     DateTime?
@@ -1180,18 +1462,28 @@ model Notification {
   createdAt      DateTime @default(now())
 
   // ── بیلد 021 — توسعه برای اعلان گروهی (Broadcast) ──
-  /** اگر این اعلان از یک Broadcast گروهی آمده باشد، شناسه آن */
+  /**
+   * /** اگر این اعلان از یک Broadcast گروهی آمده باشد، شناسه آن
+   */
   broadcastId String?
-  /** عکس اختیاری اعلان (dataURL فشرده مشترک یا URL) */
-  imageUrl String?
-  /** نوع لینک — EXTERNAL | SHOP | INSTALLER | POST | ORDER | NONE */
-  linkType   String  @default("NONE")
-  /** هدف لینک — شناسه مقصد یا URL خارجی */
-  linkTarget String?
+  /**
+   * عکس اختیاری اعلان (dataURL فشرده مشترک یا URL)
+   */
+  imageUrl    String?
+  /**
+   * نوع لینک — EXTERNAL | SHOP | INSTALLER | POST | ORDER | NONE
+   */
+  linkType    String  @default("NONE")
+  /**
+   * هدف لینک — شناسه مقصد یا URL خارجی
+   */
+  linkTarget  String?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  /** بیلد 021 — اعلان والد گروهی (اختیاری) */
+  /**
+   * بیلد 021 — اعلان والد گروهی (اختیاری)
+   */
   broadcast BroadcastNotification? @relation(fields: [broadcastId], references: [id], onDelete: SetNull)
 
   @@index([userId, isRead, createdAt])
@@ -1207,24 +1499,38 @@ model Notification {
  * همیشه فعال می‌ماند.
  */
 model ChatThread {
-  id                  String   @id @default(cuid())
-  /** سفارش مرتبط — اختیاری (چت قبل از سفارش) */
+  id                  String    @id @default(cuid())
+  /**
+   * سفارش مرتبط — اختیاری (چت قبل از سفارش)
+   */
   orderId             String?
   customerId          String
-  /** طرف مقابل: INSTALLER | SHOP */
+  /**
+   * طرف مقابل: INSTALLER | SHOP
+   */
   peerRole            String
-  /** userId طرف مقابل */
+  /**
+   * userId طرف مقابل
+   */
   peerId              String
-  /** OPEN | ARCHIVED | BLOCKED */
-  status              String   @default("OPEN")
-  /** لحظه برداشته‌شدن سانسور — با CAPTURED شدن امانی سفارش مرتبط */
+  /**
+   * OPEN | ARCHIVED | BLOCKED
+   */
+  status              String    @default("OPEN")
+  /**
+   * لحظه برداشته‌شدن سانسور — با CAPTURED شدن امانی سفارش مرتبط
+   */
   unlockedAt          DateTime?
   lastMessageAt       DateTime?
-  /** تعداد پیام خوانده‌نشده مشتری (پیام‌های طرف مقابل که مشتری ندیده) */
-  customerUnreadCount Int      @default(0)
-  /** تعداد پیام خوانده‌نشده طرف مقابل */
-  peerUnreadCount     Int      @default(0)
-  createdAt           DateTime @default(now())
+  /**
+   * تعداد پیام خوانده‌نشده مشتری (پیام‌های طرف مقابل که مشتری ندیده)
+   */
+  customerUnreadCount Int       @default(0)
+  /**
+   * تعداد پیام خوانده‌نشده طرف مقابل
+   */
+  peerUnreadCount     Int       @default(0)
+  createdAt           DateTime  @default(now())
 
   customer  User          @relation("ChatThreadCustomer", fields: [customerId], references: [id], onDelete: Cascade)
   installer User?         @relation("ChatThreadInstallerPeer", fields: [peerId], references: [id], onDelete: Cascade)
@@ -1245,19 +1551,33 @@ model ChatThread {
 model ChatMessage {
   id               String    @id @default(cuid())
   threadId         String
-  /** userId فرستنده — SYSTEM پیام سیستمی است */
+  /**
+   * userId فرستنده — SYSTEM پیام سیستمی است
+   */
   senderId         String
-  /** CUSTOMER | INSTALLER | SHOP | SYSTEM */
+  /**
+   * CUSTOMER | INSTALLER | SHOP | SYSTEM
+   */
   senderRole       String
-  /** متن پس از سانسور — حداکثر settings.chat.maxMessageLength (پیش‌فرض ۲۰۰۰) */
+  /**
+   * متن پس از سانسور — حداکثر settings.chat.maxMessageLength (پیش‌فرض ۲۰۰۰)
+   */
   body             String?
-  /** پیوست عکس (dataURL فشرده‌ساز ۲۰۰KB مشترک) */
+  /**
+   * پیوست عکس (dataURL فشرده‌ساز ۲۰۰KB مشترک)
+   */
   attachmentUrl    String?
-  /** حجم پیوست به کیلوبایت — زیر settings.chat.maxAttachmentKb */
+  /**
+   * حجم پیوست به کیلوبایت — زیر settings.chat.maxAttachmentKb
+   */
   attachmentSizeKb Int?
-  /** CLEAN | CENSORED_NUMBER | CENSORED_SOCIAL | BLOCKED */
+  /**
+   * CLEAN | CENSORED_NUMBER | CENSORED_SOCIAL | BLOCKED
+   */
   censorStatus     String    @default("CLEAN")
-  /** JSON { originalPreview, matchedPatterns[] } — فقط ادمین می‌بیند */
+  /**
+   * JSON { originalPreview, matchedPatterns[] } — فقط ادمین می‌بیند
+   */
   censorMetaJson   String?
   readAt           DateTime?
   createdAt        DateTime  @default(now())
@@ -1271,7 +1591,6 @@ model ChatMessage {
 
 /**
  * ── بیلد ۰۱۹ — لاگ جستجو (SearchLog) ──
- *
  * برای آمار ادمین: «X جستجو در ۲۴ ساعت گذشته» و «۵ عبارت پرجستجو».
  * نگهداری محدود: رکوردهای قدیمی‌تر از settings.search.logRetentionDays
  * (پیش‌فرض ۹۰ روز) در endpoint جستجو پاک‌سازی خودکار می‌شوند.
@@ -1279,15 +1598,25 @@ model ChatMessage {
  */
 model SearchLog {
   id          String   @id @default(cuid())
-  /** شناسه کاربر جستجوگر (اختیاری — مشتری لاگین یا null) */
+  /**
+   * شناسه کاربر جستجوگر (اختیاری — مشتری لاگین یا null)
+   */
   userId      String?
-  /** نقش کاربر در لحظه جستجو — CUSTOMER | SHOP | INSTALLER | ADMIN | GUEST */
+  /**
+   * نقش کاربر در لحظه جستجو — CUSTOMER | SHOP | INSTALLER | ADMIN | GUEST
+   */
   role        String?
-  /** متن نرمال‌نشده کوئری کاربر (عین ورودی — برای عبارات پرجستجو) */
+  /**
+   * متن نرمال‌نشده کوئری کاربر (عین ورودی — برای عبارات پرجستجو)
+   */
   query       String
-  /** all | installers | shops */
+  /**
+   * all | installers | shops
+   */
   type        String
-  /** تعداد نتایج برگشتی — برای تحلیل کیفیت موتور جستجو */
+  /**
+   * تعداد نتایج برگشتی — برای تحلیل کیفیت موتور جستجو
+   */
   resultCount Int
   createdAt   DateTime @default(now())
 
@@ -1297,37 +1626,47 @@ model SearchLog {
 
 /**
  * ── بیلد 020 — آگهی مشتری (CustomerPost) ──
- *
  * درخواست/نیاز مشتری با تگ‌های خدمات یا دسته فروشگاه — «وارونه بازار»:
  * مشتری اعلام می‌کند چه می‌خواهد و نصاب‌ها/فروشگاه‌ها از سرچ یکپارچه و
  * اعلان NEW_CUSTOMER_POST آن را می‌بینند.
- *
  * قوانین سخت (دستور مالک):
  * - تگ‌ها فقط از TRADES_REGISTRY (available=true) و SHOP_CATEGORIES_REGISTRY —
- *   کلید نامعتبر هرگز ذخیره نمی‌شود (اعتبارسنجی مشترک validateCustomerPostTags).
+ * کلید نامعتبر هرگز ذخیره نمی‌شود (اعتبارسنجی مشترک validateCustomerPostTags).
  * - tags و photos آرایه JSON هستند (Prisma SQLite از آرایه بومی پشتیبانی نمی‌کند).
  * - شماره تماس مشتری هرگز اینجا نیست — ارتباط فقط با چت امن بیلد ۰۱۸.
  */
 model CustomerPost {
-  id          String @id @default(cuid())
-  customerId  String
-  /** حداکثر ۱۴۰ کاراکتر (validateCustomerPostForm) */
-  title       String
-  /** حداکثر ۱۰۰۰ کاراکتر */
-  description String
-  /** JSON آرایه [{ type: 'trade'|'shopCategory', code }] — حداقل ۱، حداکثر ۵ تگ */
-  tags        String
-  /** بودجه اختیاری به تومان — null یعنی توافقی */
-  budget      Int?
-  /** JSON آرایه dataURL عکس‌های فشرده مشترک ۲۰۰KB — حداکثر settings.customerPosts.maxPhotosPerPost */
-  photos      String  @default("[]")
-  city        String
+  id           String    @id @default(cuid())
+  customerId   String
+  /**
+   * حداکثر ۱۴۰ کاراکتر (validateCustomerPostForm)
+   */
+  title        String
+  /**
+   * حداکثر ۱۰۰۰ کاراکتر
+   */
+  description  String
+  /**
+   * JSON آرایه [{ type: 'trade'|'shopCategory', code }] — حداقل ۱، حداکثر ۵ تگ
+   */
+  tags         String
+  /**
+   * بودجه اختیاری به تومان — null یعنی توافقی
+   */
+  budget       Int?
+  /**
+   * JSON آرایه dataURL عکس‌های فشرده مشترک ۲۰۰KB — حداکثر settings.customerPosts.maxPhotosPerPost
+   */
+  photos       String    @default("[]")
+  city         String
   neighborhood String?
-  /** OPEN | CLOSED | FULFILLED — فقط OPEN در جستجوی عمومی و لیست‌ها */
-  status      String  @default("OPEN")
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  closedAt    DateTime?
+  /**
+   * OPEN | CLOSED | FULFILLED — فقط OPEN در جستجوی عمومی و لیست‌ها
+   */
+  status       String    @default("OPEN")
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  closedAt     DateTime?
 
   customer User @relation("CustomerPostCustomer", fields: [customerId], references: [id], onDelete: Cascade)
 
@@ -1335,7 +1674,9 @@ model CustomerPost {
   @@index([status, createdAt])
 }
 
-/* ═══════════════ بیلد 021 — آمار خودکار (Telemetry) ═══════════════ */
+/**
+ * ═══════════════ بیلد 021 — آمار خودکار (Telemetry) ═══════════════
+ */
 
 /**
  * رویداد Telemetry — Append-Only؛ هیچ ویرایش/حذف دستی ندارد.
@@ -1346,23 +1687,41 @@ model CustomerPost {
  */
 model AppEvent {
   id         String   @id @default(cuid())
-  /** یکی از مقادیر APP_EVENT_TYPES */
+  /**
+   * یکی از مقادیر APP_EVENT_TYPES
+   */
   eventType  String
-  /** شناسه کاربر لاگین — null یعنی مهمان */
+  /**
+   * شناسه کاربر لاگین — null یعنی مهمان
+   */
   userId     String?
-  /** نقش کاربر در لحظه ثبت — CUSTOMER | INSTALLER | SHOP | ADMIN | GUEST */
+  /**
+   * نقش کاربر در لحظه ثبت — CUSTOMER | INSTALLER | SHOP | ADMIN | GUEST
+   */
   role       String?
-  /** sessionId کلاینت (وب: sessionStorage، موبایل: uuid سشن) */
+  /**
+   * sessionId کلاینت (وب: sessionStorage، موبایل: uuid سشن)
+   */
   sessionId  String?
-  /** WEB | ANDROID | IOS */
+  /**
+   * WEB | ANDROID | IOS
+   */
   platform   String
-  /** نسخه اپ هنگام ارسال — از APP_VERSION مشترک */
+  /**
+   * نسخه اپ هنگام ارسال — از APP_VERSION مشترک
+   */
   appVersion String?
-  /** شماره Build هنگام ارسال — از APP_BUILD مشترک */
+  /**
+   * شماره Build هنگام ارسال — از APP_BUILD مشترک
+   */
   appBuild   String?
-  /** شناسه یکتای دستگاه — وب: localStorage uuid، موبایل: AndroidId */
+  /**
+   * شناسه یکتای دستگاه — وب: localStorage uuid، موبایل: AndroidId
+   */
   deviceId   String?
-  /** JSON پارامترهای اضافی — مثلاً { path: '/panel/customer/home' } */
+  /**
+   * JSON پارامترهای اضافی — مثلاً { path: '/panel/customer/home' }
+   */
   metadata   String   @default("{}")
   createdAt  DateTime @default(now())
 
@@ -1380,19 +1739,25 @@ model AppEvent {
 model DeviceInstall {
   id          String   @id @default(cuid())
   deviceId    String   @unique
-  /** WEB | ANDROID | IOS */
+  /**
+   * WEB | ANDROID | IOS
+   */
   platform    String
   firstSeenAt DateTime @default(now())
   lastSeenAt  DateTime @default(now())
   appVersion  String?
   appBuild    String?
-  /** اگر کاربر لاگین بوده، آخرین کاربرِ همین دستگاه */
+  /**
+   * اگر کاربر لاگین بوده، آخرین کاربرِ همین دستگاه
+   */
   userId      String?
 
   @@index([platform, firstSeenAt])
 }
 
-/* ═══════════════ بیلد 021 — اعلان گروهی (Broadcast) ═══════════════ */
+/**
+ * ═══════════════ بیلد 021 — اعلان گروهی (Broadcast) ═══════════════
+ */
 
 /**
  * اعلان گروهی ادمین — از فرم چندمرحله‌ای پنل مدیریت ساخته می‌شود.
@@ -1405,28 +1770,50 @@ model BroadcastNotification {
   id              String    @id @default(cuid())
   title           String
   body            String
-  /** عکس اختیاری (dataURL فشرده مشترک یا URL) — سقف حجم از settings.broadcast.maxImageSizeKb */
+  /**
+   * عکس اختیاری (dataURL فشرده مشترک یا URL) — سقف حجم از settings.broadcast.maxImageSizeKb
+   */
   imageUrl        String?
-  /** EXTERNAL | SHOP | INSTALLER | POST | ORDER | NONE */
+  /**
+   * EXTERNAL | SHOP | INSTALLER | POST | ORDER | NONE
+   */
   linkType        String    @default("NONE")
-  /** شناسه مقصد (فروشگاه/نصاب/آگهی/سفارش) یا URL خارجی */
+  /**
+   * شناسه مقصد (فروشگاه/نصاب/آگهی/سفارش) یا URL خارجی
+   */
   linkTarget      String?
-  /** ALL | ROLE | CITY | TRADE | SHOP_CATEGORY | CUSTOM */
+  /**
+   * ALL | ROLE | CITY | TRADE | SHOP_CATEGORY | CUSTOM
+   */
   audienceType    String
-  /** JSON BroadcastAudiencePayload — { roles, cities, trades, shopCategories } */
+  /**
+   * JSON BroadcastAudiencePayload — { roles, cities, trades, shopCategories }
+   */
   audiencePayload String    @default("{}")
-  /** null = ارسال فوری */
+  /**
+   * null = ارسال فوری
+   */
   scheduledAt     DateTime?
   sentAt          DateTime?
-  /** DRAFT | SCHEDULED | SENDING | SENT | FAILED | CANCELLED */
+  /**
+   * DRAFT | SCHEDULED | SENDING | SENT | FAILED | CANCELLED
+   */
   status          String    @default("DRAFT")
-  /** تعداد مخاطب واقعی هنگام ارسال (snapshot) */
+  /**
+   * تعداد مخاطب واقعی هنگام ارسال (snapshot)
+   */
   recipientCount  Int       @default(0)
-  /** تعداد باز شدن (از NOTIFICATION_OPENED) */
+  /**
+   * تعداد باز شدن (از NOTIFICATION_OPENED)
+   */
   openedCount     Int       @default(0)
-  /** تعداد کلیک روی لینک اعلان */
+  /**
+   * تعداد کلیک روی لینک اعلان
+   */
   clickedCount    Int       @default(0)
-  /** ادمین سازنده */
+  /**
+   * ادمین سازنده
+   */
   creatorId       String
   createdAt       DateTime  @default(now())
 
@@ -1437,7 +1824,9 @@ model BroadcastNotification {
   @@index([creatorId, createdAt])
 }
 
-/* ═══════════════ بیلد 022 — بازار باسلامی: محصولات، تخفیف، سبد، اقلام سفارش ═══════════════ */
+/**
+ * ═══════════════ بیلد 022 — بازار باسلامی: محصولات، تخفیف، سبد، اقلام سفارش ═══════════════
+ */
 
 /**
  * محصول فروشگاه — هسته «پنل فروشگاه باسلامی».
@@ -1449,42 +1838,91 @@ model BroadcastNotification {
  * - isActive=false یا فروشگاه BLOCKED/غیرفعال → از ویترین عمومی حذف می‌شود
  */
 model Product {
-  id           String    @id @default(cuid())
-  /** مالک محصول — User نقش shop (شناسه User؛ نه ShopProfile) */
+  id           String @id @default(cuid())
+  /**
+   * مالک محصول — User نقش shop (شناسه User؛ نه ShopProfile)
+   */
   shopId       String
-  /** حداکثر ۱۴۰ کاراکتر */
+  /**
+   * حداکثر ۱۴۰ کاراکتر
+   */
   title        String
-  /** حداکثر ۲۰۰۰ کاراکتر */
+  /**
+   * حداکثر ۲۰۰۰ کاراکتر
+   */
   description  String
-  /** قیمت واحد به تومان — الزامی > 0 */
+  /**
+   * قیمت واحد به تومان — الزامی > 0
+   */
   price        Int
-  /** قیمت خط‌خورده نمایشی (باید > price) — «قیمت با تخفیف دائمی» */
+  /**
+   * قیمت خط‌خورده نمایشی (باید > price) — «قیمت با تخفیف دائمی»
+   */
   comparePrice Int?
-  /** موجودی انبار — >= 0؛ صفر = ناموجود */
-  stock        Int       @default(0)
-  /** کد کالای فروشگاه — یونیک به‌ازای هر فروشگاه؛ اختیاری */
+  /**
+   * [بیلد 022 → مهاجرت فقط] فیلد قدیمی — منبع حقیقت نیست؛ هیچ مسیری نمی‌خواند/نمی‌نویسد (بیلد 024)
+   */
+  stock        Int    @default(0)
+
+  // ── بیلد 024 — انبار اختیاری ──
+  /**
+   * /** ردیابی موجودی این محصول — فقط وقتی inventoryEnabled فروشگاه روشن است معنا دارد
+   */
+  trackStock         Boolean             @default(false)
+  /**
+   * قلم انبار این محصول (حداکثر یکی)
+   */
+  inventoryItem      InventoryItem?      @relation("InventoryProduct")
+  /**
+   * حرکات کاردکس این محصول
+   */
+  inventoryMovements InventoryMovement[] @relation("InventoryMovementProduct")
+  /**
+   * رزروهای فعال/تاریخی این محصول
+   */
+  stockReservations  StockReservation[]  @relation("StockReservationProduct")
+
+  /**
+   * کد کالای فروشگاه — یونیک به‌ازای هر فروشگاه؛ اختیاری
+   */
   sku          String?
-  /** JSON آرایه URL عکس‌ها — حداقل ۱ */
+  /**
+   * JSON آرایه URL عکس‌ها — حداقل ۱
+   */
   photos       String
-  /** کلید دسته از SHOP_CATEGORIES_REGISTRY */
+  /**
+   * کلید دسته از SHOP_CATEGORIES_REGISTRY
+   */
   categoryCode String
-  /** JSON آرایه تگ اختیاری — حداکثر ۵ */
+  /**
+   * JSON آرایه تگ اختیاری — حداکثر ۵
+   */
   tags         String    @default("[]")
-  /** غیرفعال → از ویترین و خرید حذف */
+  /**
+   * غیرفعال → از ویترین و خرید حذف
+   */
   isActive     Boolean   @default(true)
-  /** محصول ویژه ویترین — سقف از تنظیمات */
+  /**
+   * محصول ویژه ویترین — سقف از تنظیمات
+   */
   isFeatured   Boolean   @default(false)
-  /** شمارنده بازدید (aggregate batch) */
+  /**
+   * شمارنده بازدید (aggregate batch)
+   */
   viewsCount   Int       @default(0)
-  /** تعداد فروش موفق (سفارش COMPLETED) */
+  /**
+   * تعداد فروش موفق (سفارش COMPLETED)
+   */
   salesCount   Int       @default(0)
-  /** حذف نرم — اسنپ‌شات سفارش‌ها حفظ می‌شود */
+  /**
+   * حذف نرم — اسنپ‌شات سفارش‌ها حفظ می‌شود
+   */
   deletedAt    DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  shop      User       @relation("ProductShop", fields: [shopId], references: [id], onDelete: Cascade)
-  cartItems CartItem[] @relation("CartItemProduct")
+  shop       User        @relation("ProductShop", fields: [shopId], references: [id], onDelete: Cascade)
+  cartItems  CartItem[]  @relation("CartItemProduct")
   orderItems OrderItem[] @relation("OrderItemProduct")
 
   @@unique([shopId, sku])
@@ -1504,23 +1942,41 @@ model Product {
 model Discount {
   id         String    @id @default(cuid())
   shopId     String
-  /** عنوان نمایشی به مشتری — حداکثر ۶۰ کاراکتر */
+  /**
+   * عنوان نمایشی به مشتری — حداکثر ۶۰ کاراکتر
+   */
   title      String
-  /** PERCENTAGE | FIXED */
+  /**
+   * PERCENTAGE | FIXED
+   */
   type       String
-  /** درصد یا مبلغ تومان — بازه با settings.product.maxDiscountPercent */
+  /**
+   * درصد یا مبلغ تومان — بازه با settings.product.maxDiscountPercent
+   */
   value      Int
-  /** کد کوپن — یونیک به‌ازای فروشگاه؛ حداکثر ۱۶ (A-Z0-9)؛ فقط وقتی isCoupon */
+  /**
+   * کد کوپن — یونیک به‌ازای فروشگاه؛ حداکثر ۱۶ (A-Z0-9)؛ فقط وقتی isCoupon
+   */
   code       String?
-  /** false = خودکار روی محصولات | true = نیاز به واردکردن کد در چک‌اوت */
+  /**
+   * false = خودکار روی محصولات | true = نیاز به واردکردن کد در چک‌اوت
+   */
   isCoupon   Boolean   @default(false)
-  /** ALL | SELECTED */
+  /**
+   * ALL | SELECTED
+   */
   appliesTo  String    @default("ALL")
-  /** JSON آرایه productId — فقط وقتی SELECTED؛ همه باید متعلق به همین فروشگاه باشند */
+  /**
+   * JSON آرایه productId — فقط وقتی SELECTED؛ همه باید متعلق به همین فروشگاه باشند
+   */
   productIds String?
-  /** حداقل مبلغ خرید (قبل از تخفیف) برای اعمال */
+  /**
+   * حداقل مبلغ خرید (قبل از تخفیف) برای اعمال
+   */
   minSpend   Int?
-  /** حداکثر تعداد استفاده — null = نامحدود */
+  /**
+   * حداکثر تعداد استفاده — null = نامحدود
+   */
   maxUses    Int?
   usedCount  Int       @default(0)
   validFrom  DateTime?
@@ -1545,7 +2001,9 @@ model CartItem {
   id         String   @id @default(cuid())
   customerId String
   productId  String
-  /** ۱ تا settings.cart.maxQuantityPerItem */
+  /**
+   * ۱ تا settings.cart.maxQuantityPerItem
+   */
   quantity   Int      @default(1)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
@@ -1564,27 +2022,44 @@ model CartItem {
  * فقط برای سفارش‌های orderType=PRODUCT.
  */
 model OrderItem {
-  id                      String   @id @default(cuid())
-  orderId                 String
-  /** ارجاع محصول — اگر محصول به‌صورت واقعی حذف شد، null می‌شود؛ اسنپ‌شات حفظ است */
-  productId               String?
-  /** عنوان محصول در لحظه ثبت */
-  productTitle            String
-  /** عکس اصلی محصول در لحظه ثبت (URL) */
-  productPhoto            String
-  /** قیمت واحد پایه هنگام ثبت */
-  unitPrice               Int
-  /** قیمت واحد پس از بهترین تخفیف */
-  unitPriceAfterDiscount  Int
-  quantity                Int
-  /** unitPriceAfterDiscount × quantity */
-  lineTotal               Int
-  /** تخفیف اعمال‌شده روی این قلم (اختیاری) */
-  discountId              String?
-  createdAt               DateTime @default(now())
+  id                     String   @id @default(cuid())
+  orderId                String
+  /**
+   * ارجاع محصول — اگر محصول به‌صورت واقعی حذف شد، null می‌شود؛ اسنپ‌شات حفظ است
+   */
+  productId              String?
+  /**
+   * عنوان محصول در لحظه ثبت
+   */
+  productTitle           String
+  /**
+   * عکس اصلی محصول در لحظه ثبت (URL)
+   */
+  productPhoto           String
+  /**
+   * قیمت واحد پایه هنگام ثبت
+   */
+  unitPrice              Int
+  /**
+   * قیمت واحد پس از بهترین تخفیف
+   */
+  unitPriceAfterDiscount Int
+  quantity               Int
+  /**
+   * unitPriceAfterDiscount × quantity
+   */
+  lineTotal              Int
+  /**
+   * تخفیف اعمال‌شده روی این قلم (اختیاری)
+   */
+  discountId             String?
+  createdAt              DateTime @default(now())
 
-  order   Order   @relation("OrderItemOrder", fields: [orderId], references: [id], onDelete: Cascade)
+  order   Order    @relation("OrderItemOrder", fields: [orderId], references: [id], onDelete: Cascade)
   product Product? @relation("OrderItemProduct", fields: [productId], references: [id], onDelete: SetNull)
+
+  // ── بیلد 024 — رزرو این قلم سفارش (حداکثر یکی) ──
+  stockReservation StockReservation? @relation("StockReservationOrderItem")
 
   @@index([orderId])
   @@index([productId])

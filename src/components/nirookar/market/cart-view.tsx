@@ -673,7 +673,7 @@ export function CartView({ className }: CartViewProps) {
                         <button
                           type="button"
                           onClick={() => void handleChangeQuantity(item.id, item.quantity + 1)}
-                          disabled={item.quantity >= Math.min(item.stock, cart.limits.maxQuantityPerItem)}
+                          disabled={item.maxQuantity != null ? item.quantity >= Math.min(item.maxQuantity, cart.limits.maxQuantityPerItem) : item.quantity >= cart.limits.maxQuantityPerItem}
                           aria-label="افزایش تعداد"
                           className="flex size-10 items-center justify-center rounded-xl border border-brand-teal/40 bg-brand-teal-light text-brand-teal transition-colors hover:bg-brand-teal/20 disabled:opacity-40"
                         >
@@ -691,8 +691,8 @@ export function CartView({ className }: CartViewProps) {
                         >
                           <Minus className="size-4" aria-hidden="true" />
                         </button>
-                        {item.quantity >= item.stock ? (
-                          <span className="text-[10px] font-bold text-amber-600">حد موجودی</span>
+                        {item.availabilityStatus === "LOW_STOCK" ? (
+                          <span className="text-[10px] font-bold text-amber-600">{item.availabilityLabel}</span>
                         ) : null}
                       </div>
                       <span className="text-[13px] font-black text-brand-navy">

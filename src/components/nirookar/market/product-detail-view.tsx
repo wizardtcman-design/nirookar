@@ -167,7 +167,16 @@ export function ProductDetailView({ productId: productIdProp, shopUserId: shopUs
   const { product, shop, similar, bnpl } = detail;
   const photos = product.photos.length > 0 ? product.photos : [null];
   const activePhoto = photos[Math.min(photoIndex, photos.length - 1)] ?? null;
-  const maxQuantity = Math.max(1, Math.min(product.stock, MAX_QUANTITY_HARD_CAP));
+  /* بیلد 024 — سقف انتخاب از helper مشترک: نامحدود = سقف عمومی سفارش؛ انباردار = قابل فروش */
+  const purchasable = product.purchasable;
+  const availabilityMax = product.availability.maxQuantity;
+  const maxQuantity = Math.max(
+    1,
+    Math.min(
+      availabilityMax != null ? Math.max(availabilityMax, quantity) : MAX_QUANTITY_HARD_CAP,
+      MAX_QUANTITY_HARD_CAP,
+    ),
+  );
   const hasAutoDiscount = product.discountAmount > 0;
   const finalPrice = hasAutoDiscount ? product.priceAfterDiscount : product.price;
   const hasCompare = product.comparePrice != null && product.comparePrice > product.price;
@@ -293,14 +302,19 @@ export function ProductDetailView({ productId: productIdProp, shopUserId: shopUs
           ) : null}
         </div>
 
-        <p
-          className={cn(
-            "text-[13px] font-extrabold",
-            product.inStock ? "text-emerald-700" : "text-rose-600",
-          )}
-        >
-          {product.inStock ? `✅ موجود در انبار (${toPersianDigits(product.stock)} عدد)` : "❌ ناموجود"}
-        </p>
+        {/* بیلد 024 — بج وضعیت فقط برای کالای انباردار؛ نامحدود بدون بج موجودی */}
+        {product.availability.status !== "UNLIMITED" ? (
+          <p
+            className={cn(
+              "text-[13px] font-extrabold",
+              product.availability.status === "OUT_OF_STOCK" && "text-rose-600",
+              product.availability.status === "LOW_STOCK" && "text-amber-700",
+              product.availability.status === "IN_STOCK" && "text-emerald-700",
+            )}
+          >
+            {product.availability.status === "OUT_OF_STOCK" ? "❌ این کالا فعلاً موجود نیست" : product.availability.label}
+          </p>
+        ) : null}
 
         {/* استپر تعداد */}
         <div className="flex flex-wrap items-center gap-3">
@@ -308,7 +322,7 @@ export function ProductDetailView({ productId: productIdProp, shopUserId: shopUs
             <button
               type="button"
               onClick={() => setQuantity((previous) => Math.min(maxQuantity, previous + 1))}
-              disabled={!product.inStock || quantity >= maxQuantity}
+              disabled={!purchasable || quantity >= maxQuantity}
               aria-label="افزایش تعداد"
               className="flex size-11 items-center justify-center rounded-xl border border-brand-teal/40 bg-brand-teal-light text-brand-teal transition-colors hover:bg-brand-teal/20 disabled:opacity-40"
             >
@@ -320,21 +334,21 @@ export function ProductDetailView({ productId: productIdProp, shopUserId: shopUs
             <button
               type="button"
               onClick={() => setQuantity((previous) => Math.max(1, previous - 1))}
-              disabled={!product.inStock || quantity <= 1}
+              disabled={!purchasable || quantity <= 1}
               aria-label="کاهش تعداد"
               className="flex size-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 disabled:opacity-40"
             >
               <Minus className="size-4.5" aria-hidden="true" />
             </button>
           </div>
-          {!product.inStock ? (
-            <span className="text-[11.5px] font-bold text-rose-500">این محصول فعلاً موجود نیست.</span>
+          {!purchasable ? (
+            <span className="text-[11.5px] font-bold text-rose-500">این کالا فعلاً موجود نیست — بعداً سر بزنید.</span>
           ) : (
             <span className="text-[11px] text-slate-400">حداکثر {toPersianDigits(maxQuantity)} عدد در هر سفارش</span>
           )}
         </div>
 
-        {product.inStock ? (
+        {purchasable ? (
           added ? (
             <div className="space-y-2">
               <div className="flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 text-[13px] font-extrabold text-emerald-700">

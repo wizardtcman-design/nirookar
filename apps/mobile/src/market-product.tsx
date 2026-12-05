@@ -35,8 +35,13 @@ export interface PublicProductCardData {
   price: number;
   comparePrice: number | null;
   photoCover: string | null;
-  stock: number;
-  inStock?: boolean;
+  /** بیلد 024 — وضعیت از helper مشترک هسته؛ فیلد قدیمی stock حذف شد */
+  availability?: {
+    status: "UNLIMITED" | "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
+    available: number | null;
+    label: string;
+  };
+  purchasable?: boolean;
   salesCount?: number;
   categoryCode?: string;
   categoryTitle?: string;
@@ -57,8 +62,13 @@ interface ProductDetailResponse {
     priceAfterDiscount: number;
     photos: string[];
     tags: string[];
-    stock: number;
-    inStock: boolean;
+    availability: {
+      status: "UNLIMITED" | "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
+      available: number | null;
+      label: string;
+      maxQuantity: number | null;
+    };
+    purchasable: boolean;
     salesCount: number;
     viewsCount: number;
     categoryCode: string;
@@ -96,7 +106,9 @@ export function MarketProductCard({
   /** عرض کارت — برای اسکرول افقی؛ undefined یعنی نصف عرض (گرید دوستونی) */
   width?: number;
 }) {
-  const outOfStock = product.inStock === false || product.stock <= 0;
+  /* بیلد 024 — قانون طلایی: کالای نامحدود هیچ بج موجودی ندارد؛ بج فقط برای انباردار */
+  const availability = product.availability ?? null;
+  const outOfStock = availability ? availability.status === "OUT_OF_STOCK" : false;
   const hasCompare = product.comparePrice !== null && (product.comparePrice ?? 0) > product.price;
   return (
     <Pressable
@@ -136,8 +148,8 @@ export function MarketProductCard({
         <Text style={styles.cardPriceUnit}>تومان</Text>
         {hasCompare ? <Text style={styles.cardCompare}>{priceNumber(product.comparePrice ?? 0)}</Text> : null}
       </View>
-      {!outOfStock && product.stock > 0 && product.stock <= 5 ? (
-        <Text style={styles.cardLowStock}>موجودی کم ({toPersianDigits(product.stock)} عدد)</Text>
+      {availability && availability.status === "LOW_STOCK" ? (
+        <Text style={styles.cardLowStock}>{availability.label}</Text>
       ) : null}
     </Pressable>
   );
@@ -439,9 +451,20 @@ export function MarketProductDetail({
         </View>
 
         <View style={styles.metaRow}>
-          <Text style={product.inStock ? styles.stockOk : styles.stockOut}>
-            {product.inStock ? `✅ موجود (${toPersianDigits(product.stock)} عدد)` : "❌ ناموجود"}
-          </Text>
+          {/* بیلد 024 — بج وضعیت فقط برای کالای انباردار */}
+          {product.availability.status !== "UNLIMITED" ? (
+            <Text
+              style={
+                product.availability.status === "OUT_OF_STOCK"
+                  ? styles.stockOut
+                  : product.availability.status === "LOW_STOCK"
+                    ? { fontSize: 11.5, fontWeight: "900", color: COLORS.amberText }
+                    : styles.stockOk
+              }
+            >
+              {product.availability.status === "OUT_OF_STOCK" ? "❌ این کالا فعلاً موجود نیست" : product.availability.label}
+            </Text>
+          ) : null}
           <Text style={styles.metaItem}>👁️ {toPersianDigits(product.viewsCount)} بازدید</Text>
           <Text style={styles.metaItem}>🛒 {toPersianDigits(product.salesCount)} فروش</Text>
         </View>
@@ -487,7 +510,7 @@ export function MarketProductDetail({
 
       {/* ── افزودن به سبد ── */}
       <View style={styles.cartCard}>
-        {product.inStock ? (
+        {product.purchasable ? (
           <>
             <View style={styles.stepperRow}>
               <Text style={styles.stepperLabel}>تعداد:</Text>
@@ -503,7 +526,7 @@ export function MarketProductDetail({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="افزایش تعداد"
-                onPress={() => setQuantity((value) => Math.min(product.stock, value + 1))}
+                onPress={() => setQuantity((value) => Math.min(product.availability.maxQuantity ?? 99, value + 1))}
                 style={styles.stepperButton}
               >
                 <Ionicons name="add" size={16} color={COLORS.navy} />

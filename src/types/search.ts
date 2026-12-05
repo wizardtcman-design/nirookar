@@ -177,13 +177,21 @@ export interface ShopPublicProfileResponse {
   /** بیلد ۰۲۲ — ویترین محصولات واقعی (از 0.1.12 به بعد) */
   upcomingProducts: boolean;
   productsTotal: number;
+  /** بیلد 024 — بج اختیاری «📦 موجودی به‌روز» فقط وقتی انبار فروشگاه روشن است */
+  inventoryBadge?: boolean;
   featuredProducts: {
     id: string;
     title: string;
     price: number;
     comparePrice: number | null;
     photoCover: string | null;
-    stock: number;
+    /** بیلد 024 — وضعیت از helper مشترک؛ فیلد قدیمی stock حذف شد */
+    availability: {
+      status: "UNLIMITED" | "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
+      available: number | null;
+      label: string;
+    };
+    purchasable: boolean;
   }[];
   /** کدهای دسته‌های استفاده‌شده در محصولات این فروشگاه */
   categoriesUsed: string[];

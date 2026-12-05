@@ -34,6 +34,7 @@ import type { AdminRole } from "@shared/admin-rbac";
 import { roleHasPermission } from "@shared/admin-rbac";
 import { toPersianDigits } from "@shared/installer-catalog";
 
+import { PackageX, Warehouse, TimerReset } from "lucide-react";
 import { LiveBadge, StatusChip } from "@/components/admin/parts";
 import { formatToman } from "@/components/nirookar/orders/order-bits";
 import {
@@ -44,6 +45,7 @@ import {
   type AnalyticsSeriesPoint,
 } from "@/services/admin-api";
 import { fetchAdminFinanceOverview, type AdminFinanceOverview } from "@/services/wallet-api";
+import type { AdminInventoryOverviewData } from "@/services/admin-api";
 import { cn } from "@/lib/utils";
 
 /**
@@ -225,6 +227,26 @@ export function OverviewSection({ role }: OverviewSectionProps) {
       cancelled = true;
     };
   }, [canViewFinance]);
+
+  /* بیلد 024 — کارت‌های انبار داشبورد ادمین؛ فقط با مجوز shops.view (بی‌صدا) */
+  const canViewShops = roleHasPermission(role, "shops.view");
+  const [inventoryOverview, setInventoryOverview] = useState<AdminInventoryOverviewData | null>(null);
+  useEffect(() => {
+    if (!canViewShops) return;
+    let cancelled = false;
+    import("@/services/admin-api").then(({ fetchAdminInventoryOverview }) => {
+      fetchAdminInventoryOverview()
+        .then((result) => {
+          if (!cancelled) setInventoryOverview(result);
+        })
+        .catch(() => {
+          if (!cancelled) setInventoryOverview(null);
+        });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [canViewShops]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -617,6 +639,54 @@ export function OverviewSection({ role }: OverviewSectionProps) {
               label="درخواست‌های تسویه در انتظار"
               value={`${toPersianDigits(finance.kpi.pendingWithdrawalsCount)} درخواست`}
               sub={formatToman(finance.kpi.pendingWithdrawalsAmount)}
+            />
+          </div>
+        </section>
+      ) : null}
+
+      {/* بیلد 024 — گروه انبار: ۴ کارت KPI واقعی (فقط با مجوز shops.view) */}
+      {inventoryOverview ? (
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-sm font-extrabold text-brand-navy">
+              <Warehouse className="size-4 text-teal-600" aria-hidden="true" />
+              انبار و موجودی (اختیاری فروشگاه‌ها)
+            </h2>
+            <a
+              href="/api/admin/inventory/export"
+              className="text-[11px] font-bold text-brand-teal-dark transition-colors hover:text-brand-navy hover:underline"
+            >
+              گزارش CSV کم‌موجود/ناموجود
+            </a>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <FinanceKpiCard
+              icon={Boxes}
+              tone="teal"
+              label="SKU انباردار"
+              value={toPersianDigits(inventoryOverview.kpi.trackedSkus)}
+              sub={`${toPersianDigits(inventoryOverview.kpi.inventoryEnabledShops)} فروشگاه انباردار`}
+            />
+            <FinanceKpiCard
+              icon={PackageX}
+              tone="amber"
+              label="کم‌موجود"
+              value={toPersianDigits(inventoryOverview.kpi.lowStock)}
+              sub="زیر آستانه هشدار"
+            />
+            <FinanceKpiCard
+              icon={PackageX}
+              tone="amber"
+              label="ناموجود"
+              value={toPersianDigits(inventoryOverview.kpi.outOfStock)}
+              sub="قابل فروش صفر"
+            />
+            <FinanceKpiCard
+              icon={TimerReset}
+              tone="emerald"
+              label="رزرو فعال"
+              value={toPersianDigits(inventoryOverview.kpi.activeReservations)}
+              sub="در انتظار پرداخت"
             />
           </div>
         </section>

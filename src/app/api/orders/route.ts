@@ -15,6 +15,13 @@ import { db } from "@/lib/db";
 import { writeAudit } from "@/server/audit";
 import { appendOrderEvent, createUniqueOrderNumber, installerTrades, loadPlatformSettings } from "@/server/orders";
 import { getSessionUser } from "@/server/session";
+import {
+  availabilityFor,
+  createReservationsForOrderItems,
+  reserveStockForCheckout,
+  sweepExpiredReservations,
+  InsufficientStockError,
+} from "@/server/inventory";
 
 /**
  * POST /api/orders — ثبت سفارش جدید توسط مشتری (بیلد 015 — گام ۵).
@@ -359,10 +366,18 @@ async function createProductOrder(
   const productIds = [...quantityByProduct.keys()];
   const products = await db.product.findMany({
     where: { id: { in: productIds }, shopId, isActive: true, deletedAt: null },
+    include: {
+      shop: { select: { shopProfile: { select: { inventoryEnabled: true } } } },
+      inventoryItem: { select: { onHand: true, reserved: true, lowStockThreshold: true } },
+    },
   });
   if (products.length !== productIds.length) {
     return NextResponse.json({ ok: false, error: "برخی محصولات در دسترس نیستند — سبد را به‌روزرسانی کنید." }, { status: 400 });
   }
+
+  /* بیلد 024 — lazy sweep انقضای رزروها در ابتدای چک‌اوت (بدون cron) */
+  await sweepExpiredReservations();
+
   for (const product of products) {
     const wanted = quantityByProduct.get(product.id) ?? 0;
     if (wanted > settings.cart.maxQuantityPerItem) {
@@ -371,9 +386,36 @@ async function createProductOrder(
         { status: 409 },
       );
     }
-    if (wanted > product.stock) {
+    /* بیلد 024 — قانون طلایی: فقط کالای انباردار سقف دارد؛ بقیه نامحدود */
+    const availability = availabilityFor(
+      {
+        trackStock: product.trackStock,
+        shopInventoryEnabled: product.shop?.shopProfile?.inventoryEnabled ?? false,
+        onHand: product.inventoryItem?.onHand,
+        reserved: product.inventoryItem?.reserved,
+        lowStockThreshold: product.inventoryItem?.lowStockThreshold,
+      },
+      settings,
+    );
+    if (availability.status === "OUT_OF_STOCK") {
       return NextResponse.json(
-        { ok: false, error: `موجودی «${product.title}» کافی نیست — فقط ${product.stock.toLocaleString("fa-IR")} عدد موجود است.` },
+        {
+          ok: false,
+          code: "INSUFFICIENT_STOCK",
+          items: [{ productId: product.id, title: product.title, requested: wanted, available: 0 }],
+          error: `«${product.title}» فعلاً موجود نیست — این کالا را از سبد حذف کنید.`,
+        },
+        { status: 409 },
+      );
+    }
+    if (availability.available !== undefined && wanted > availability.available) {
+      return NextResponse.json(
+        {
+          ok: false,
+          code: "INSUFFICIENT_STOCK",
+          items: [{ productId: product.id, title: product.title, requested: wanted, available: availability.available }],
+          error: `موجودی «${product.title}» کافی نیست — تنها ${availability.available.toLocaleString("fa-IR")} عدد قابل فروش است.`,
+        },
         { status: 409 },
       );
     }
@@ -434,18 +476,21 @@ async function createProductOrder(
 
   const orderNumber = await createUniqueOrderNumber();
 
-  /* تراکنش اتمی — Race Condition: بازچک موجودی داخل تراکنش */
+  /* تراکنش اتمی — Race Condition: رزرو موجودی داخل تراکنش */
   let order!: { id: string; orderNumber: string };
   try {
     order = await db.$transaction(async (tx) => {
-      /* دوباره چک موجودی و بازه تخفیف داخل تراکنش */
-      for (const product of products) {
-        const fresh = await tx.product.findUnique({ where: { id: product.id }, select: { stock: true, isActive: true, deletedAt: true } });
-        const wanted = quantityByProduct.get(product.id) ?? 0;
-        if (!fresh || !fresh.isActive || fresh.deletedAt || fresh.stock < wanted) {
-          throw new CheckoutError(`موجودی «${product.title}» کافی نیست — سبد را به‌روزرسانی کنید.`);
-        }
-      }
+      const createdItemIds: { id: string; productId: string; quantity: number; productTitle: string }[] = [];
+      /* بیلد 024 — بازچک داخل تراکنش: فقط اعتبار تخفیف؛ موجودی با رزرو قفل می‌شود */
+      await reserveStockForCheckout(
+        tx,
+        [...quantityByProduct.entries()].map(([productId, quantity]) => ({
+          productId,
+          quantity,
+          title: products.find((p) => p.id === productId)?.title ?? "کالا",
+        })),
+        settings,
+      );
       for (const applied of engine.appliedDiscounts) {
         const fresh = await tx.discount.findUnique({ where: { id: applied.discountId }, select: { isActive: true, validTo: true, usedCount: true, maxUses: true } });
         if (
@@ -501,7 +546,7 @@ async function createProductOrder(
         } catch {
           photos = [];
         }
-        await tx.orderItem.create({
+        const createdItem = await tx.orderItem.create({
           data: {
             orderId: created.id,
             productId: product.id,
@@ -514,12 +559,26 @@ async function createProductOrder(
             discountId: engine.appliedDiscounts.find((a) => a.productId === product.id)?.discountId ?? null,
           },
         });
-        /* کاهش موجودی در همان تراکنش */
-        await tx.product.update({
-          where: { id: product.id },
-          data: { stock: { decrement: wanted } },
+        /* بیلد 024 — فیلد قدیمی stock دیگر نوشته نمی‌شود (مهاجرت فقط) */
+        createdItemIds.push({
+          id: createdItem.id,
+          productId: product.id,
+          quantity: wanted,
+          productTitle: product.title,
         });
       }
+      /* بیلد 024 — رزرو موجودی کالاهای انباردار (قفل واقعی داخل تراکنش) */
+      await createReservationsForOrderItems(
+        tx,
+        { id: created.id, shopId: created.shopId },
+        createdItemIds.map((item) => ({
+          id: item.id,
+          productId: item.productId,
+          quantity: item.quantity,
+          productTitle: item.productTitle,
+        })),
+        settings,
+      );
 
       /* افزایش شمارنده استفاده تخفیف‌ها (فقط سهمیه‌دار) */
       const usedDiscountIds = [...new Set(engine.appliedDiscounts.map((a) => a.discountId))];
@@ -554,6 +613,18 @@ async function createProductOrder(
   } catch (error) {
     if (error instanceof CheckoutError) {
       return NextResponse.json({ ok: false, error: error.message }, { status: 409 });
+    }
+    if (error instanceof InsufficientStockError) {
+      /* بیلد 024 — 409 با بدنهٔ استاندارد INSUFFICIENT_STOCK */
+      return NextResponse.json(
+        {
+          ok: false,
+          code: "INSUFFICIENT_STOCK",
+          items: error.items,
+          error: "موجودی برخی کالاها تغییر کرد — سبد خرید را به‌روزرسانی کنید.",
+        },
+        { status: 409 },
+      );
     }
     console.error("[orders] product checkout failed:", error);
     return NextResponse.json({ ok: false, error: "ثبت سفارش ناموفق بود — دوباره تلاش کنید." }, { status: 500 });

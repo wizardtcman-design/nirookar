@@ -108,6 +108,10 @@ export function SettingsSection({ role }: { role: AdminRole }) {
   function patchShopRevenueModel(update: Partial<PlatformSettings["shopRevenueModel"]>) {
     setSettings((prev) => (prev ? { ...prev, shopRevenueModel: { ...prev.shopRevenueModel, ...update } } : prev));
   }
+  /* بیلد 024 — patch تودرتوی انبار اختیاری فروشگاه */
+  function patchShopInventory(update: Partial<PlatformSettings["shopInventory"]>) {
+    setSettings((prev) => (prev ? { ...prev, shopInventory: { ...prev.shopInventory, ...update } } : prev));
+  }
   function patchBlendingWeights(update: Partial<PlatformSettings["search"]["blendingWeights"]>) {
     setSettings((prev) =>
       prev ? { ...prev, search: { ...prev.search, blendingWeights: { ...prev.search.blendingWeights, ...update } } } : prev,
@@ -956,7 +960,131 @@ export function SettingsSection({ role }: { role: AdminRole }) {
         </div>
       </SettingsCard>
 
-      {/* ── بیلد ۰۱۹ — زیرساخت جستجو: بازسازی ایندکس ── */}
+      {/* ── بیلد 024 — فروشگاه و انبار (انبار اختیاری) ── */}
+      <SettingsCard title="🏪 فروشگاه و انبار (بیلد ۰۲۴)" live>
+        <p className="mb-3 rounded-xl bg-slate-50 p-3 text-[11px] leading-5 text-slate-500">
+          قانون طلایی: ویترین، سبد خرید و فروش آنلاین برای همهٔ فروشگاه‌ها یکسان است — انبار ابزار اختیاری پشت‌صحنه است.
+          خاموش‌کردن کلید سراسری داده‌های انبار را پاک نمی‌کند؛ فقط انبار را پنهان و خرید را بدون محدودیت می‌کند.
+        </p>
+        <div className="space-y-2">
+          <ToggleRow
+            id="shop-inventory-enabled"
+            label="انبار فروشگاه‌ها فعال باشد (کلید سراسری)"
+            checked={settings.shopInventory.enabled}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchShopInventory({ enabled: checked })}
+          />
+          <ToggleRow
+            id="shop-inventory-default-shop"
+            label="انبار فروشگاه‌های جدید به‌صورت پیش‌فرض روشن باشد"
+            checked={settings.shopInventory.defaultShopInventoryEnabled}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchShopInventory({ defaultShopInventoryEnabled: checked })}
+          />
+          <ToggleRow
+            id="shop-inventory-default-track"
+            label="محصولات جدید فروشگاه انباردار به‌صورت پیش‌فرض ردیابی شوند"
+            checked={settings.shopInventory.defaultTrackStock}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchShopInventory({ defaultTrackStock: checked })}
+          />
+          <ToggleRow
+            id="shop-inventory-low-count"
+            label="نمایش «تنها X عدد باقی مانده» به مشتری"
+            checked={settings.shopInventory.showLowStockCount}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchShopInventory({ showLowStockCount: checked })}
+          />
+          <ToggleRow
+            id="shop-inventory-reservation"
+            label="رزرو موجودی هنگام چک‌اوت (ضد فروش بیش از موجودی)"
+            checked={settings.shopInventory.reservationEnabled}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchShopInventory({ reservationEnabled: checked })}
+          />
+          <ToggleRow
+            id="shop-inventory-restock-cancel"
+            label="بازگشت موجودی هنگام لغو سفارش پرداخت‌شده"
+            checked={settings.shopInventory.restockOnCancel}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchShopInventory({ restockOnCancel: checked })}
+          />
+          <ToggleRow
+            id="shop-inventory-restock-return"
+            label="بازگشت موجودی هنگام تأیید مرجوعی توسط ادمین"
+            checked={settings.shopInventory.restockOnApprovedReturn}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchShopInventory({ restockOnApprovedReturn: checked })}
+          />
+          <ToggleRow
+            id="shop-inventory-negative"
+            label="اجازه موجودی منفی در اصلاح دستی (پیش‌فرض خاموش)"
+            checked={settings.shopInventory.allowNegativeStock}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchShopInventory({ allowNegativeStock: checked })}
+          />
+        </div>
+        <h3 className="mb-2 mt-5 text-[12.5px] font-black text-brand-navy">⚙️ آستانه‌ها و زمان‌ها</h3>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <NumberField
+            id="shop-inventory-default-threshold"
+            label="آستانه پیش‌فرض هشدار کم‌موجودی (۱ تا ۵۰۰)"
+            value={settings.shopInventory.defaultLowStockThreshold}
+            range={PLATFORM_SETTINGS_LIMITS.shopInventoryDefaultLowStockThreshold}
+            disabled={!canManage}
+            onChange={(value) => patchShopInventory({ defaultLowStockThreshold: value })}
+          />
+          <NumberField
+            id="shop-inventory-reservation-expiry"
+            label="عمر رزرو تا انقضا (دقیقه — ۵ تا ۱۴۴۰)"
+            value={settings.shopInventory.reservationExpiryMinutes}
+            range={PLATFORM_SETTINGS_LIMITS.shopInventoryReservationExpiryMinutes}
+            disabled={!canManage}
+            onChange={(value) => patchShopInventory({ reservationExpiryMinutes: value })}
+          />
+          <NumberField
+            id="shop-inventory-alert-throttle"
+            label="فاصله حداقلی هشدار LOW_STOCK (ساعت — ۱ تا ۱۶۸)"
+            value={settings.shopInventory.lowStockAlertThrottleHours}
+            range={PLATFORM_SETTINGS_LIMITS.shopInventoryLowStockAlertThrottleHours}
+            disabled={!canManage}
+            onChange={(value) => patchShopInventory({ lowStockAlertThrottleHours: value })}
+          />
+          <NumberField
+            id="shop-inventory-bulk-max"
+            label="سقف اقلام ورود گروهی (۱ تا ۲۰۰۰)"
+            value={settings.shopInventory.bulkAdjustMaxItems}
+            range={PLATFORM_SETTINGS_LIMITS.shopInventoryBulkAdjustMaxItems}
+            disabled={!canManage}
+            onChange={(value) => patchShopInventory({ bulkAdjustMaxItems: value })}
+          />
+          <NumberField
+            id="shop-inventory-retention"
+            label="نگه‌داری حرکات کاردکس (روز — ۰ = نامحدود)"
+            value={settings.shopInventory.movementRetentionDays}
+            range={PLATFORM_SETTINGS_LIMITS.shopInventoryMovementRetentionDays}
+            disabled={!canManage}
+            onChange={(value) => patchShopInventory({ movementRetentionDays: value })}
+          />
+          <div>
+            <Label htmlFor="shop-inventory-oob">رفتار کالای ناموجود در ویترین</Label>
+            <select
+              id="shop-inventory-oob"
+              value={settings.shopInventory.outOfStockBehavior}
+              disabled={!canManage}
+              onChange={(event) => patchShopInventory({ outOfStockBehavior: event.target.value as "SHOW_BADGE" | "HIDE_FROM_SHOWCASE" })}
+              className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-[13px] outline-none focus:border-brand-teal"
+            >
+              <option value="SHOW_BADGE">نمایش بج «ناموجود» (پیش‌فرض)</option>
+              <option value="HIDE_FROM_SHOWCASE">حذف از ویترین/جستجو (لینک مستقیم باز می‌ماند)</option>
+            </select>
+            <p className="mt-1 text-[10px] leading-4 text-slate-400">حذف از لیست عمومی — لینک مستقیم با پیام «ناموجود» باز می‌شود (نه ۴۰۴).</p>
+          </div>
+        </div>
+        <p className="mt-3 rounded-xl bg-slate-50 p-3 text-[11px] leading-5 text-slate-500">
+          وضعیت مهاجرت انبار از فیلد قدیمی بیلد ۰۲۲: {settings.shopInventory.inventoryMigrationDone ? "✅ انجام شده (idempotent)" : "⏳ در اولین اجرای reconcile انجام می‌شود"}
+        </p>
+      </SettingsCard>
       <SearchInfraCard disabled={!canManage} onChanged={() => void fetchAdminSettings().then((data) => setSettings(data.settings))} />
 
       {/* ── بیلد 016 — قانون ۲ ساعته اولویت فروشگاه ── */}

@@ -13,7 +13,8 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { PRODUCT_STOCK_STATUS_FA, productStockStatus, validateProductForm } from "@shared/shop-products";
+import { validateProductForm } from "@shared/shop-products";
+import { getProductAvailability } from "@shared/inventory-core";
 import { toPersianDigits } from "@shared/installer-catalog";
 import { getShopCategoryIcon, getShopCategoryLabel, SHOP_CATEGORIES_REGISTRY } from "@shared/shop-categories";
 import { persianDigitsToLatin } from "@shared/persian-normalize";
@@ -43,7 +44,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import {
   createShopProduct,
+  fetchShopInventorySettings,
   fetchShopProduct,
+  updateProductTracking,
   updateShopProduct,
   uploadShopProductPhoto,
   type ShopProductLimits,
@@ -83,14 +86,15 @@ function toIntOrNull(raw: string): number | null {
 
 const STEPS: readonly { number: number; label: string }[] = [
   { number: 1, label: "اطلاعات پایه" },
-  { number: 2, label: "قیمت و موجودی" },
+  { number: 2, label: "قیمت" },
   { number: 3, label: "عکس‌ها" },
   { number: 4, label: "بازبینی" },
 ];
 
 /**
  * فرم ثبت/ویرایش محصول — ۴ گام با نشانگر گام:
- * اطلاعات پایه → قیمت و موجودی → عکس‌ها (فشرده‌سازی + آپلود) → بازبینی و ثبت.
+ * اطلاعات پایه → قیمت → عکس‌ها (فشرده‌سازی + آپلود) → بازبینی و ثبت.
+ * بیلد 024 — فیلد قدیمی stock حذف شد؛ بخش «موجودی» با سوییچ ردیابی انبار جایگزین شد.
  */
 export function ProductFormModal({
   open,
@@ -111,10 +115,13 @@ export function ProductFormModal({
   const [categoryCode, setCategoryCode] = useState<string>(defaultCategoryCode);
   const [sku, setSku] = useState("");
 
-  // گام ۲ — قیمت و موجودی
+  // گام ۲ — قیمت (موجودی از انبار بیلد 024 مدیریت می‌شود)
   const [price, setPrice] = useState("");
   const [comparePrice, setComparePrice] = useState("");
-  const [stock, setStock] = useState("");
+  // بیلد 024 — بخش انبار: سوییچ ردیابی + آستانه اختصاصی
+  const [trackStock, setTrackStock] = useState(false);
+  const [trackThreshold, setTrackThreshold] = useState("");
+  const [shopInventoryActive, setShopInventoryActive] = useState<boolean | null>(null);
 
   // گام ۳ — عکس‌ها
   const [photos, setPhotos] = useState<PhotoEntry[]>([]);
@@ -128,6 +135,20 @@ export function ProductFormModal({
   /* بازنشانی و بارگذاری محصول در حال ویرایش */
   useEffect(() => {
     if (!open) return;
+    /* بیلد 024 — وضعیت انبار فروشگاه برای فعال/غیرفعال بودن سوییچ ردیابی */
+    fetchShopInventorySettings()
+      .then((settings) => {
+        setShopInventoryActive(settings.globalEnabled && settings.shopInventoryEnabled);
+        if (!productId) {
+          setTrackStock(false);
+          setTrackThreshold("");
+        }
+      })
+      .catch(() => setShopInventoryActive(false));
+  }, [open, productId]);
+
+  useEffect(() => {
+    if (!open) return;
     setStep(1);
     setFormError(null);
     setPhotoError(null);
@@ -137,7 +158,6 @@ export function ProductFormModal({
     setSku("");
     setPrice("");
     setComparePrice("");
-    setStock("");
     setIsFeatured(false);
     if (productId) {
       setCategoryCode(defaultCategoryCode);
@@ -150,9 +170,10 @@ export function ProductFormModal({
           setSku(product.sku ?? "");
           setPrice(String(product.price));
           setComparePrice(product.comparePrice ? String(product.comparePrice) : "");
-          setStock(String(product.stock));
           setPhotos(product.photos.map((url) => ({ url, sizeKb: null })));
           setIsFeatured(product.isFeatured);
+          setTrackStock(product.trackStock);
+          setTrackThreshold(product.availability.threshold != null ? String(product.availability.threshold) : "");
         })
         .catch((error: unknown) => {
           setFormError(error instanceof Error ? error.message : "خطا در خواندن محصول");
@@ -165,7 +186,6 @@ export function ProductFormModal({
 
   const priceInt = toIntOrNull(price);
   const comparePriceInt = toIntOrNull(comparePrice);
-  const stockInt = toIntOrNull(stock) ?? 0;
 
   /** اعتبارسنجی گام‌به‌گام — پیام‌های فارسی کوتاه */
   function validateStep(current: number): string | null {
@@ -184,7 +204,7 @@ export function ProductFormModal({
       if (comparePriceInt !== null && comparePriceInt > 0 && comparePriceInt <= priceInt) {
         return "قیمت خط‌خورده باید بیشتر از قیمت اصلی باشد.";
       }
-      if (stockInt < 0) return "موجودی باید عددی صفر یا بیشتر باشد.";
+      /* بیلد 024 — موجودی از انبار مدیریت می‌شود؛ اعتبارسنجی قدیمی stock حذف شد */
       return null;
     }
     if (current === 3) {
@@ -245,7 +265,7 @@ export function ProductFormModal({
         description,
         price: priceInt ?? 0,
         comparePrice: comparePriceInt,
-        stock: stockInt,
+        /* بیلد 024 — موجودی دیگر در فرم محصول نیست */
         sku: sku.trim() ? sku.trim() : null,
         photos: photos.map((p) => p.url),
         categoryCode,
@@ -264,13 +284,26 @@ export function ProductFormModal({
     }
     setSubmitting(true);
     try {
-      const payload = { ...validation.value, isFeatured };
+      const payload = { ...validation.value, isFeatured, trackStock: shopInventoryActive ? trackStock : undefined };
+      let savedId: string | null = productId;
       if (productId) {
         await updateShopProduct(productId, payload);
         toast.success("محصول به‌روزرسانی شد ✅");
       } else {
-        await createShopProduct(payload);
+        const created = await createShopProduct(payload);
+        savedId = created?.id ?? null;
         toast.success("محصول با موفقیت ثبت شد ✅");
+      }
+      /* بیلد 024 — ردیابی موجودی و آستانه اختصاصی از مسیر انبار (PATCH tracking) */
+      if (savedId && shopInventoryActive) {
+        try {
+          await updateProductTracking(savedId, {
+            trackStock,
+            lowStockThreshold: trackThreshold ? Math.max(1, toIntOrNull(trackThreshold) ?? 1) : null,
+          });
+        } catch {
+          /* محصول ثبت شد؛ تنظیم ردیابی بعداً از تب انبار ممکن است */
+        }
       }
       onOpenChange(false);
       onSaved();
@@ -281,8 +314,19 @@ export function ProductFormModal({
     }
   }
 
-  const stockLabel = PRODUCT_STOCK_STATUS_FA[productStockStatus(stockInt, limits.lowStockThreshold)];
-  const stockBadgeClass = STOCK_STATUS_BADGE_CLASS[productStockStatus(stockInt, limits.lowStockThreshold)];
+  /* بیلد 024 — برچسب وضعیت از helper مشترک هسته (وب و موبایل یکسان) */
+  const formAvailability = getProductAvailability({
+    inventoryEnabled: Boolean(shopInventoryActive),
+    trackStock,
+    onHand: null,
+    reserved: null,
+    lowStockThreshold: toIntOrNull(trackThreshold),
+    defaultThreshold: 0,
+  });
+  const stockLabel =
+    formAvailability.status === "UNLIMITED"
+      ? "نامحدود — بدون بج موجودی در ویترین"
+      : "انباردار — بج موجودی در ویترین";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -419,17 +463,45 @@ export function ProductFormModal({
                       : "اختیاری — برای نمایش «تخفیف» در ویترین؛ خالی = بدون تخفیف"
                   }
                 />
-                <AppTextField
-                  id="product-stock"
-                  name="product-stock"
-                  label="موجودی انبار *"
-                  value={stock}
-                  onChange={(value) => setStock(digitsOnly(value))}
-                  inputMode="numeric"
-                  placeholder="مثال: 12"
-                  dir="ltr"
-                  hint={`۰ یعنی ناموجود — آستانه «موجودی کم»: ${toPersianDigits(limits.lowStockThreshold)} عدد`}
-                />
+                {/* ── بیلد 024 — بخش موجودی (جایگزین فیلد قدیمی stock) ── */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <Label htmlFor="product-track-stock" className="text-[13px] font-bold text-brand-navy">
+                        ردیابی موجودی این کالا
+                      </Label>
+                      <p className="mt-0.5 text-[11px] leading-5 text-slate-500">
+                        {shopInventoryActive === null
+                          ? "در حال خواندن وضعیت انبار..."
+                          : shopInventoryActive
+                            ? "اگر ردیابی خاموش باشد، این محصول بدون محدودیت قابل خرید است"
+                            : "ابتدا مدیریت موجودی را از تب انبار فعال کنید"}
+                      </p>
+                    </div>
+                    <Switch
+                      id="product-track-stock"
+                      checked={trackStock}
+                      onCheckedChange={setTrackStock}
+                      disabled={shopInventoryActive !== true}
+                      aria-label="ردیابی موجودی این کالا"
+                    />
+                  </div>
+                  {trackStock && shopInventoryActive ? (
+                    <div className="mt-3">
+                      <AppTextField
+                        id="product-track-threshold"
+                        name="product-track-threshold"
+                        label="آستانه هشدار کم‌موجودی (اختیاری)"
+                        value={trackThreshold}
+                        onChange={(value) => setTrackThreshold(digitsOnly(value))}
+                        inputMode="numeric"
+                        placeholder="مثال: 5"
+                        dir="ltr"
+                        hint="خالی = آستانه پیش‌فرض فروشگاه"
+                      />
+                    </div>
+                  ) : null}
+                </div>
               </div>
             ) : null}
 
@@ -545,8 +617,8 @@ export function ProductFormModal({
                         <span className="text-[12px] text-slate-400 line-through">{moneyFa(comparePriceInt)}</span>
                       ) : null}
                     </div>
-                    <Badge variant="outline" className={cn("text-[10px] font-bold", stockBadgeClass)}>
-                      {stockLabel} — {countFa(stockInt)} عدد
+                    <Badge variant="outline" className="border-slate-200 text-[10px] font-bold text-slate-600">
+                      {stockLabel}
                     </Badge>
                   </div>
                 </div>

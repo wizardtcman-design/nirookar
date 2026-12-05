@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { loadPlatformSettings } from "@/server/installer-view";
 import type { PlatformSettings } from "@shared/platform-settings";
 import { refreshProductRowSafely } from "@/server/search-indexer";
-import { notify } from "@/server/escrow";
+/* بیلد 024 — notify به src/server/inventory.ts منتقل شد */
 
 /**
  * لایه سرور بازار باسلامی — بیلد 022.
@@ -16,7 +16,16 @@ import { notify } from "@/server/escrow";
 export interface ShopGuardOk {
   ok: true;
   session: { id: string; role: string; displayName: string };
-  profile: { id: string; userId: string; shopName: string; status: string; categoryCode: string };
+  profile: {
+    id: string;
+    userId: string;
+    shopName: string;
+    status: string;
+    categoryCode: string;
+    /* بیلد 024 — کلیدهای انبار اختیاری */
+    inventoryEnabled: boolean;
+    lowStockThresholdDefault: number | null;
+  };
   settings: PlatformSettings;
 }
 export interface ShopGuardFail {
@@ -42,7 +51,16 @@ export async function requireShopSession(): Promise<ShopGuardOk | ShopGuardFail>
   }
   const profile = await db.shopProfile.findUnique({
     where: { userId: session.id },
-    select: { id: true, userId: true, shopName: true, status: true, categoryCode: true },
+    select: {
+      id: true,
+      userId: true,
+      shopName: true,
+      status: true,
+      categoryCode: true,
+      /* بیلد 024 — کلیدهای انبار اختیاری */
+      inventoryEnabled: true,
+      lowStockThresholdDefault: true,
+    },
   });
   if (!profile) {
     return {
@@ -67,38 +85,7 @@ export function shopActiveGuard(
   return null;
 }
 
-/** اعلان موجودی کم/اتمام — فقط هنگام گذر از آستانه (prevStock > آستانه ≥ stock جدید) ضد اسپم */
-export async function maybeNotifyStockLevel(
-  shopId: string,
-  shopName: string,
-  product: { id: string; title: string; stock: number },
-  lowStockThreshold: number,
-  prevStock: number,
-): Promise<void> {
-  try {
-    const crossedToZero = prevStock > 0 && product.stock <= 0;
-    const crossedToLow = prevStock > lowStockThreshold && product.stock > 0 && product.stock <= lowStockThreshold;
-    if (crossedToZero) {
-      await notify({
-        userId: shopId,
-        role: "shop",
-        type: "PRODUCT_OUT_OF_STOCK",
-        title: "موجودی محصول تمام شد",
-        body: `«${product.title}» در فروشگاه ${shopName} ناموجود شد — برای فروش بیشتر، موجودی را به‌روز کنید.`,
-      });
-    } else if (crossedToLow) {
-      await notify({
-        userId: shopId,
-        role: "shop",
-        type: "PRODUCT_LOW_STOCK",
-        title: "موجودی رو به اتمام",
-        body: `«${product.title}» فقط ${product.stock.toLocaleString("fa-IR")} عدد موجودی دارد.`,
-      });
-    }
-  } catch (error) {
-    console.error("[shop-products] stock notify failed:", error);
-  }
-}
+/** اعلان موجودی قدیمی حذف شد — بیلد 024 اعلان‌های LOW_STOCK/OUT_OF_STOCK با throttle در src/server/inventory.ts */
 
 /** همگام‌سازی امن ایندکس FTS محصول — خطا جریان اصلی را نمی‌شکند */
 export async function refreshProductSearchRow(productId: string): Promise<void> {

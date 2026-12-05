@@ -587,3 +587,152 @@ export function setAdminProductActive(
 ): Promise<{ ok: boolean }> {
   return sendJson<{ ok: boolean }>("/api/admin/products", "PATCH", { productId, isActive, reason });
 }
+
+/* ─────────── انبار اختیاری فروشگاه — بیلد 024 ─────────── */
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    credentials: "same-origin",
+  });
+  const data = (await response.json().catch(() => null)) as (T & { ok?: boolean; error?: string }) | null;
+  if (!response.ok || !data || data.ok === false) {
+    const message = data && typeof data.error === "string" ? data.error : "خطای ارتباط با سرور.";
+    throw new Error(message);
+  }
+  return data;
+}
+
+function buildQuery(params: Record<string, string | number | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === "") continue;
+    search.set(key, String(value));
+  }
+  const query = search.toString();
+  return query ? `?${query}` : "";
+}
+
+export interface AdminInventoryOverviewData {
+  kpi: {
+    trackedSkus: number;
+    lowStock: number;
+    outOfStock: number;
+    activeReservations: number;
+    inventoryEnabledShops: number;
+    globalEnabled: boolean;
+  };
+  shops: { shopId: string; shopName: string; tracked: number; low: number; out: number; reserved: number }[];
+}
+
+/** GET نمای کلی انبار — داشبورد ادمین */
+export async function fetchAdminInventoryOverview(): Promise<AdminInventoryOverviewData> {
+  return requestJson<AdminInventoryOverviewData>("/api/admin/inventory/overview");
+}
+
+export interface AdminShopInventoryItem {
+  productId: string;
+  title: string;
+  sku: string | null;
+  isActive: boolean;
+  trackStock: boolean;
+  onHand: number | null;
+  reserved: number | null;
+  available: number | null;
+  threshold: number | null;
+  status: string;
+  label: string;
+  lastMovementAt: string | null;
+}
+
+export interface AdminShopInventoryData {
+  shop: {
+    id: string;
+    shopName: string;
+    inventoryEnabled: boolean;
+    lowStockThresholdDefault: number | null;
+    status: string;
+  };
+  items: AdminShopInventoryItem[];
+  page: number;
+  pageSize: number;
+  activeReservations: number;
+  globalEnabled: boolean;
+}
+
+/** GET اقلام انبار یک فروشگاه از دید ادمین */
+export async function fetchAdminShopInventory(shopId: string): Promise<AdminShopInventoryData> {
+  return requestJson<AdminShopInventoryData>(`/api/admin/shops/${encodeURIComponent(shopId)}/inventory`);
+}
+
+export interface AdminShopInventoryMovement {
+  id: string;
+  productId: string;
+  productTitle: string;
+  sku: string | null;
+  type: string;
+  quantity: number;
+  onHandAfter: number;
+  reason: string | null;
+  orderId: string | null;
+  actorUserId: string;
+  createdAt: string;
+}
+
+/** GET کاردکس یک فروشگاه از دید ادمین */
+export async function fetchAdminShopInventoryMovements(
+  shopId: string,
+  query: { productId?: string; page?: number; pageSize?: number } = {},
+): Promise<{ movements: AdminShopInventoryMovement[]; total: number }> {
+  return requestJson<AdminShopInventoryMovementResponse>(`/api/admin/shops/${encodeURIComponent(shopId)}/inventory/movements${buildQuery({ ...query })}`);
+}
+
+interface AdminShopInventoryMovementResponse {
+  movements: AdminShopInventoryMovement[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+/** PATCH روشن/خاموش اجباری انبار فروشگاه */
+export async function updateAdminShopInventorySettings(
+  shopId: string,
+  inventoryEnabled: boolean,
+): Promise<{ inventoryEnabled: boolean }> {
+  return requestJson<{ inventoryEnabled: boolean }>(`/api/admin/shops/${encodeURIComponent(shopId)}/inventory-settings`, {
+    method: "PATCH",
+    body: JSON.stringify({ inventoryEnabled }),
+  });
+}
+
+export interface AdminReconcileResult {
+  ok: true;
+  migration: { ran: boolean; migratedProducts: number; enabledShops: number; reason: string };
+  reconcile: {
+    checked: number;
+    corrected: number;
+    rows: { productId: string; oldOnHand: number; newOnHand: number; oldReserved: number; newReserved: number }[];
+  };
+  prunedMovements: number;
+}
+
+/** POST reconcile — بازسازی کش از کاردکس */
+export async function reconcileAdminInventory(shopId?: string): Promise<AdminReconcileResult> {
+  return requestJson<AdminReconcileResult>("/api/admin/inventory/reconcile", {
+    method: "POST",
+    body: JSON.stringify({ shopId: shopId ?? null }),
+  });
+}
+
+/** PATCH داوری اعتراض/مرجوعی توسط ادمین */
+export async function decideAdminObjection(
+  objectionId: string,
+  decision: "APPROVED" | "REJECTED",
+  note?: string,
+): Promise<{ decision: string; restocked: number }> {
+  return requestJson<{ decision: string; restocked: number }>(`/api/admin/objections/${encodeURIComponent(objectionId)}/decide`, {
+    method: "PATCH",
+    body: JSON.stringify({ decision, note }),
+  });
+}

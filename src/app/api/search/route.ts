@@ -6,7 +6,7 @@ import {
 } from "@shared/search-indexer";
 import { isAvailableTradeKey } from "@shared/trades";
 import { getShopCategoryLabel } from "@shared/shop-categories";
-import { PRODUCT_STOCK_STATUS_FA } from "@shared/shop-products";
+import { availabilityFor, availabilityLabel, sweepExpiredReservations } from "@/server/inventory";
 import {
   buildPostAgeLabel,
   buildPostExcerpt,
@@ -82,7 +82,7 @@ export interface SearchShopCard {
 }
 
 /** کارت آگهی مشتری در نتایج سرچ — دقیقاً طبق دستور مالک بخش ۳.۱ */
-/** کارت محصول در نتایج سرچ — بیلد 022 (بازار باسلامی) */
+/** کارت محصول در نتایج سرچ — بیلد 022 (بازار باسلامی) + انبار 024 */
 export interface SearchProductCard {
   id: string;
   title: string;
@@ -90,8 +90,13 @@ export interface SearchProductCard {
   comparePrice: number | null;
   /** درصد تخفیف نمایشی (از comparePrice یا تخفیف فعال محاسبه می‌شود — اینجا فقط comparePrice) */
   photoCover: string | null;
-  stock: number;
-  stockLabel: string;
+  /** بیلد 024 — وضعیت از helper مشترک هسته؛ فیلد قدیمی stock حذف شد */
+  availability: {
+    status: string;
+    available: number | null;
+    label: string;
+  };
+  purchasable: boolean;
   salesCount: number;
   /** شناسه فروشگاه = userId مالک — برای لینک ویترین */
   shopId: string;
@@ -562,17 +567,20 @@ function productVisibilityWhere(categoryCode: string) {
 
 /** محصولات برگزیده حالت بدون کوئری — ویژه‌ها اول سپس پرفروش‌ها */
 async function loadFeaturedProducts(categoryCode: string, limit: number): Promise<SearchProductCard[]> {
+  const settings = await loadPlatformSettings();
+  await sweepExpiredReservations();
   const rows = await db.product.findMany({
     where: productVisibilityWhere(categoryCode),
     orderBy: [{ isFeatured: "desc" }, { salesCount: "desc" }, { createdAt: "desc" }],
     take: Math.min(Math.max(limit, 10), 20),
     include: {
       shop: {
-        select: { id: true, shopProfile: { select: { shopName: true } } },
+        select: { id: true, shopProfile: { select: { shopName: true, inventoryEnabled: true } } },
       },
+      inventoryItem: { select: { onHand: true, reserved: true, lowStockThreshold: true } },
     },
   });
-  return rows.map((row) => buildProductCard(row));
+  return rows.map((row) => buildProductCard(row, settings));
 }
 
 /** ساخت کارت محصول از شناسه‌های رتبه‌دار FTS */
@@ -582,15 +590,18 @@ async function loadProductCardsByIds(
   categoryCode: string,
   limit: number,
 ): Promise<SearchProductCard[]> {
+  const settings = await loadPlatformSettings();
+  await sweepExpiredReservations();
   const rows = await db.product.findMany({
     where: { id: { in: ids }, ...productVisibilityWhere(categoryCode) },
     include: {
       shop: {
-        select: { id: true, shopProfile: { select: { shopName: true } } },
+        select: { id: true, shopProfile: { select: { shopName: true, inventoryEnabled: true } } },
       },
+      inventoryItem: { select: { onHand: true, reserved: true, lowStockThreshold: true } },
     },
   });
-  const cards = rows.map((row) => buildProductCard(row));
+  const cards = rows.map((row) => buildProductCard(row, settings));
   cards.sort((a, b) => (rankMap.get(a.id) ?? 0) - (rankMap.get(b.id) ?? 0));
   return cards.slice(0, limit);
 }
@@ -601,17 +612,18 @@ type ProductRowWithShop = {
   price: number;
   comparePrice: number | null;
   photos: string;
-  stock: number;
   salesCount: number;
   categoryCode: string;
   isFeatured: boolean;
+  trackStock: boolean;
+  inventoryItem: { onHand: number; reserved: number; lowStockThreshold: number | null } | null;
   shop: {
     id: string;
-    shopProfile: { shopName: string } | null;
+    shopProfile: { shopName: string; inventoryEnabled: boolean } | null;
   } | null;
 };
 
-function buildProductCard(row: ProductRowWithShop): SearchProductCard {
+function buildProductCard(row: ProductRowWithShop, settings: Awaited<ReturnType<typeof loadPlatformSettings>>): SearchProductCard {
   let photos: string[] = [];
   try {
     const parsed = JSON.parse(row.photos) as unknown;
@@ -619,14 +631,29 @@ function buildProductCard(row: ProductRowWithShop): SearchProductCard {
   } catch {
     photos = [];
   }
+  /* بیلد 024 — وضعیت از helper مشترک؛ هرگز onHand خام عمومی نمی‌آید */
+  const availability = availabilityFor(
+    {
+      trackStock: row.trackStock,
+      shopInventoryEnabled: row.shop?.shopProfile?.inventoryEnabled ?? false,
+      onHand: row.inventoryItem?.onHand,
+      reserved: row.inventoryItem?.reserved,
+      lowStockThreshold: row.inventoryItem?.lowStockThreshold,
+    },
+    settings,
+  );
   return {
     id: row.id,
     title: row.title,
     price: row.price,
     comparePrice: row.comparePrice,
     photoCover: photos[0] ?? null,
-    stock: row.stock,
-    stockLabel: row.stock > 0 ? PRODUCT_STOCK_STATUS_FA["in-stock"] : PRODUCT_STOCK_STATUS_FA["out-of-stock"],
+    availability: {
+      status: availability.status,
+      available: availability.available ?? null,
+      label: availabilityLabel(availability, settings),
+    },
+    purchasable: availability.status !== "OUT_OF_STOCK",
     salesCount: row.salesCount,
     shopId: row.shop?.id ?? "",
     shopName: row.shop?.shopProfile?.shopName ?? "فروشگاه نیروکار",

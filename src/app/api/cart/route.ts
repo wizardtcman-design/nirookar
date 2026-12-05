@@ -4,6 +4,7 @@ import { computeBestDiscount, filterValidDiscounts, type EngineDiscount } from "
 import { getSessionUser } from "@/server/session";
 import { loadPlatformSettings } from "@/server/installer-view";
 import { cleanupExpiredCartItems } from "@/server/shop-products";
+import { availabilityFor, availabilityLabel, sweepExpiredReservations } from "@/server/inventory";
 
 /**
  * GET /api/cart — سبد خرید مشتری با محاسبه لحظه‌ای تخفیف (بیلد 022، بخش ۴.۲).
@@ -24,6 +25,8 @@ export async function GET(request: Request) {
 
   const settings = await loadPlatformSettings();
   void cleanupExpiredCartItems();
+  /* بیلد 024 — sweep رزروهای منقضی + به‌روزرسانی کمیت اقلامی که موجودی‌شان تغییر کرده */
+  await sweepExpiredReservations();
 
   const { searchParams } = new URL(request.url);
   const couponCode = (searchParams.get("couponCode") ?? "").trim() || null;
@@ -39,12 +42,13 @@ export async function GET(request: Request) {
           price: true,
           comparePrice: true,
           photos: true,
-          stock: true,
           isActive: true,
           deletedAt: true,
           shopId: true,
+          trackStock: true,
+          inventoryItem: { select: { onHand: true, reserved: true, lowStockThreshold: true } },
           shop: {
-            select: { shopProfile: { select: { shopName: true, status: true } } },
+            select: { shopProfile: { select: { shopName: true, status: true, inventoryEnabled: true } } },
           },
         },
       },
@@ -60,9 +64,36 @@ export async function GET(request: Request) {
   }
   const liveItems = items.filter((item) => !deadItems.includes(item));
 
-  /* گروه‌بندی به تفکیک فروشگاه */
-  const shopMap = new Map<string, typeof liveItems>();
+  /* بیلد 024 — کاهش خودکار کمیت اقلامی که موجودی‌شان کمتر از کمیت سبد شده (پیام غیرمزاحم در کلاینت با adjustedIds) */
+  const adjustedIds: string[] = [];
+  const removedIds: string[] = [];
   for (const item of liveItems) {
+    const availability = availabilityFor(
+      {
+        trackStock: item.product.trackStock,
+        shopInventoryEnabled: item.product.shop.shopProfile?.inventoryEnabled ?? false,
+        onHand: item.product.inventoryItem?.onHand,
+        reserved: item.product.inventoryItem?.reserved,
+        lowStockThreshold: item.product.inventoryItem?.lowStockThreshold,
+      },
+      settings,
+    );
+    if (availability.available !== undefined && item.quantity > availability.available) {
+      if (availability.available <= 0) {
+        await db.cartItem.delete({ where: { id: item.id } });
+        removedIds.push(item.id);
+      } else {
+        await db.cartItem.update({ where: { id: item.id }, data: { quantity: availability.available } });
+        item.quantity = availability.available;
+        adjustedIds.push(item.id); /* کمیت اصلاح شد ولی در سبد ماند */
+      }
+    }
+  }
+  const freshItems = liveItems.filter((item) => !removedIds.includes(item.id));
+
+  /* گروه‌بندی به تفکیک فروشگاه */
+  const shopMap = new Map<string, typeof freshItems>();
+  for (const item of freshItems) {
     const list = shopMap.get(item.product.shopId) ?? [];
     list.push(item);
     shopMap.set(item.product.shopId, list);
@@ -79,7 +110,10 @@ export async function GET(request: Request) {
       price: number;
       comparePrice: number | null;
       quantity: number;
-      stock: number;
+      /** بیلد 024 — سقف قابل فروش (null = نامحدود)؛ فیلد قدیمی stock حذف شد */
+      maxQuantity: number | null;
+      availabilityStatus: string;
+      availabilityLabel: string;
       lineTotal: number;
       discountAmount: number;
       lineTotalAfterDiscount: number;
@@ -143,6 +177,16 @@ export async function GET(request: Request) {
           photos = [];
         }
         const amountOff = amountOffByProduct.get(item.product.id) ?? 0;
+        const availability = availabilityFor(
+          {
+            trackStock: item.product.trackStock,
+            shopInventoryEnabled: item.product.shop.shopProfile?.inventoryEnabled ?? false,
+            onHand: item.product.inventoryItem?.onHand,
+            reserved: item.product.inventoryItem?.reserved,
+            lowStockThreshold: item.product.inventoryItem?.lowStockThreshold,
+          },
+          settings,
+        );
         return {
           id: item.id,
           productId: item.product.id,
@@ -151,7 +195,9 @@ export async function GET(request: Request) {
           price: item.product.price,
           comparePrice: item.product.comparePrice,
           quantity: item.quantity,
-          stock: item.product.stock,
+          maxQuantity: availability.available ?? null,
+          availabilityStatus: availability.status,
+          availabilityLabel: availabilityLabel(availability, settings),
           lineTotal: item.product.price * item.quantity,
           discountAmount: amountOff,
           lineTotalAfterDiscount: item.product.price * item.quantity - amountOff,
@@ -176,9 +222,11 @@ export async function GET(request: Request) {
   return NextResponse.json({
     ok: true,
     shopGroups,
-    cartItemsCount: liveItems.reduce((sum, item) => sum + item.quantity, 0),
-    cartLinesCount: liveItems.length,
+    cartItemsCount: freshItems.reduce((sum, item) => sum + item.quantity, 0),
+    cartLinesCount: freshItems.length,
     removedDeadItems: deadItems.length,
+    /** بیلد 024 — اقلامی که کمیت‌شان خودکار با موجودی همگام شد */
+    adjustedItemIds: adjustedIds,
     totals: {
       subtotal: grandSubtotal,
       discount: grandDiscount,
