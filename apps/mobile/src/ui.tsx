@@ -19,6 +19,8 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { COLORS, RADII, SPACING } from "./theme";
 import { useSession, type AppRole } from "./session";
+import { toPersianDigits } from "@shared/installer-catalog";
+import { useChatUnreadCount } from "./chat";
 
 /**
  * کامپوننت‌های پایه UI موبایل — تجربه کاربری بومی موبایل.
@@ -261,6 +263,7 @@ export type MainTabId =
   | "status"
   // بیلد ۰۱۹ — تب‌های نقش‌محور (نوار پایین وقتی کاربر لاگین است)
   | "panel-discover"
+  | "panel-posts"
   | "panel-chat"
   | "panel-profile"
   | "panel-orders"
@@ -279,9 +282,13 @@ interface RoleTabDefinition {
   panelTab?: string;
 }
 
+/* بیلد ۰۲۰ — تب‌های نقش‌محور نوار پایین (دستور مالک، بخش ۸):
+   مشتری: خانه / 📢 آگهی‌ها / 💬 گفتگوها / 👤 پروفایل
+   نصاب: خانه / 🔧 کارتابل / 📅 تقویم / 👤 پروفایل
+   فروشگاه: خانه / 👥 نصاب‌ها / 📩 درخواست‌ها / 👤 پروفایل */
 const ROLE_BOTTOM_TABS: Readonly<Record<"customer" | "installer" | "shop", readonly RoleTabDefinition[]>> = {
   customer: [
-    { id: "panel-discover", label: "کشف", icon: "compass", panelTab: "discover" },
+    { id: "panel-posts", label: "آگهی‌ها", icon: "megaphone", panelTab: "posts" },
     { id: "panel-chat", label: "گفتگوها", icon: "chatbubbles", panelTab: "chat" },
     { id: "panel-profile", label: "پروفایل من", icon: "person", panelTab: "profile" },
   ],
@@ -301,6 +308,8 @@ export function BottomNav({ active }: { active: MainTabId }) {
   const { user } = useSession();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  /* بیلد ۰۲۰ — Badge روی «گفتگوها» وقتی unread > 0 (دستور مالک، بخش ۱۰) */
+  const chatUnread = useChatUnreadCount(30);
 
   const isMainRole = user ? ["customer", "installer", "shop"].includes(user.role) : false;
 
@@ -344,17 +353,25 @@ export function BottomNav({ active }: { active: MainTabId }) {
       <View style={styles.navGrid}>
         {tabs.map((tab) => {
           const isActive = active === tab.id;
+          const showBadge = tab.id === "panel-chat" && chatUnread > 0;
           return (
             <Pressable
               key={tab.id}
               accessibilityRole="button"
-              accessibilityLabel={tab.label}
+              accessibilityLabel={showBadge ? `${tab.label} — ${chatUnread} پیام خوانده‌نشده` : tab.label}
               accessibilityState={{ selected: isActive }}
               onPress={() => handleTabPress(tab)}
               android_ripple={{ color: "rgba(15,42,67,0.08)", borderless: false }}
               style={({ pressed }) => [styles.navItem, isActive && styles.navItemActive, pressed && { opacity: 0.85 }]}
             >
-              <Ionicons name={tab.icon} size={20} color={isActive ? COLORS.navy : COLORS.textMuted} />
+              <View>
+                <Ionicons name={tab.icon} size={20} color={isActive ? COLORS.navy : COLORS.textMuted} />
+                {showBadge ? (
+                  <View style={styles.navBadge}>
+                    <Text style={styles.navBadgeText}>{chatUnread > 9 ? "۹+" : toPersianDigits(chatUnread)}</Text>
+                  </View>
+                ) : null}
+              </View>
               <Text style={[styles.navLabel, isActive && styles.navLabelActive]} numberOfLines={1}>
                 {tab.label}
               </Text>
@@ -687,6 +704,20 @@ const styles = StyleSheet.create({
   /* نوار ناوبری */
   navOuter: { backgroundColor: COLORS.white },
   navGrid: { flexDirection: "row", height: NAV_HEIGHT, alignItems: "stretch" },
+  /* بیلد ۰۲۰ — Badge گفتگوهای خوانده‌نشده روی نوار پایین */
+  navBadge: {
+    position: "absolute",
+    top: -4,
+    left: -7,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
+    backgroundColor: COLORS.coral,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 4,
+  },
+  navBadgeText: { color: COLORS.white, fontSize: 9.5, fontWeight: "900" },
   navItem: {
     flex: 1,
     minWidth: 0,

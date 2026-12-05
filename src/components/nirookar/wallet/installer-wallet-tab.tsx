@@ -109,7 +109,7 @@ export function InstallerWalletTab() {
       {/* بیلد ۰۱۸ — فراخوانی صادقانه کیف پول یکپارچه (دستور مالک، بخش ۴) */}
       <div className="flex items-start gap-2.5 rounded-2xl border border-violet-200 bg-violet-50 px-4 py-3 text-[12px] font-bold leading-6 text-violet-700">
         <span aria-hidden="true" className="text-base">💰</span>
-        در بیلد ۰۲۱: کیف پول یکپارچه هر ۳ نقش (مشتری، نصاب، فروشگاه) + تسویه شبا + لینک معرف ۳۰ روزه
+        در بیلد ۰۲۳: کیف پول یکپارچه هر ۳ نقش (مشتری، نصاب، فروشگاه) + تسویه شبا + لینک معرف ۳۰ روزه
       </div>
 
       {/* دفتر تراکنش — Append-Only */}

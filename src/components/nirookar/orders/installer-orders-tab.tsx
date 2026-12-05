@@ -1234,7 +1234,7 @@ export function InstallerOrdersTab({ myTradesHint }: InstallerOrdersTabProps) {
           <DialogHeader className="space-y-1 text-right">
             <DialogTitle className="text-base font-black text-brand-navy">📝 صدور فاکتور متمم</DialogTitle>
             <DialogDescription className="text-[12px] text-slate-500">
-              سفارش <span dir="ltr" className="font-extrabold">{invoiceModal?.orderNumber}</span> — مشتری تأیید/رد می‌کند؛ در صورت رد، داوری ادمین (بیلد 020).
+              سفارش <span dir="ltr" className="font-extrabold">{invoiceModal?.orderNumber}</span> — مشتری تأیید/رد می‌کند؛ در صورت رد، داوری ادمین (بیلد 024).
             </DialogDescription>
           </DialogHeader>
           <div className="mt-2 space-y-3">

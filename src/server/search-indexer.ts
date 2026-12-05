@@ -3,6 +3,7 @@ import {
   ensureFtsTables,
   rebuildSearchIndexes,
   refreshSearchRowForUser,
+  refreshCustomerPostRow,
   type RebuildSearchIndexesResult,
 } from "@shared/search-indexer";
 import { loadPlatformSettings } from "./installer-view";
@@ -51,6 +52,19 @@ export async function refreshSearchRowSafely(userId: string): Promise<void> {
     await refreshSearchRowForUser(db, userId);
   } catch (error) {
     console.error("[search-indexer] refresh failed:", error);
+  }
+}
+
+/**
+ * تازه‌سازی ردیف FTS یک آگهی مشتری — بیلد 020 — پس از CREATE/UPDATE/DELETE/
+ * تغییر status در endpointهای /api/customer-posts صدا زده می‌شود.
+ * خطا هرگز جریان اصلی را نمی‌شکند؛ فقط لاگ سرور.
+ */
+export async function refreshCustomerPostRowSafely(postId: string): Promise<void> {
+  try {
+    await refreshCustomerPostRow(db, postId);
+  } catch (error) {
+    console.error("[search-indexer] post refresh failed:", error);
   }
 }
 

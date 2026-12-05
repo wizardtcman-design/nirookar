@@ -27,6 +27,7 @@
 import { normalizeForSearch, truncateForSearchIndex } from "./persian-normalize";
 import { getTradeLabel, TRADES_REGISTRY } from "./trades";
 import { getShopCategoryLabel } from "./shop-categories";
+import { buildCustomerPostSearchRow, type CustomerPostSearchRow } from "./customer-posts";
 
 /** executor حداقلی — کلاینت Prisma وب دقیقاً همین امضاها را دارد */
 export interface RawSqlExecutor {
@@ -53,6 +54,14 @@ export const FTS_DDL_STATEMENTS: readonly string[] = [
     description,
     tokenize = 'unicode61 remove_diacritics 2'
   )`,
+  // ── بیلد 020 — ایندکس آگهی‌های مشتری ──
+  `CREATE VIRTUAL TABLE IF NOT EXISTS customer_post_search USING fts5(
+    postId UNINDEXED,
+    title,
+    description,
+    tagsTitles,
+    tokenize = 'unicode61 remove_diacritics 2'
+  )`,
 ];
 
 /* ─────────── سازندگان ردیف نرمال‌شده ─────────── */
@@ -71,6 +80,8 @@ export interface ShopSearchRow {
   categoryTitle: string;
   description: string;
 }
+
+export type { CustomerPostSearchRow };
 
 /** خوانش امن JSON آرایه کلیدهای شغل فرعی — ورودی DB ممکن است خراب باشد */
 function safeParseTrades(value: unknown): string[] {
@@ -195,6 +206,8 @@ export function buildEmptyQuerySuggestion(
 export interface RebuildSearchIndexesResult {
   installers: number;
   shops: number;
+  /** بیلد 020 — تعداد آگهی‌های OPEN ایندکس‌شده */
+  posts: number;
 }
 
 /**
@@ -208,6 +221,8 @@ export async function rebuildSearchIndexes(executor: RawSqlExecutor): Promise<Re
 
   await executor.$executeRawUnsafe(`DELETE FROM installer_search`);
   await executor.$executeRawUnsafe(`DELETE FROM shop_search`);
+  // بیلد 020 — فقط آگهی‌های OPEN در جستجوی عمومی ظاهر می‌شوند
+  await executor.$executeRawUnsafe(`DELETE FROM customer_post_search`);
 
   const installerRows = await executor.$queryRawUnsafe<{
     id: string;
@@ -264,7 +279,74 @@ export async function rebuildSearchIndexes(executor: RawSqlExecutor): Promise<Re
     shopCount += 1;
   }
 
-  return { installers: installerCount, shops: shopCount };
+  // ── بیلد 020 — آگهی‌های مشتری (فقط OPEN) ──
+  const postRows = await executor.$queryRawUnsafe<{
+    id: string;
+    title: string;
+    description: string;
+    tags: string;
+  }>(
+    `SELECT cp."id" AS id, cp."title" AS title, cp."description" AS description, cp."tags" AS tags
+     FROM "CustomerPost" cp WHERE cp."status" = 'OPEN'`,
+  );
+
+  let postCount = 0;
+  for (const row of postRows) {
+    const searchRow = buildCustomerPostSearchRow(row);
+    await executor.$executeRawUnsafe(
+      `INSERT INTO customer_post_search (postId, title, description, tagsTitles)
+       VALUES (?, ?, ?, ?)`,
+      searchRow.postId,
+      searchRow.title,
+      searchRow.description,
+      searchRow.tagsTitles,
+    );
+    postCount += 1;
+  }
+
+  return { installers: installerCount, shops: shopCount, posts: postCount };
+}
+
+/* ─────────── تازه‌سازی تک‌ردیف آگهی — بیلد 020 ─────────── */
+
+/**
+ * همگام‌سازی ردیف FTS یک آگهی پس از CREATE/UPDATE/DELETE یا تغییر status.
+ * status غیر OPEN → ردیف از ایندکس حذف می‌شود (آگهی بسته از جستجو بیرون می‌افتد).
+ */
+export async function refreshCustomerPostRow(
+  executor: RawSqlExecutor,
+  postId: string,
+): Promise<void> {
+  await ensureFtsTables(executor);
+
+  await executor.$executeRawUnsafe(`DELETE FROM customer_post_search WHERE postId = ?`, postId);
+
+  const rows = await executor.$queryRawUnsafe<{
+    id: string;
+    title: string;
+    description: string;
+    tags: string;
+    status: string;
+  }>(
+    `SELECT cp."id" AS id, cp."title" AS title, cp."description" AS description,
+            cp."tags" AS tags, cp."status" AS status
+     FROM "CustomerPost" cp WHERE cp."id" = ? LIMIT 1`,
+    postId,
+  );
+
+  if (rows.length === 0) return;
+  const post = rows[0];
+  if (post.status !== "OPEN") return;
+
+  const searchRow = buildCustomerPostSearchRow(post);
+  await executor.$executeRawUnsafe(
+    `INSERT INTO customer_post_search (postId, title, description, tagsTitles)
+     VALUES (?, ?, ?, ?)`,
+    searchRow.postId,
+    searchRow.title,
+    searchRow.description,
+    searchRow.tagsTitles,
+  );
 }
 
 /** ساخت جدول‌های مجازی اگر نیستند — امن برای اجرای مکرر (IF NOT EXISTS) */

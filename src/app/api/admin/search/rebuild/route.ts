@@ -37,10 +37,11 @@ export async function POST() {
     ok: true,
     installers: result.installers,
     shops: result.shops,
+    posts: result.posts,
     rebuiltAt: result.rebuiltAt,
     lastIndexRebuildAt:
       (settingsRow ? (JSON.parse(settingsRow.dataJson) as { search?: { lastIndexRebuildAt?: string | null } }) : null)
         ?.search?.lastIndexRebuildAt ?? result.rebuiltAt,
-    message: `ایندکس جستجو با موفقیت بازسازی شد — ${result.installers} نصاب و ${result.shops} فروشگاه`,
+    message: `ایندکس جستجو با موفقیت بازسازی شد — ${result.installers} نصاب، ${result.shops} فروشگاه و ${result.posts} آگهی فعال`,
   });
 }

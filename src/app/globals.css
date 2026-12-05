@@ -174,3 +174,44 @@
     background-color: transparent;
   }
 }
+
+/* ── بیلد 020 — اسکلتون shimmer و ترنزیشن صفحه (دستور مالک، بخش ۹) ── */
+@layer utilities {
+  .shimmer {
+    position: relative;
+    overflow: hidden;
+    background-color: rgb(226 232 240 / 0.85);
+  }
+  .shimmer::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgb(255 255 255 / 0.55) 50%,
+      transparent 100%
+    );
+    animation: shimmer-slide 1.4s infinite;
+  }
+  @keyframes shimmer-slide {
+    100% {
+      transform: translateX(100%);
+    }
+  }
+  /* ترنزیشن fade-slide ۲۰۰ms برای تعویض تب‌ها */
+  .fade-slide-in {
+    animation: fade-slide-in 200ms ease-out;
+  }
+  @keyframes fade-slide-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}

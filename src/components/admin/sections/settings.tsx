@@ -14,11 +14,14 @@ import {
   type InstallerRevenueModel,
   type WarrantyCategoryConfig,
   type CalculatorUnitType,
+  type BannerItem,
+  type BannerLinkType,
   INSTALLER_REVENUE_MODEL_FA,
   SHOP_BOOTH_MODEL_FA,
 } from "@shared/platform-settings";
 import { AVAILABLE_TRADES, getTradeLabel } from "@shared/trades";
 import { SPECIALTIES } from "@shared/specialties";
+import { compressImageTo200KB } from "@shared/image-compressor";
 
 import { DemoBadge, LiveBadge, SectionBanner } from "@/components/admin/parts";
 import { Button } from "@/components/ui/button";
@@ -72,6 +75,19 @@ export function SettingsSection({ role }: { role: AdminRole }) {
   /* بیلد ۰۱۹ — patch تودرتوی جستجو و کشف */
   function patchSearch(update: Partial<PlatformSettings["search"]>) {
     setSettings((prev) => (prev ? { ...prev, search: { ...prev.search, ...update } } : prev));
+  }
+
+  /* بیلد ۰۲۰ — patch تودرتوی خانه مشتری / آگهی / وزن‌های سرچ یکپارچه */
+  function patchCustomerHome(update: Partial<PlatformSettings["customerHome"]>) {
+    setSettings((prev) => (prev ? { ...prev, customerHome: { ...prev.customerHome, ...update } } : prev));
+  }
+  function patchCustomerPosts(update: Partial<PlatformSettings["customerPosts"]>) {
+    setSettings((prev) => (prev ? { ...prev, customerPosts: { ...prev.customerPosts, ...update } } : prev));
+  }
+  function patchBlendingWeights(update: Partial<PlatformSettings["search"]["blendingWeights"]>) {
+    setSettings((prev) =>
+      prev ? { ...prev, search: { ...prev.search, blendingWeights: { ...prev.search.blendingWeights, ...update } } } : prev,
+    );
   }
 
   async function handleSave() {
@@ -578,9 +594,126 @@ export function SettingsSection({ role }: { role: AdminRole }) {
           />
         </div>
         <p className="mt-2 text-[11px] leading-5 text-slate-400">
-          موتور جستجو از دو جدول مجازی FTS5 (installer_search / shop_search) با نرمال‌سازی فارسی استفاده می‌کند؛ رتبه‌بندی با bm25 و تطابق پیشوندی است.
+          موتور جستجو از سه جدول مجازی FTS5 (installer_search / shop_search / customer_post_search) با نرمال‌سازی فارسی استفاده می‌کند؛ رتبه‌بندی با bm25 و تطابق پیشوندی است.
+        </p>
+
+        {/* ── بیلد ۰۲۰ — وزن‌های سرچ یکپارچه (blending) ── */}
+        <div className="mt-4 border-t border-slate-100 pt-4">
+          <p className="mb-3 text-[12.5px] font-black text-brand-navy">
+            وزن گروه‌ها در سرچ یکپارچه (بیلد ۰۲۰ — blending)
+          </p>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <NumberField
+              id="blending-posts"
+              label="وزن آگهی‌ها"
+              value={settings.search.blendingWeights.posts}
+              range={PLATFORM_SETTINGS_LIMITS.blendingWeight}
+              step={0.1}
+              disabled={!canManage}
+              onChange={(value) => patchBlendingWeights({ posts: value })}
+            />
+            <NumberField
+              id="blending-installers"
+              label="وزن نصاب‌ها"
+              value={settings.search.blendingWeights.installers}
+              range={PLATFORM_SETTINGS_LIMITS.blendingWeight}
+              step={0.1}
+              disabled={!canManage}
+              onChange={(value) => patchBlendingWeights({ installers: value })}
+            />
+            <NumberField
+              id="blending-shops"
+              label="وزن فروشگاه‌ها"
+              value={settings.search.blendingWeights.shops}
+              range={PLATFORM_SETTINGS_LIMITS.blendingWeight}
+              step={0.1}
+              disabled={!canManage}
+              onChange={(value) => patchBlendingWeights({ shops: value })}
+            />
+          </div>
+          <p className="mt-2 text-[11px] leading-5 text-slate-400">
+            هر رتبه bm25 گروه به بازه ۰..۱ نرمال می‌شود (بهترین = ۱) و در وزن همان گروه ضرب می‌شود؛ ترتیب سکشن‌های «همه گروه‌ها» با نمره نهایی است.
+          </p>
+        </div>
+      </SettingsCard>
+
+      {/* ── بیلد ۰۲۰ — خانه مشتری و آگهی‌ها ── */}
+      <SettingsCard title="خانه مشتری و آگهی‌ها (بیلد ۰۲۰)" live>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <ToggleRow
+            id="home-show-banners"
+            label="اسلایدشو تبلیغات در خانه مشتری نمایش داده شود"
+            checked={settings.customerHome.showBanners}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchCustomerHome({ showBanners: checked })}
+          />
+          <ToggleRow
+            id="home-show-vanetbar"
+            label="کارت نارنجی «🚚 وانت بار دارم» در خانه نمایش داده شود"
+            checked={settings.customerHome.showVanetbar}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchCustomerHome({ showVanetbar: checked })}
+          />
+          <ToggleRow
+            id="home-show-installers"
+            label="سکشن «🏆 برترین نصاب‌ها» نمایش داده شود"
+            checked={settings.customerHome.showFeaturedInstallers}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchCustomerHome({ showFeaturedInstallers: checked })}
+          />
+          <ToggleRow
+            id="home-show-shops"
+            label="سکشن «🏪 فروشگاه‌های منتخب» نمایش داده شود"
+            checked={settings.customerHome.showFeaturedShops}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchCustomerHome({ showFeaturedShops: checked })}
+          />
+          <ToggleRow
+            id="home-show-posts"
+            label="سکشن «📢 آگهی‌های مشتریان» در خانه نمایش داده شود"
+            checked={settings.customerHome.showRecentPosts}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchCustomerHome({ showRecentPosts: checked })}
+          />
+          <NumberField
+            id="home-featured-count"
+            label="تعداد آیتم هر سکشن خانه"
+            value={settings.customerHome.featuredCount}
+            range={PLATFORM_SETTINGS_LIMITS.customerHomeFeaturedCount}
+            disabled={!canManage}
+            onChange={(value) => patchCustomerHome({ featuredCount: value })}
+          />
+          <NumberField
+            id="posts-max-active"
+            label="حداکثر آگهی فعال همزمان هر مشتری"
+            value={settings.customerPosts.maxActivePerCustomer}
+            range={PLATFORM_SETTINGS_LIMITS.customerPostsMaxActive}
+            disabled={!canManage}
+            onChange={(value) => patchCustomerPosts({ maxActivePerCustomer: value })}
+          />
+          <NumberField
+            id="posts-max-photos"
+            label="حداکثر عکس هر آگهی"
+            value={settings.customerPosts.maxPhotosPerPost}
+            range={PLATFORM_SETTINGS_LIMITS.customerPostsMaxPhotos}
+            disabled={!canManage}
+            onChange={(value) => patchCustomerPosts({ maxPhotosPerPost: value })}
+          />
+          <ToggleRow
+            id="posts-require-budget"
+            label="ثبت بودجه در آگهی الزامی باشد"
+            checked={settings.customerPosts.requireBudget}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchCustomerPosts({ requireBudget: checked })}
+          />
+        </div>
+        <p className="mt-2 text-[11px] leading-5 text-slate-400">
+          آگهی‌ها با تگ‌های رجیستری (شغل/دسته فروشگاه) ایندکس می‌شوند و پس از ثبت، اعلان NEW_CUSTOMER_POST به نصاب‌ها و فروشگاه‌های هم‌تگ می‌رود.
         </p>
       </SettingsCard>
+
+      {/* ── بیلد ۰۲۰ — CRUD بنرهای اسلایدشو ── */}
+      <BannerCrudCard disabled={!canManage} />
 
       {/* ── بیلد ۰۱۹ — زیرساخت جستجو: بازسازی ایندکس ── */}
       <SearchInfraCard disabled={!canManage} onChanged={() => void fetchAdminSettings().then((data) => setSettings(data.settings))} />
@@ -1467,6 +1600,7 @@ function NumberField({
   onChange,
   suffix,
   hint,
+  step,
 }: {
   id: string;
   label: string;
@@ -1476,6 +1610,8 @@ function NumberField({
   onChange: (value: number) => void;
   suffix?: string;
   hint?: string;
+  /** بیلد ۰۲۰ — گام اعشاری برای وزن‌های blending */
+  step?: number;
 }) {
   return (
     <div>
@@ -1488,6 +1624,7 @@ function NumberField({
           inputMode="decimal"
           className={cn("text-[13px]", suffix && "pl-10")}
           value={value}
+          step={step}
           disabled={disabled}
           onChange={(event) => onChange(clampToRange(Number(event.target.value), range))}
         />
@@ -1589,6 +1726,416 @@ function RbacMatrix({ currentRole }: { currentRole: AdminRole }) {
       <p className="border-t border-slate-100 p-4 text-[11px] leading-6 text-slate-500">
         این ماتریس در APIها به‌صورت سمت سرور اعمال می‌شود (گارد requireAdmin)؛ منوی غیرمجاز هم در رابط کاربری
         پنهان است و هم درخواست مستقیم به آن با پاسخ 403 مسدود می‌شود.
+      </p>
+    </section>
+  );
+}
+
+/* ─────────── بیلد ۰۲۰ — CRUD بنرهای اسلایدشو (دستور مالک، بخش ۶) ─────────── */
+
+const BANNER_LINK_TYPE_FA: Readonly<Record<BannerLinkType, string>> = {
+  EXTERNAL: "لینک خارجی",
+  SHOP: "پروفایل فروشگاه",
+  INSTALLER: "پروفایل نصاب",
+  POST: "آگهی مشتری",
+  NONE: "بدون لینک",
+};
+
+interface BannerFormState {
+  id: string | null;
+  title: string;
+  subtitle: string;
+  imageUrl: string;
+  linkType: BannerLinkType;
+  linkTarget: string;
+  sortOrder: number;
+  isActive: boolean;
+  startDate: string;
+  endDate: string;
+}
+
+const EMPTY_BANNER_FORM: BannerFormState = {
+  id: null,
+  title: "",
+  subtitle: "",
+  imageUrl: "",
+  linkType: "NONE",
+  linkTarget: "",
+  sortOrder: 0,
+  isActive: true,
+  startDate: "",
+  endDate: "",
+};
+
+function BannerCrudCard({ disabled }: { disabled?: boolean }) {
+  const [banners, setBanners] = useState<BannerItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [form, setForm] = useState<BannerFormState | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [compressing, setCompressing] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/admin/banners", { credentials: "same-origin" });
+      const data = (await response.json()) as { ok?: boolean; banners?: BannerItem[]; error?: string };
+      if (!response.ok || !data.ok) throw new Error(data.error ?? "خطا در دریافت بنرها");
+      setBanners(data.banners ?? []);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "خطا در دریافت بنرها");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  async function handlePhoto(file: File | undefined) {
+    if (!file || !form) return;
+    setCompressing(true);
+    try {
+      const result = await compressImageTo200KB(file);
+      setForm((previous) => (previous ? { ...previous, imageUrl: result.dataUrl } : previous));
+      toast.success("عکس بنر فشرده شد (زیر ۲۰۰ کیلوبایت) — نسبت پیشنهادی ۱۶:۹");
+    } catch (compressError) {
+      toast.error(compressError instanceof Error ? compressError.message : "خطا در فشرده‌سازی عکس");
+    } finally {
+      setCompressing(false);
+    }
+  }
+
+  async function persist(next: BannerItem[], action: string, successMessage: string) {
+    setSaving(true);
+    try {
+      const response = await fetch("/api/admin/banners", {
+        method: action === "BANNER_CREATE" ? "POST" : "PUT",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify(action === "BANNER_CREATE" ? next[next.length - 1] : { banners: next }),
+      });
+      const data = (await response.json()) as { ok?: boolean; banners?: BannerItem[]; error?: string };
+      if (!response.ok || !data.ok) throw new Error(data.error ?? "خطا در ذخیره بنرها");
+      setBanners(data.banners ?? []);
+      toast.success(successMessage);
+    } catch (saveError) {
+      toast.error(saveError instanceof Error ? saveError.message : "خطا در ذخیره بنرها");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleSave() {
+    if (!form) return;
+    if (!form.title.trim()) {
+      toast.error("عنوان بنر الزامی است.");
+      return;
+    }
+    if (!form.imageUrl) {
+      toast.error("عکس بنر الزامی است (۱۶:۹، زیر ۲۰۰ کیلوبایت).");
+      return;
+    }
+    if (form.linkType !== "NONE" && !form.linkTarget.trim()) {
+      toast.error("برای این نوع لینک، مقدار مقصد الزامی است.");
+      return;
+    }
+    const banner: BannerItem = {
+      id: form.id ?? `banner-${Date.now()}`,
+      title: form.title.trim(),
+      subtitle: form.subtitle.trim() || null,
+      imageUrl: form.imageUrl,
+      linkType: form.linkType,
+      linkTarget: form.linkType === "NONE" ? null : form.linkTarget.trim(),
+      sortOrder: form.sortOrder,
+      isActive: form.isActive,
+      startDate: form.startDate ? new Date(form.startDate).toISOString() : null,
+      endDate: form.endDate ? new Date(form.endDate).toISOString() : null,
+    };
+    const next = form.id
+      ? banners.map((item) => (item.id === form.id ? banner : item))
+      : [...banners, banner];
+    await persist(next, form.id ? "BANNER_UPDATE" : "BANNER_CREATE", form.id ? "بنر ویرایش شد" : "بنر جدید ثبت شد و بلافاصله در خانه مشتری ظاهر می‌شود");
+    setForm(null);
+  }
+
+  async function moveBanner(index: number, direction: -1 | 1) {
+    const target = index + direction;
+    if (target < 0 || target >= banners.length) return;
+    const next = [...banners];
+    const swapped = [
+      ...next.slice(0, Math.min(index, target)),
+      next[Math.max(index, target)],
+      next[Math.min(index, target)],
+      ...next.slice(Math.max(index, target) + 1),
+    ];
+    setBanners(swapped);
+    await persist(
+      swapped.map((item, order) => ({ ...item, sortOrder: order })),
+      "BANNER_UPDATE",
+      "ترتیب بنرها ذخیره شد",
+    );
+  }
+
+  async function toggleActive(banner: BannerItem) {
+    const next = banners.map((item) => (item.id === banner.id ? { ...item, isActive: !item.isActive } : item));
+    setBanners(next);
+    await persist(next, "BANNER_UPDATE", banner.isActive ? "بنر غیرفعال شد" : "بنر فعال شد");
+  }
+
+  async function deleteBanner(banner: BannerItem) {
+    if (!window.confirm(`بنر «${banner.title}» حذف شود؟`)) return;
+    setSaving(true);
+    try {
+      const response = await fetch(`/api/admin/banners?id=${encodeURIComponent(banner.id)}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+      const data = (await response.json()) as { ok?: boolean; banners?: BannerItem[]; error?: string };
+      if (!response.ok || !data.ok) throw new Error(data.error ?? "خطا در حذف بنر");
+      setBanners(data.banners ?? []);
+      toast.success("بنر حذف شد");
+    } catch (deleteError) {
+      toast.error(deleteError instanceof Error ? deleteError.message : "خطا در حذف بنر");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div>
+          <h3 className="flex items-center gap-2 text-[14px] font-black text-brand-navy">
+            تبلیغات و اسلایدشو (بیلد ۰۲۰)
+            <LiveBadge />
+          </h3>
+          <p className="mt-1 text-[11.5px] leading-5 text-slate-500">
+            بنرهای فعال بلافاصله در اسلایدشو خانه مشتری می‌آیند (auto-play هر ۵ ثانیه). حداکثر ۱۰ بنر — عکس ۱۶:۹ زیر ۲۰۰ کیلوبایت.
+          </p>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          disabled={disabled || banners.length >= 10}
+          onClick={() => setForm({ ...EMPTY_BANNER_FORM, sortOrder: banners.length })}
+        >
+          <Plus className="size-4" aria-hidden="true" />
+          بنر جدید
+        </Button>
+      </div>
+
+      {loading ? (
+        <div aria-busy="true" className="h-24 animate-pulse rounded-2xl bg-slate-100" />
+      ) : error ? (
+        <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-[12.5px] font-bold text-rose-800">
+          {error}
+        </div>
+      ) : banners.length === 0 && !form ? (
+        <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center">
+          <p className="text-[12.5px] font-bold text-slate-600">هنوز بنری ثبت نشده است.</p>
+          <p className="mt-1 text-[11px] text-slate-400">سکشن اسلایدشو در خانه مشتری تا ثبت اولین بنر پنهان می‌ماند (بدون placeholder خالی).</p>
+        </div>
+      ) : null}
+
+      {banners.length > 0 ? (
+        <ul className="space-y-2">
+          {banners.map((banner, index) => (
+            <li key={banner.id} className="flex items-center gap-3 rounded-2xl border border-slate-200/80 p-2.5">
+              <img src={banner.imageUrl} alt={`عکس بنر ${banner.title}`} className="h-12 w-20 shrink-0 rounded-lg border border-slate-100 object-cover" />
+              <div className="min-w-0 flex-1">
+                <p className="flex items-center gap-1.5 truncate text-[12.5px] font-black text-brand-navy">
+                  {banner.title}
+                  {!banner.isActive ? (
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[9.5px] font-extrabold text-slate-500">غیرفعال</span>
+                  ) : null}
+                </p>
+                <p className="mt-0.5 truncate text-[10.5px] font-bold text-slate-500">
+                  {BANNER_LINK_TYPE_FA[banner.linkType]}
+                  {banner.linkTarget ? <span dir="ltr" className="mr-1.5 text-slate-400">{banner.linkTarget.slice(0, 40)}</span> : null}
+                  <span className="mr-2 text-slate-400">ترتیب: {banner.sortOrder}</span>
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => void moveBanner(index, -1)}
+                  disabled={disabled || index === 0 || saving}
+                  aria-label="انتقال بنر به بالا"
+                  className="flex size-8 items-center justify-center rounded-lg border border-slate-200 text-slate-500 disabled:opacity-40"
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void moveBanner(index, 1)}
+                  disabled={disabled || index === banners.length - 1 || saving}
+                  aria-label="انتقال بنر به پایین"
+                  className="flex size-8 items-center justify-center rounded-lg border border-slate-200 text-slate-500 disabled:opacity-40"
+                >
+                  ↓
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void toggleActive(banner)}
+                  disabled={disabled || saving}
+                  aria-label={banner.isActive ? "غیرفعال‌سازی بنر" : "فعال‌سازی بنر"}
+                  className="flex size-8 items-center justify-center rounded-lg border border-slate-200 text-slate-500 disabled:opacity-40"
+                >
+                  {banner.isActive ? <Check className="size-4 text-emerald-600" aria-hidden="true" /> : <Minus className="size-4" aria-hidden="true" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm({
+                      id: banner.id,
+                      title: banner.title,
+                      subtitle: banner.subtitle ?? "",
+                      imageUrl: banner.imageUrl,
+                      linkType: banner.linkType,
+                      linkTarget: banner.linkTarget ?? "",
+                      sortOrder: banner.sortOrder,
+                      isActive: banner.isActive,
+                      startDate: banner.startDate ? banner.startDate.slice(0, 10) : "",
+                      endDate: banner.endDate ? banner.endDate.slice(0, 10) : "",
+                    })
+                  }
+                  disabled={disabled}
+                  aria-label="ویرایش بنر"
+                  className="flex size-8 items-center justify-center rounded-lg border border-slate-200 text-slate-500 disabled:opacity-40"
+                >
+                  ✎
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void deleteBanner(banner)}
+                  disabled={disabled || saving}
+                  aria-label="حذف بنر"
+                  className="flex size-8 items-center justify-center rounded-lg border border-rose-200 text-rose-500 disabled:opacity-40"
+                >
+                  <Trash2 className="size-4" aria-hidden="true" />
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {form ? (
+        <div className="mt-4 space-y-3 rounded-2xl border border-brand-teal/30 bg-brand-teal-light/30 p-4">
+          <p className="text-[12.5px] font-black text-brand-navy">{form.id ? "ویرایش بنر" : "بنر جدید"}</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <Label htmlFor="banner-title">عنوان بنر</Label>
+              <Input
+                id="banner-title"
+                value={form.title}
+                disabled={disabled}
+                onChange={(event) => setForm({ ...form, title: event.target.value.slice(0, 120) })}
+                className="mt-1.5 text-[13px]"
+              />
+            </div>
+            <div>
+              <Label htmlFor="banner-subtitle">زیرعنوان (اختیاری)</Label>
+              <Input
+                id="banner-subtitle"
+                value={form.subtitle}
+                disabled={disabled}
+                onChange={(event) => setForm({ ...form, subtitle: event.target.value.slice(0, 200) })}
+                className="mt-1.5 text-[13px]"
+              />
+            </div>
+            <div>
+              <Label htmlFor="banner-link-type">نوع لینک</Label>
+              <select
+                id="banner-link-type"
+                value={form.linkType}
+                disabled={disabled}
+                onChange={(event) => setForm({ ...form, linkType: event.target.value as BannerLinkType })}
+                className="mt-1.5 min-h-[40px] w-full rounded-md border border-input bg-white px-3 text-[13px]"
+              >
+                {Object.entries(BANNER_LINK_TYPE_FA).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <Label htmlFor="banner-link-target">
+                {form.linkType === "EXTERNAL" ? "آدرس لینک خارجی (URL)" : form.linkType === "NONE" ? "مقصد (بدون لینک)" : "شناسه مقصد"}
+              </Label>
+              <Input
+                id="banner-link-target"
+                value={form.linkTarget}
+                dir="ltr"
+                disabled={disabled || form.linkType === "NONE"}
+                placeholder={form.linkType === "SHOP" || form.linkType === "INSTALLER" || form.linkType === "POST" ? "شناسه پروفایل مقصد" : "https://"}
+                onChange={(event) => setForm({ ...form, linkTarget: event.target.value.slice(0, 500) })}
+                className="mt-1.5 text-[12.5px]"
+              />
+            </div>
+            <div>
+              <Label htmlFor="banner-start">شروع نمایش (اختیاری)</Label>
+              <Input
+                id="banner-start"
+                type="date"
+                value={form.startDate}
+                disabled={disabled}
+                onChange={(event) => setForm({ ...form, startDate: event.target.value })}
+                className="mt-1.5 text-[13px]"
+              />
+            </div>
+            <div>
+              <Label htmlFor="banner-end">پایان نمایش (اختیاری)</Label>
+              <Input
+                id="banner-end"
+                type="date"
+                value={form.endDate}
+                disabled={disabled}
+                onChange={(event) => setForm({ ...form, endDate: event.target.value })}
+                className="mt-1.5 text-[13px]"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            {form.imageUrl ? (
+              <img src={form.imageUrl} alt="پیش‌نمایش عکس بنر" className="h-16 w-28 rounded-lg border border-slate-200 object-cover" />
+            ) : null}
+            <label className="flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-dashed border-slate-300 px-3 text-[12px] font-bold text-slate-500 hover:border-brand-teal/50">
+              {compressing ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Plus className="size-4" aria-hidden="true" />}
+              {form.imageUrl ? "تغییر عکس" : "انتخاب عکس (۱۶:۹)"}
+              <input
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={(event) => void handlePhoto(event.target.files?.[0])}
+              />
+            </label>
+            <Switch
+              checked={form.isActive}
+              disabled={disabled}
+              onCheckedChange={(checked) => setForm({ ...form, isActive: checked })}
+              aria-label="فعال بودن بنر"
+            />
+            <span className="text-[11px] font-bold text-slate-500">{form.isActive ? "فعال" : "غیرفعال"}</span>
+          </div>
+
+          <div className="flex gap-2 pt-1">
+            <Button type="button" size="sm" disabled={disabled || saving} onClick={() => void handleSave()}>
+              {saving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Save className="size-4" aria-hidden="true" />}
+              ذخیره بنر
+            </Button>
+            <Button type="button" size="sm" variant="outline" disabled={saving} onClick={() => setForm(null)}>
+              انصراف
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      <p className="mt-3 border-t border-slate-100 pt-3 text-[11px] leading-5 text-slate-400">
+        هر تغییر بنر در Audit Log ثبت می‌شود. کلیک بنر با نوع SHOP/INSTALLER/POST به پروفایل مقصد در همان اپ می‌رود و EXTERNAL با تأیید کاربر باز می‌شود.
       </p>
     </section>
   );

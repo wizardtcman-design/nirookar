@@ -16,29 +16,28 @@ import { AVAILABLE_TRADES, getTradeEmoji, getTradeLabel } from "@shared/trades";
 import { AVAILABLE_SHOP_CATEGORIES, getShopCategory } from "@shared/shop-categories";
 
 /**
- * صفحه «🔍 کشف و جستجو» پنل مشتری — بیلد ۰۱۹ (دستور مالک، بخش ۹).
+ * صفحه «🔍 کشف و جستجو» پنل مشتری — بیلد ۰۱۹ + سرچ یکپارچه سه‌ستونی بیلد 020 (دستور مالک، بخش ۹ و ۱۰).
  *
  * هم‌ساخت کامل وب:
  *  - نوار جستجو با debounce ۳۰۰ms از /api/search
- *  - نوار سه‌دکمه فیلتر (همه / نصاب‌ها / فروشگاه‌ها)
+ *  - تب‌های نتایج با شمارنده: همه گروه‌ها (blended) / 📢 آگهی‌ها / 🔧 نصاب‌ها / 🏪 فروشگاه‌ها
  *  - چیپ‌های پویا از TRADES_REGISTRY و SHOP_CATEGORIES_REGISTRY (صفر هاردکد)
  *  - بخش «🏪 فروشگاه‌های مکمل این خدمت» از /api/search/recommendations
- *  - مرتب‌سازی پنج‌گانه + حالت برگزیده + empty state با پیشنهاد صادقانه
- *  - کلیک نصاب → پروفایل عمومی (بیلد ۰۱۴)؛ کلیک فروشگاه → پروفایل سبک ۰۱۹
+ *  - مرتب‌سازی پنج‌گانه جدید + بودجه بالاتر + حالت برگزیده + empty state سه‌گروهی
+ *  - کلیک آگهی → جزئیات؛ کلیک نصاب → پروفایل عمومی؛ کلیک فروشگاه → پروفایل سبک
  *
- * کش سبک: دسته‌بندی‌ها و featured با TTL پنج‌دقیقه‌ای در AsyncStorage
- * (packages مشترک ندارد — لایه موبایل طبق دستور مالک بخش ۱۰).
+ * کش سبک: featured با TTL پنج‌دقیقه‌ای در AsyncStorage (دستور مالک بخش ۱۰).
  * ⚠️ قانون ضد تبانی: پاسخ سرور فاقد هر داده تماسی است.
  */
 
-export type DiscoverTypeId = "all" | "installers" | "shops";
+export type DiscoverTypeId = "blended" | "posts" | "installers" | "shops";
 
 const SORT_OPTIONS: readonly { id: string; label: string }[] = [
-  { id: "relevance", label: "پیشنهاد نیروکار" },
-  { id: "rating", label: "بالاترین امتیاز" },
-  { id: "completedJobs", label: "بیشترین نصب" },
+  { id: "relevance", label: "مرتبط‌ترین" },
   { id: "newest", label: "جدیدترین" },
-  { id: "collateral", label: "دارای نشان ضمانت" },
+  { id: "rating", label: "پرامتیازترین" },
+  { id: "completedJobs", label: "پرکارترین" },
+  { id: "budgetHigh", label: "بودجه بالاتر" },
 ];
 
 const ALL_MODE_LIMIT = 6;
@@ -69,13 +68,28 @@ export interface DiscoverApiShop {
   productCount: number;
 }
 
+/** کارت سبک آگهی در نتایج سرچ — هم‌ساخت وب (بیلد 020) */
+export interface DiscoverApiPost {
+  id: string;
+  title: string;
+  excerpt: string;
+  tags: { type: "trade" | "shopCategory"; code: string; title: string }[];
+  budget: number | null;
+  city: string;
+  photoCover: string | null;
+  customerInitial: string;
+  ageLabel: string;
+}
+
 interface SearchApiResponse {
   ok: boolean;
   mode: "featured" | "search";
   installers: DiscoverApiInstaller[];
   shops: DiscoverApiShop[];
+  posts: DiscoverApiPost[];
   totalInstallers: number;
   totalShops: number;
+  totalPosts: number;
   cityLabel: string;
   suggestion?: string;
   error?: string;
@@ -91,14 +105,18 @@ interface RecommendationsResponse {
 interface DiscoverSectionProps {
   /** کارت وانت بار در حالت برگزیده — رفتن به تب سفارش‌ها (هم‌ساخت وب) */
   onOpenVanetbar?: () => void;
+  /** بیلد 020 — متن جستجوی اولیه از خانه مشتری */
+  initialQuery?: string;
+  /** بیلد 020 — فیلتر دسته اولیه از چیپ‌های خانه مشتری */
+  initialCategory?: string;
 }
 
-export function DiscoverSection({ onOpenVanetbar }: DiscoverSectionProps) {
+export function DiscoverSection({ onOpenVanetbar, initialQuery, initialCategory }: DiscoverSectionProps) {
   const router = useRouter();
-  const [queryInput, setQueryInput] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [filterType, setFilterType] = useState<DiscoverTypeId>("all");
-  const [activeCategory, setActiveCategory] = useState("all");
+  const [queryInput, setQueryInput] = useState(initialQuery ?? "");
+  const [debouncedQuery, setDebouncedQuery] = useState(initialQuery ?? "");
+  const [filterType, setFilterType] = useState<DiscoverTypeId>("blended");
+  const [activeCategory, setActiveCategory] = useState(initialCategory && initialCategory !== "all" ? initialCategory : "all");
   const [sort, setSort] = useState("relevance");
 
   const [results, setResults] = useState<SearchApiResponse | null>(null);
@@ -151,9 +169,13 @@ export function DiscoverSection({ onOpenVanetbar }: DiscoverSectionProps) {
     void fetchResults();
   }, [fetchResults, reloadKey]);
 
-  /* پیشنهادهای فروشگاه مکمل — با انتخاب هر شغل */
+  /* پیشنهادهای فروشگاه مکمل — با انتخاب هر شغل (در تب همه/نصاب‌ها) */
   useEffect(() => {
-    if (filterType === "shops" || activeCategory === "all") {
+    if (filterType === "shops" || filterType === "posts" || activeCategory === "all") {
+      setRecommendations(null);
+      return;
+    }
+    if (!AVAILABLE_TRADES.some((trade) => trade.key === activeCategory)) {
       setRecommendations(null);
       return;
     }
@@ -182,18 +204,26 @@ export function DiscoverSection({ onOpenVanetbar }: DiscoverSectionProps) {
   const isFeatured = !debouncedQuery;
 
   const shownInstallers = useMemo(() => {
-    if (!results || filterType === "shops") return [];
-    if (filterType === "all" && results.mode === "search") return results.installers.slice(0, ALL_MODE_LIMIT);
+    if (!results || filterType === "shops" || filterType === "posts") return [];
+    if (filterType === "blended" && results.mode === "search") return results.installers.slice(0, ALL_MODE_LIMIT);
     return results.installers;
   }, [results, filterType]);
 
   const shownShops = useMemo(() => {
-    if (!results || filterType === "installers") return [];
-    if (filterType === "all" && results.mode === "search") return results.shops.slice(0, ALL_MODE_LIMIT);
+    if (!results || filterType === "installers" || filterType === "posts") return [];
+    if (filterType === "blended" && results.mode === "search") return results.shops.slice(0, ALL_MODE_LIMIT);
     return results.shops;
   }, [results, filterType]);
 
-  const hasAnyResult = results ? results.installers.length > 0 || results.shops.length > 0 : false;
+  const shownPosts = useMemo(() => {
+    if (!results || filterType === "installers" || filterType === "shops") return [];
+    if (filterType === "blended" && results.mode === "search") return results.posts.slice(0, ALL_MODE_LIMIT);
+    return results.posts;
+  }, [results, filterType]);
+
+  const hasAnyResult = results
+    ? results.installers.length > 0 || results.shops.length > 0 || results.posts.length > 0
+    : false;
 
   return (
     <>
@@ -221,13 +251,14 @@ export function DiscoverSection({ onOpenVanetbar }: DiscoverSectionProps) {
         ) : null}
       </View>
 
-      {/* ── نوار سه‌دکمه فیلتر ── */}
-      <View style={styles.filterRow}>
+      {/* ── تب‌های نتایج با شمارنده — بیلد 020 ── */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
         {(
           [
-            { id: "all" as const, label: "همه" },
-            { id: "installers" as const, label: "نصاب‌ها" },
-            { id: "shops" as const, label: "فروشگاه‌ها" },
+            { id: "blended" as const, label: "✨ همه گروه‌ها" },
+            { id: "posts" as const, label: "📢 آگهی‌ها" },
+            { id: "installers" as const, label: "🔧 نصاب‌ها" },
+            { id: "shops" as const, label: "🏪 فروشگاه‌ها" },
           ]
         ).map((filter) => {
           const active = filterType === filter.id;
@@ -237,7 +268,9 @@ export function DiscoverSection({ onOpenVanetbar }: DiscoverSectionProps) {
                 ? results.totalInstallers
                 : filter.id === "shops"
                   ? results.totalShops
-                  : results.totalInstallers + results.totalShops
+                  : filter.id === "posts"
+                    ? results.totalPosts
+                    : results.totalInstallers + results.totalShops + results.totalPosts
               : null;
           return (
             <Pressable
@@ -254,13 +287,13 @@ export function DiscoverSection({ onOpenVanetbar }: DiscoverSectionProps) {
               <Text style={[styles.filterText, active && styles.filterTextActive]}>{filter.label}</Text>
               {count !== null ? (
                 <Text style={[styles.filterCount, active && styles.filterCountActive]}>
-                  {toPersianDigits(count)} نتیجه
+                  ({toPersianDigits(count)})
                 </Text>
               ) : null}
             </Pressable>
           );
         })}
-      </View>
+      </ScrollView>
 
       {/* ── چیپ‌های دسته‌بندی — پویا از رجیستری‌های مشترک ── */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipBar}>
@@ -277,7 +310,7 @@ export function DiscoverSection({ onOpenVanetbar }: DiscoverSectionProps) {
               />
             ))}
           </>
-        ) : (
+        ) : filterType === "installers" ? (
           <>
             <Chip active={activeCategory === "all"} label="همه خدمات" icon="✨" onPress={() => setActiveCategory("all")} />
             {AVAILABLE_TRADES.map((trade) => (
@@ -290,11 +323,34 @@ export function DiscoverSection({ onOpenVanetbar }: DiscoverSectionProps) {
               />
             ))}
           </>
+        ) : (
+          /* همه گروه‌ها و آگهی‌ها — تگ آگهی هم شغل است هم دسته فروشگاه */
+          <>
+            <Chip active={activeCategory === "all"} label="همه" icon="✨" onPress={() => setActiveCategory("all")} />
+            {AVAILABLE_TRADES.map((trade) => (
+              <Chip
+                key={trade.key}
+                active={activeCategory === trade.key}
+                label={trade.label}
+                icon={trade.emoji ?? "🔧"}
+                onPress={() => setActiveCategory(trade.key)}
+              />
+            ))}
+            {AVAILABLE_SHOP_CATEGORIES.map((category) => (
+              <Chip
+                key={category.code}
+                active={activeCategory === category.code}
+                label={category.title}
+                icon={category.icon}
+                onPress={() => setActiveCategory(category.code)}
+              />
+            ))}
+          </>
         )}
       </ScrollView>
 
       {/* ── فروشگاه‌های مکمل این خدمت — از نگاشت مشترک بیلد ۰۱۸ ── */}
-      {filterType !== "shops" && activeCategory !== "all" ? (
+      {(filterType === "blended" || filterType === "installers") && activeCategory !== "all" ? (
         <View style={styles.complementCard}>
           <View style={styles.complementHead}>
             <Text style={styles.complementTitle}>🏪 فروشگاه‌های مکمل این خدمت: {getTradeLabel(activeCategory)}</Text>
@@ -399,31 +455,55 @@ export function DiscoverSection({ onOpenVanetbar }: DiscoverSectionProps) {
             </View>
           </Pressable>
 
-          <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>✨ بهترین نصاب‌های نیروکار</Text>
-            {results.installers.length === 0 ? (
-              <Text style={styles.emptyText}>هنوز نصابی در ویترین نیست.</Text>
-            ) : (
-              results.installers.map((installer) => (
-                <DiscoverInstallerCard key={installer.id} installer={installer} onPress={() => router.push({ pathname: "/installer", params: { id: installer.id } })} />
-              ))
-            )}
-          </View>
+          {/* 📢 آگهی‌های مشتریان — بیلد 020 */}
+          {filterType === "blended" || filterType === "posts" ? (
+            <View style={styles.sectionCard}>
+              <Text style={styles.sectionTitle}>📢 آگهی‌های مشتریان</Text>
+              {results.posts.length === 0 ? (
+                <Text style={styles.emptyText}>هنوز آگهی فعالی ثبت نشده است.</Text>
+              ) : (
+                results.posts
+                  .slice(0, filterType === "blended" ? ALL_MODE_LIMIT : undefined)
+                  .map((post) => (
+                    <DiscoverPostCard key={post.id} post={post} onPress={() => router.replace({ pathname: "/panel", params: { tab: "posts" } })} />
+                  ))
+              )}
+            </View>
+          ) : null}
 
-          <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>🏪 فروشگاه‌های نیروکار</Text>
-            {results.shops.length === 0 ? (
-              <Text style={styles.emptyText}>هنوز فروشگاهی تأیید نشده است.</Text>
-            ) : (
-              results.shops.map((shop) => (
-                <DiscoverShopCard
-                  key={shop.id}
-                  shop={shop}
-                  onPress={() => router.push({ pathname: "/shop-profile", params: { id: shop.id } })}
-                />
-              ))
-            )}
-          </View>
+          {filterType === "blended" || filterType === "installers" ? (
+            <View style={styles.sectionCard}>
+              <Text style={styles.sectionTitle}>✨ بهترین نصاب‌های نیروکار</Text>
+              {results.installers.length === 0 ? (
+                <Text style={styles.emptyText}>هنوز نصابی در ویترین نیست.</Text>
+              ) : (
+                results.installers
+                  .slice(0, filterType === "blended" ? ALL_MODE_LIMIT : undefined)
+                  .map((installer) => (
+                    <DiscoverInstallerCard key={installer.id} installer={installer} onPress={() => router.push({ pathname: "/installer", params: { id: installer.id } })} />
+                  ))
+              )}
+            </View>
+          ) : null}
+
+          {filterType === "blended" || filterType === "shops" ? (
+            <View style={styles.sectionCard}>
+              <Text style={styles.sectionTitle}>🏪 فروشگاه‌های نیروکار</Text>
+              {results.shops.length === 0 ? (
+                <Text style={styles.emptyText}>هنوز فروشگاهی تأیید نشده است.</Text>
+              ) : (
+                results.shops
+                  .slice(0, filterType === "blended" ? ALL_MODE_LIMIT : undefined)
+                  .map((shop) => (
+                    <DiscoverShopCard
+                      key={shop.id}
+                      shop={shop}
+                      onPress={() => router.push({ pathname: "/shop-profile", params: { id: shop.id } })}
+                    />
+                  ))
+              )}
+            </View>
+          ) : null}
         </>
       ) : results && !hasAnyResult ? (
         <View style={styles.emptyStateCard}>
@@ -445,9 +525,32 @@ export function DiscoverSection({ onOpenVanetbar }: DiscoverSectionProps) {
         </View>
       ) : results ? (
         <>
-          {filterType !== "shops" ? (
+          {/* 📢 آگهی‌ها — بیلد 020 */}
+          {filterType === "blended" || filterType === "posts" ? (
             <View style={styles.sectionCard}>
-              <Text style={styles.sectionTitle}>نصاب‌ها ({toPersianDigits(results.totalInstallers)})</Text>
+              <Text style={styles.sectionTitle}>📢 آگهی‌ها ({toPersianDigits(results.totalPosts)})</Text>
+              {shownPosts.length === 0 ? (
+                <Text style={styles.emptyText}>آگهی مشتری‌ای مطابق جستجو پیدا نشد.</Text>
+              ) : (
+                shownPosts.map((post) => (
+                  <DiscoverPostCard
+                    key={post.id}
+                    post={post}
+                    onPress={() => router.replace({ pathname: "/panel", params: { tab: "posts" } })}
+                  />
+                ))
+              )}
+              {filterType === "blended" && results.totalPosts > ALL_MODE_LIMIT ? (
+                <Pressable onPress={() => handleFilterChange("posts")} style={({ pressed }) => [styles.showAllButton, pressed && { opacity: 0.9 }]}>
+                  <Text style={styles.showAllText}>همه آگهی‌ها ({toPersianDigits(results.totalPosts)}) ←</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+
+          {filterType === "blended" || filterType === "installers" ? (
+            <View style={styles.sectionCard}>
+              <Text style={styles.sectionTitle}>🔧 نصاب‌ها ({toPersianDigits(results.totalInstallers)})</Text>
               {shownInstallers.length === 0 ? (
                 <Text style={styles.emptyText}>نصابی مطابق جستجو پیدا نشد.</Text>
               ) : (
@@ -459,7 +562,7 @@ export function DiscoverSection({ onOpenVanetbar }: DiscoverSectionProps) {
                   />
                 ))
               )}
-              {filterType === "all" && results.totalInstallers > ALL_MODE_LIMIT ? (
+              {filterType === "blended" && results.totalInstallers > ALL_MODE_LIMIT ? (
                 <Pressable onPress={() => handleFilterChange("installers")} style={({ pressed }) => [styles.showAllButton, pressed && { opacity: 0.9 }]}>
                   <Text style={styles.showAllText}>همه نصاب‌ها ({toPersianDigits(results.totalInstallers)}) ←</Text>
                 </Pressable>
@@ -467,9 +570,9 @@ export function DiscoverSection({ onOpenVanetbar }: DiscoverSectionProps) {
             </View>
           ) : null}
 
-          {filterType !== "installers" ? (
+          {filterType === "blended" || filterType === "shops" ? (
             <View style={styles.sectionCard}>
-              <Text style={styles.sectionTitle}>فروشگاه‌ها ({toPersianDigits(results.totalShops)})</Text>
+              <Text style={styles.sectionTitle}>🏪 فروشگاه‌ها ({toPersianDigits(results.totalShops)})</Text>
               {shownShops.length === 0 ? (
                 <Text style={styles.emptyText}>فروشگاهی مطابق جستجو پیدا نشد.</Text>
               ) : (
@@ -481,7 +584,7 @@ export function DiscoverSection({ onOpenVanetbar }: DiscoverSectionProps) {
                   />
                 ))
               )}
-              {filterType === "all" && results.totalShops > ALL_MODE_LIMIT ? (
+              {filterType === "blended" && results.totalShops > ALL_MODE_LIMIT ? (
                 <Pressable onPress={() => handleFilterChange("shops")} style={({ pressed }) => [styles.showAllButton, pressed && { opacity: 0.9 }]}>
                   <Text style={styles.showAllText}>همه فروشگاه‌ها ({toPersianDigits(results.totalShops)}) ←</Text>
                 </Pressable>
@@ -495,6 +598,48 @@ export function DiscoverSection({ onOpenVanetbar }: DiscoverSectionProps) {
 }
 
 /* ─────────── اجزای کوچک ─────────── */
+
+/** کارت فشرده آگهی مشتری در نتایج جستجو — هم‌ساخت وب (بیلد 020) */
+function DiscoverPostCard({
+  post,
+  onPress,
+}: {
+  post: DiscoverApiPost;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`جزئیات آگهی ${post.title}`}
+      onPress={onPress}
+      style={({ pressed }) => [styles.postSearchCard, pressed && { opacity: 0.93 }]}
+    >
+      <View style={styles.postSearchCover}>
+        {post.photoCover ? (
+          <Image source={{ uri: post.photoCover }} style={styles.postSearchCoverImage} />
+        ) : (
+          <Ionicons name="megaphone-outline" size={18} color={COLORS.teal} />
+        )}
+      </View>
+      <View style={styles.postSearchBody}>
+        <Text style={styles.postSearchTitle} numberOfLines={1}>{post.title}</Text>
+        <View style={styles.postTagRow}>
+          {post.tags.slice(0, 2).map((tag) => (
+            <View key={`${tag.type}-${tag.code}`} style={styles.postTag}>
+              <Text style={styles.postTagText}>
+                {tag.type === "trade" ? "🔧" : "🏪"} {tag.title}
+              </Text>
+            </View>
+          ))}
+        </View>
+        <Text style={styles.postSearchExcerpt} numberOfLines={1}>{post.excerpt}</Text>
+        <Text style={styles.postSearchMeta} numberOfLines={1}>
+          💰 {post.budget && post.budget > 0 ? `${toPersianDigits(post.budget.toLocaleString("en-US").replace(/,/g, "٬"))} تومان` : "توافقی"} — 📍 {post.city} — 🕒 {post.ageLabel}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
 
 function Chip({ active, label, icon, onPress }: { active: boolean; label: string; icon: string; onPress: () => void }) {
   return (
@@ -898,6 +1043,34 @@ const styles = StyleSheet.create({
   showAllText: { fontSize: 12.5, fontWeight: "800", color: COLORS.tealDark },
 
   emptyText: { fontSize: 12, color: COLORS.textSecondary, textAlign: "center", paddingVertical: SPACING.sm + 4 },
+
+  /* بیلد 020 — کارت آگهی در نتایج سرچ */
+  postSearchCard: {
+    flexDirection: "row-reverse",
+    gap: SPACING.sm,
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: SPACING.md,
+    marginBottom: SPACING.xs,
+  },
+  postSearchCover: {
+    width: 48,
+    height: 48,
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.slateLight,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  postSearchCoverImage: { width: 48, height: 48, borderRadius: RADII.md },
+  postSearchBody: { flex: 1, minWidth: 0, gap: 2 },
+  postSearchTitle: { fontSize: 13, fontWeight: "900", color: COLORS.navy },
+  postTagRow: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 4 },
+  postTag: { backgroundColor: COLORS.tealLight, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
+  postTagText: { fontSize: 9.5, fontWeight: "800", color: COLORS.tealDark },
+  postSearchExcerpt: { fontSize: 11, color: COLORS.textSecondary },
+  postSearchMeta: { fontSize: 10, fontWeight: "700", color: COLORS.textSecondary },
 });
 
 export const DISCOVER_FA_LABELS = { city: CITY_FALLBACK_LABEL, collateral: COLLATERAL_BADGE_LABEL };

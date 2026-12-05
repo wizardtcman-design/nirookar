@@ -102,6 +102,9 @@ model User {
   /** گفتگوهایی که این کاربر نصابِ طرف مقابل آن است */
   chatThreadsAsInstallerPeer ChatThread[]       @relation("ChatThreadInstallerPeer")
 
+  // ── بیلد 020 — آگهی‌های مشتری ──
+  customerPosts CustomerPost[] @relation("CustomerPostCustomer")
+
   @@unique([phone, role])
   @@unique([nationalId, role])
   @@index([phone])
@@ -1038,4 +1041,44 @@ model SearchLog {
 
   @@index([createdAt])
   @@index([query, createdAt])
+}
+
+/**
+ * ── بیلد 020 — آگهی مشتری (CustomerPost) ──
+ *
+ * درخواست/نیاز مشتری با تگ‌های خدمات یا دسته فروشگاه — «وارونه بازار»:
+ * مشتری اعلام می‌کند چه می‌خواهد و نصاب‌ها/فروشگاه‌ها از سرچ یکپارچه و
+ * اعلان NEW_CUSTOMER_POST آن را می‌بینند.
+ *
+ * قوانین سخت (دستور مالک):
+ * - تگ‌ها فقط از TRADES_REGISTRY (available=true) و SHOP_CATEGORIES_REGISTRY —
+ *   کلید نامعتبر هرگز ذخیره نمی‌شود (اعتبارسنجی مشترک validateCustomerPostTags).
+ * - tags و photos آرایه JSON هستند (Prisma SQLite از آرایه بومی پشتیبانی نمی‌کند).
+ * - شماره تماس مشتری هرگز اینجا نیست — ارتباط فقط با چت امن بیلد ۰۱۸.
+ */
+model CustomerPost {
+  id          String @id @default(cuid())
+  customerId  String
+  /** حداکثر ۱۴۰ کاراکتر (validateCustomerPostForm) */
+  title       String
+  /** حداکثر ۱۰۰۰ کاراکتر */
+  description String
+  /** JSON آرایه [{ type: 'trade'|'shopCategory', code }] — حداقل ۱، حداکثر ۵ تگ */
+  tags        String
+  /** بودجه اختیاری به تومان — null یعنی توافقی */
+  budget      Int?
+  /** JSON آرایه dataURL عکس‌های فشرده مشترک ۲۰۰KB — حداکثر settings.customerPosts.maxPhotosPerPost */
+  photos      String  @default("[]")
+  city        String
+  neighborhood String?
+  /** OPEN | CLOSED | FULFILLED — فقط OPEN در جستجوی عمومی و لیست‌ها */
+  status      String  @default("OPEN")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  closedAt    DateTime?
+
+  customer User @relation("CustomerPostCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId, createdAt])
+  @@index([status, createdAt])
 }

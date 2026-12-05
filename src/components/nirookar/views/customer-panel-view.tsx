@@ -6,6 +6,7 @@ import {
   LayoutGrid,
   Loader2,
   MapPin,
+  Megaphone,
   Medal,
   MessagesSquare,
   RefreshCw,
@@ -43,6 +44,10 @@ import { CustomerOrdersTab } from "@/components/nirookar/orders/customer-orders-
 import { OrderWizardModal, type OrderWizardPreset } from "@/components/nirookar/orders/order-wizard-modal";
 import { ChatThreadsTab } from "@/components/nirookar/chat/chat-threads-tab";
 import { formatJalaliDateTime } from "@/components/nirookar/orders/order-bits";
+import { RichHomeTab } from "@/components/nirookar/customer-home/rich-home-tab";
+import { CustomerPostsTab } from "@/components/nirookar/posts/customer-posts-tab";
+import { PostDetailModal } from "@/components/nirookar/posts/post-detail-modal";
+import { ShopProfileModal } from "@/components/nirookar/discovery/shop-profile-modal";
 import { PAYMENT_KIND_FA, type PaymentIntentKind } from "@shared/order-core";
 import { toPersianDigits } from "@shared/installer-catalog";
 import { navigateToView } from "@/lib/navigation";
@@ -52,20 +57,22 @@ import type { CustomerOwnProfile } from "@/types/auth";
 import type { CustomerWalletData, ShowcaseInstallerCard } from "@/types/showcase";
 
 /**
- * پنل شخصی مشتری — بیلد 009 (دستور مالک): ویترین و انتخاب نصاب داخل پنل.
+ * پنل شخصی مشتری — بیلد 020 (دستور مالک، بخش ۴ و ۷.۳): خانه Rich + آگهی‌ها.
  *
- * طبق دستور مالک، همه امکاناتی که قبلاً در صفحه خانه بودند (جدول رقابت
- * ستاره‌ای، فیلتر تخصص‌ها، بنر اقساط/گارانتی و لیست نصاب‌ها) به داخل پنل
- * مشتری منتقل شدند و پنل به چهار تب منظم تقسیم شد:
- *   ۱) ویترین نصاب‌ها: بنر پویا + نوار فیلتر + جدول رقابت ستاره‌ای + پروفایل عمومی با قفل ضد تبانی
- *   ۲) نصاب‌های منتخب من (علاقه‌مندی‌ها)
- *   ۳) سفارش‌های من و کیف پول / اعتبار اقساطی (BNPL — پویا از تنظیمات ادمین)
- *   ۴) پروفایل من (نام، موبایل، کد ملی + عکس اختیاری)
- *
- * منتخب‌ها و کیف پول متصل به API واقعی هستند؛ هیچ داده جعلی نمایش داده نمی‌شود.
+ * تب‌ها (به ترتیب دستور مالک):
+ *   ۱) 🏠 خانه: Hero گرادیان + اسلایدشو + chips + برترین نصاب‌ها + کارت وانت بار
+ *      (گرادیان نارنجی، بالای فروشگاه‌ها) + فروشگاه‌های منتخب + آگهی‌های مشتریان
+ *   ۲) 🔍 کشف و جستجو: سرچ یکپارچه سه‌ستونی (آگهی‌ها + نصاب‌ها + فروشگاه‌ها)
+ *   ۳) 📢 آگهی‌ها: لیست عمومی + آگهی‌های من + ثبت/ویرایش/بستن آگهی
+ *   ۴) ویترین نصاب‌ها
+ *   ۵) نصاب‌های منتخب من (علاقه‌مندی‌ها)
+ *   ۶) گفتگوهای من
+ *   ۷) سفارش‌های من و کیف پول
+ *   ۸) پروفایل من
+ * همه امکانات قبلی حفظ شده؛ هیچ داده جعلی نمایش داده نمی‌شود.
  */
 
-type CustomerPanelTab = "discover" | "showcase" | "favorites" | "chat" | "orders-wallet" | "profile";
+type CustomerPanelTab = "home" | "discover" | "posts" | "showcase" | "favorites" | "chat" | "orders-wallet" | "profile";
 
 interface PanelTabItem {
   key: CustomerPanelTab;
@@ -74,7 +81,9 @@ interface PanelTabItem {
 }
 
 const PANEL_TABS: readonly PanelTabItem[] = [
-  { key: "discover", label: "کشف و جستجو", icon: Search },
+  { key: "home", label: "🏠 خانه", icon: House },
+  { key: "discover", label: "🔍 کشف و جستجو", icon: Search },
+  { key: "posts", label: "📢 آگهی‌ها", icon: Megaphone },
   { key: "showcase", label: "ویترین نصاب‌ها", icon: LayoutGrid },
   { key: "favorites", label: "منتخب‌های من", icon: Bookmark },
   { key: "chat", label: "گفتگوهای من", icon: MessagesSquare },
@@ -83,8 +92,15 @@ const PANEL_TABS: readonly PanelTabItem[] = [
 ] as const;
 
 export function CustomerPanelView() {
-  // بیلد ۰۱۹ — تب اول پنل مشتری «کشف و جستجو» است (دستور مالک، بخش ۳.۱)
-  const [activeTab, setActiveTab] = useState<CustomerPanelTab>("discover");
+  // بیلد ۰۲۰ — تب اول پنل مشتری «🏠 خانه» است (دستور مالک، بخش ۴)
+  const [activeTab, setActiveTab] = useState<CustomerPanelTab>("home");
+
+  /* بیلد 020 — ناوبری از خانه به کشف با متن/فیلتر (key باعث بازراه‌اندازی کامل تب کشف می‌شود) */
+  const [discoverSeed, setDiscoverSeed] = useState<{ query: string; category: string; nonce: number }>({
+    query: "",
+    category: "all",
+    nonce: 0,
+  });
 
   const [profile, setProfile] = useState<CustomerOwnProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -113,6 +129,10 @@ export function CustomerPanelView() {
   // بیلد ۰۱۸ — پیش‌انتخاب شغل (کارت ویژه وانت بار)
   const [wizardPresetTrade, setWizardPresetTrade] = useState<string | null>(null);
   const [ordersRefresh, setOrdersRefresh] = useState(0);
+
+  /* بیلد 020 — پروفایل فروشگاه از خانه + جزئیات آگهی از خانه */
+  const [selectedShopId, setSelectedShopId] = useState<string | null>(null);
+  const [selectedHomePostId, setSelectedHomePostId] = useState<string | null>(null);
 
   const loadProfile = useCallback(async () => {
     setLoading(true);
@@ -242,9 +262,44 @@ export function CustomerPanelView() {
         })}
       </div>
 
-      {/* ── تب ۱: کشف و جستجو — بیلد ۰۱۹ (دستور مالک، بخش ۳) ── */}
+      {/* ── تب ۱: 🏠 خانه Rich — بیلد ۰۲۰ (دستور مالک، بخش ۴) ── */}
+      {activeTab === "home" ? (
+        <RichHomeTab
+          onSearch={(query) => {
+            setDiscoverSeed((previous) => ({ query, category: "all", nonce: previous.nonce + 1 }));
+            setActiveTab("discover");
+          }}
+          onCategorySelect={(categoryCode) => {
+            setDiscoverSeed((previous) => ({ query: "", category: categoryCode, nonce: previous.nonce + 1 }));
+            setActiveTab("discover");
+          }}
+          onOpenInstaller={(installerId) => setSelectedInstallerId(installerId)}
+          onOpenShop={(shopId) => setSelectedShopId(shopId)}
+          onOpenPost={(postId) => setSelectedHomePostId(postId)}
+          onOrderVanetbar={() => {
+            setWizardPreset(null);
+            setWizardPresetTrade("pickup_truck_driver");
+            setWizardOpen(true);
+          }}
+          onSeeAllPosts={() => setActiveTab("posts")}
+          onSeeAllDiscover={() => {
+            setDiscoverSeed((previous) => ({ query: "", category: "all", nonce: previous.nonce + 1 }));
+            setActiveTab("discover");
+          }}
+          onSeeAllInstallers={() => setActiveTab("showcase")}
+          onSeeAllShops={() => {
+            setDiscoverSeed((previous) => ({ query: "", category: "all", nonce: previous.nonce + 1 }));
+            setActiveTab("discover");
+          }}
+        />
+      ) : null}
+
+      {/* ── تب ۲: کشف و جستجو — بیلد ۰۲۰ سرچ یکپارچه سه‌ستونی ── */}
       {activeTab === "discover" ? (
         <SearchDiscoveryTab
+          key={`discover-${discoverSeed.nonce}`}
+          initialQuery={discoverSeed.query}
+          initialCategory={discoverSeed.category}
           favoriteIds={favoriteIds}
           onFavoritesChanged={() => void loadFavorites()}
           onOrderVanetbar={() => {
@@ -254,6 +309,11 @@ export function CustomerPanelView() {
           }}
           onOrderCreated={() => setOrdersRefresh((previous) => previous + 1)}
         />
+      ) : null}
+
+      {/* ── تب ۳: 📢 آگهی‌های مشتریان — بیلد ۰۲۰ (دستور مالک، بخش ۷.۳) ── */}
+      {activeTab === "posts" ? (
+        <CustomerPostsTab viewerRole="customer" viewerCity={profile?.city ?? ""} />
       ) : null}
 
       {/* ── تب ۲: ویترین نصاب‌ها (منتقل‌شده از صفحه خانه — بیلد 009) ── */}
@@ -535,7 +595,7 @@ export function CustomerPanelView() {
                 {/* بیلد ۰۲۱ — فراخوانی صادقانه کیف پول یکپارچه (دستور مالک، بخش ۶) */}
                 <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] font-bold leading-6 text-amber-800">
                   <span aria-hidden="true" className="text-base">💰</span>
-                  در بیلد ۰۲۱: کیف پول یکپارچه هر سه نقش + تسویه شبا + لینک معرف ۳۰ روزه
+                  در بیلد ۰۲۳: کیف پول یکپارچه هر سه نقش + تسویه شبا + لینک معرف ۳۰ روزه
                 </div>
               </div>
             ) : (
@@ -627,7 +687,7 @@ export function CustomerPanelView() {
 
       <HonestNotice
         title="وضعیت سامانه"
-        body="احراز هویت، کشف و جستجوی هوشمند FTS5 (بیلد ۰۱۹)، ویترین، منتخب‌ها، کیف پول، موتور سفارش، پرداخت امانی سندباکس و چت امن با پلیس سانسور (بیلد ۰۱۸) متصل به سرور است. پروفایل عمومی فروشگاه و ویترین محصولات در بیلد ۰۲۰ کامل می‌شود."
+        body="احراز هویت، خانه Rich مشتری با اسلایدشو و آگهی‌ها، سرچ یکپارچه سه‌ستونی (بیلد ۰۲۰)، کشف و جستجوی هوشمند FTS5 (بیلد ۰۱۹)، ویترین، منتخب‌ها، کیف پول، موتور سفارش، پرداخت امانی سندباکس و چت امن با پلیس سانسور (بیلد ۰۱۸) متصل به سرور است. ویترین محصولات فروشگاه (سبد خرید) در بیلد ۰۲۱ کامل می‌شود."
       />
 
       {/* بیلد 011 — حذف حساب من و ثبت‌نام مجدد (محیط آزمایشی مالک) */}
@@ -666,6 +726,22 @@ export function CustomerPanelView() {
         favoriteIds={favoriteIds}
         onFavoritesChanged={() => void loadFavorites()}
         onOrderCreated={() => setOrdersRefresh((previous) => previous + 1)}
+      />
+
+      {/* بیلد ۰۲۰ — پروفایل سبک فروشگاه از کارت‌های خانه Rich */}
+      <ShopProfileModal
+        shopId={selectedShopId}
+        onClose={() => setSelectedShopId(null)}
+        onOpenShop={(shopId) => setSelectedShopId(shopId)}
+      />
+
+      {/* بیلد ۰۲۰ — جزئیات آگهی از کارت‌های خانه Rich */}
+      <PostDetailModal
+        postId={selectedHomePostId}
+        viewerRole="customer"
+        onClose={() => setSelectedHomePostId(null)}
+        onEdit={() => undefined}
+        onChanged={() => undefined}
       />
     </div>
   );

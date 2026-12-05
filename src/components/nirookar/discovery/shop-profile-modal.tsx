@@ -14,7 +14,7 @@ import type { ShopPublicProfile, ShopPublicProfileResponse } from "@/types/searc
  *
  * - هدر گرادیان سرمه‌ای با لوگو، نام، chip دسته و «⏳ X روز در نیروکار»
  * - «🏪 نصاب‌های وابسته»: مینی‌کارت‌های افقی از نصاب‌های APPROVED
- * - «🛍️ محصولات فروشگاه»: بنر صادقانه بیلد ۰۲۰ (هیچ محصول جعلی نیست)
+ * - «🛍️ محصولات فروشگاه»: بنر صادقانه بیلد ۰۲۲ (هیچ محصول جعلی نیست)
  * - «🏬 فروشگاه‌های مرتبط»: از نگاشت مکمل هسته مشترک (بیلد ۰۱۸)
  * - باکس قفل تماس: شماره تماس پس از ثبت سفارش باز می‌شود + دکمه چت بیلد ۰۱۸
  *
@@ -179,7 +179,7 @@ export function ShopProfileModal({ shopId, onClose, onOpenShop }: ShopProfileMod
                 )}
               </section>
 
-              {/* ── محصولات فروشگاه — بنر صادقانه بیلد ۰۲۰ (دستور مالک، بخش ۶) ── */}
+              {/* ── محصولات فروشگاه — بنر صادقانه بیلد ۰۲۲ (دستور مالک، بخش ۶) ── */}
               <section
                 aria-label="محصولات فروشگاه"
                 className="flex items-start gap-3 rounded-2xl border border-violet-200 bg-violet-50 p-4"
@@ -189,10 +189,10 @@ export function ShopProfileModal({ shopId, onClose, onOpenShop }: ShopProfileMod
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] font-black text-violet-800">
-                    بزرگ‌ترین انبار دکوراسیون شهر — محصولات در بیلد ۰۲۰
+                    بزرگ‌ترین انبار دکوراسیون شهر — محصولات در بیلد ۰۲۲
                   </p>
                   <p className="mt-1 text-[11.5px] leading-5 text-violet-600">
-                    🚧 ویترین محصولات با سبد خرید، تخفیف و مدیریت موجودی (مشابه باسلام) در بیلد ۰۲۰ فعال می‌شود —
+                    🚧 ویترین محصولات با سبد خرید، تخفیف و مدیریت موجودی (مشابه باسلام) در بیلد ۰۲۲ فعال می‌شود —
                     همین حالا می‌توانید از نصاب‌های وابسته یا چت امن استفاده کنید.
                   </p>
                 </div>

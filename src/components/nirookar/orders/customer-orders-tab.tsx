@@ -231,7 +231,7 @@ export function CustomerOrdersTab({ refreshSignal = 0, onOpenWizard }: CustomerO
         window.location.hash = sandboxRedirectToHash(result.paymentIntent.redirectUrl);
         return;
       }
-      toast.success(decision === "APPROVE" ? "فاکتور متمم تأیید شد" : "فاکتور متمم رد شد — داوری ادمین در بیلد 020");
+      toast.success(decision === "APPROVE" ? "فاکتور متمم تأیید شد" : "فاکتور متمم رد شد — داوری ادمین در بیلد 024");
       if (detail) await reloadDetail(detail.id);
       void load();
     } catch (error) {

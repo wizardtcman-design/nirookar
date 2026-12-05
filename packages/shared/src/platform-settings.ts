@@ -73,6 +73,62 @@ export interface SearchSettings {
   logRetentionDays: number;
   /** آخرین زمان بازسازی موفق ایندکس جستجو (ISO) — توسط endpoint بازسازی نوشته می‌شود، در UI ادمین فقط خوانده می‌شود */
   lastIndexRebuildAt: string | null;
+  /** بیلد 020 — وزن گروه‌ها در رتبه‌بندی سرچ یکپارچه (blended) — بین ۰ تا ۲ */
+  blendingWeights: SearchBlendingWeights;
+}
+
+/** وزن گروه‌های نتیجه در سرچ یکپارچه سه‌ستونی — بیلد 020 */
+export interface SearchBlendingWeights {
+  posts: number;
+  installers: number;
+  shops: number;
+}
+
+/* ─────────── بیلد 020 — اسلایدشو تبلیغات (بنرها) ─────────── */
+
+/** نوع لینک هر بنر */
+export type BannerLinkType = "EXTERNAL" | "SHOP" | "INSTALLER" | "POST" | "NONE";
+
+/** یک بنر اسلایدشو — ذخیره در PlatformSettings.banners (بدون مدل DB — همان JSON) */
+export interface BannerItem {
+  id: string;
+  title: string;
+  subtitle: string | null;
+  /** عکس بنر — dataURL فشرده مشترک ۲۰۰KB یا URL */
+  imageUrl: string;
+  linkType: BannerLinkType;
+  /** شناسه مقصد (فروشگاه/نصاب/آگهی) یا URL خارجی — برای NONE خالی */
+  linkTarget: string | null;
+  sortOrder: number;
+  isActive: boolean;
+  /** بازه نمایش اختیاری (ISO) — خارج از بازه بنر حذف می‌شود */
+  startDate: string | null;
+  endDate: string | null;
+}
+
+/* ─────────── بیلد 020 — خانه مشتری (Rich Home) ─────────── */
+
+/** تنظیمات خانه مشتری — همه سکشن‌ها با سوئیچ روشن/خاموش از پنل ادمین */
+export interface CustomerHomeSettings {
+  showBanners: boolean;
+  showVanetbar: boolean;
+  showFeaturedInstallers: boolean;
+  showFeaturedShops: boolean;
+  showRecentPosts: boolean;
+  /** تعداد آیتم هر سکشن — پیش‌فرض ۶ */
+  featuredCount: number;
+}
+
+/* ─────────── بیلد 020 — آگهی مشتری ─────────── */
+
+/** تنظیمات آگهی مشتری — همه سقف‌ها زنده از پنل ادمین */
+export interface CustomerPostsSettings {
+  /** حداکثر آگهی فعال همزمان برای هر مشتری — پیش‌فرض ۳ */
+  maxActivePerCustomer: number;
+  /** حداکثر عکس هر آگهی — پیش‌فرض ۵ */
+  maxPhotosPerPost: number;
+  /** الزام بودجه — پیش‌فرض false */
+  requireBudget: boolean;
 }
 
 /** تنظیمات موتور قیمت‌گذاری سفارش — بیلد 015 (دستور مالک، صفر هاردکد) */
@@ -275,6 +331,18 @@ export interface PlatformSettings {
   /** پیکربندی صفحه کشف مشتری و موتور جستجوی متحد */
   search: SearchSettings;
 
+  // ── بیلد 020 — اسلایدشو تبلیغات ──
+  /** بنرهای اسلایدشو — ذخیره در همین JSON (بدون جدول DB) */
+  banners: BannerItem[];
+
+  // ── بیلد 020 — خانه مشتری (Rich Home) ──
+  /** سکشن‌های خانه مشتری و تعداد آیتم هر سکشن */
+  customerHome: CustomerHomeSettings;
+
+  // ── بیلد 020 — آگهی مشتری ──
+  /** سقف‌های آگهی مشتری */
+  customerPosts: CustomerPostsSettings;
+
   // ── احراز هویت ──
   /**
    * سوئیچ ورود با کد تأیید پیامکی — پیش‌فرض false.
@@ -379,6 +447,28 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
     emptyQuerySuggestion: true,
     logRetentionDays: 90,
     lastIndexRebuildAt: null,
+    // ── بیلد 020 — وزن گروه‌ها در سرچ یکپارچه ──
+    blendingWeights: { posts: 0.8, installers: 1.0, shops: 1.0 },
+  },
+
+  // ── بیلد 020 — اسلایدشو تبلیغات (ادمین از پنل بنر اضافه می‌کند) ──
+  banners: [],
+
+  // ── بیلد 020 — خانه مشتری ──
+  customerHome: {
+    showBanners: true,
+    showVanetbar: true,
+    showFeaturedInstallers: true,
+    showFeaturedShops: true,
+    showRecentPosts: true,
+    featuredCount: 6,
+  },
+
+  // ── بیلد 020 — آگهی مشتری ──
+  customerPosts: {
+    maxActivePerCustomer: 3,
+    maxPhotosPerPost: 5,
+    requireBudget: false,
   },
 
   otpEnabled: false,
@@ -593,6 +683,13 @@ export const PLATFORM_SETTINGS_LIMITS = {
   searchMaxPageSize: { min: 5, max: 100 },
   searchFeaturedCount: { min: 3, max: 20 },
   searchLogRetentionDays: { min: 7, max: 365 },
+  // ── بیلد 020 — سرچ یکپارچه / خانه مشتری / آگهی / بنر ──
+  blendingWeight: { min: 0, max: 2 },
+  customerHomeFeaturedCount: { min: 3, max: 20 },
+  customerPostsMaxActive: { min: 1, max: 20 },
+  customerPostsMaxPhotos: { min: 0, max: 5 },
+  bannersMaxCount: 10,
+  bannerSortOrder: { min: 0, max: 999 },
 } as const;
 
 /** محدود کردن عدد ورودی به بازه مجاز — در پنل ادمین و سرور یکسان استفاده می‌شود */
@@ -710,7 +807,68 @@ export function sanitizePlatformSettings(input: Partial<PlatformSettings>): Plat
 
     // ── بیلد 019 — جستجو و کشف ──
     ...sanitizeBuild019Settings(input, base),
+
+    // ── بیلد 020 — اسلایدشو + خانه مشتری + آگهی ──
+    ...sanitizeBuild020Settings(input, base),
   };
+}
+
+/** پاک‌سازی تنظیمات بیلد 020 — بنرها/خانه مشتری/آگهی/وزن‌های blending */
+function sanitizeBuild020Settings(
+  input: Partial<PlatformSettings>,
+  base: PlatformSettings,
+): { banners: BannerItem[]; customerHome: CustomerHomeSettings; customerPosts: CustomerPostsSettings } {
+  const limits = PLATFORM_SETTINGS_LIMITS;
+
+  /* بنرها — حداکثر ۱۰ بنر؛ فیلد ناقص → بنر حذف می‌شود */
+  const banners: BannerItem[] = (Array.isArray(input.banners) ? input.banners : base.banners)
+    .slice(0, limits.bannersMaxCount)
+    .map((banner) => {
+      const candidate = banner as Partial<BannerItem>;
+      const linkType: BannerLinkType =
+        candidate.linkType && ["EXTERNAL", "SHOP", "INSTALLER", "POST", "NONE"].includes(candidate.linkType)
+          ? candidate.linkType
+          : "NONE";
+      return {
+        id: typeof candidate.id === "string" && candidate.id ? candidate.id : "",
+        title: String(candidate.title ?? "").trim().slice(0, 120),
+        subtitle: candidate.subtitle ? String(candidate.subtitle).trim().slice(0, 200) : null,
+        imageUrl: String(candidate.imageUrl ?? ""),
+        linkType,
+        linkTarget: linkType === "NONE" ? null : candidate.linkTarget ? String(candidate.linkTarget).trim().slice(0, 500) : null,
+        sortOrder: clampToRange(Math.round(Number(candidate.sortOrder ?? 0)), limits.bannerSortOrder),
+        isActive: Boolean(candidate.isActive ?? true),
+        startDate: typeof candidate.startDate === "string" && candidate.startDate ? candidate.startDate : null,
+        endDate: typeof candidate.endDate === "string" && candidate.endDate ? candidate.endDate : null,
+      };
+    })
+    .filter((banner) => banner.id && banner.imageUrl && banner.title);
+
+  const customerHome: CustomerHomeSettings = {
+    showBanners: Boolean(input.customerHome?.showBanners ?? base.customerHome.showBanners),
+    showVanetbar: Boolean(input.customerHome?.showVanetbar ?? base.customerHome.showVanetbar),
+    showFeaturedInstallers: Boolean(input.customerHome?.showFeaturedInstallers ?? base.customerHome.showFeaturedInstallers),
+    showFeaturedShops: Boolean(input.customerHome?.showFeaturedShops ?? base.customerHome.showFeaturedShops),
+    showRecentPosts: Boolean(input.customerHome?.showRecentPosts ?? base.customerHome.showRecentPosts),
+    featuredCount: clampToRange(
+      Math.round(Number(input.customerHome?.featuredCount ?? base.customerHome.featuredCount)),
+      limits.customerHomeFeaturedCount,
+    ),
+  };
+
+  const customerPosts: CustomerPostsSettings = {
+    maxActivePerCustomer: clampToRange(
+      Math.round(Number(input.customerPosts?.maxActivePerCustomer ?? base.customerPosts.maxActivePerCustomer)),
+      limits.customerPostsMaxActive,
+    ),
+    maxPhotosPerPost: clampToRange(
+      Math.round(Number(input.customerPosts?.maxPhotosPerPost ?? base.customerPosts.maxPhotosPerPost)),
+      limits.customerPostsMaxPhotos,
+    ),
+    requireBudget: Boolean(input.customerPosts?.requireBudget ?? base.customerPosts.requireBudget),
+  };
+
+  return { banners, customerHome, customerPosts };
 }
 
 /** پاک‌سازی تنظیمات بیلد 019 — جستجو و کشف (صفر هاردکد) */
@@ -741,6 +899,21 @@ function sanitizeBuild019Settings(
       typeof input.search?.lastIndexRebuildAt === "string" && input.search.lastIndexRebuildAt
         ? input.search.lastIndexRebuildAt
         : (base.search.lastIndexRebuildAt ?? null),
+    // ── بیلد 020 — وزن‌های سرچ یکپارچه ──
+    blendingWeights: {
+      posts: clampToRange(
+        Number(input.search?.blendingWeights?.posts ?? base.search.blendingWeights.posts),
+        limits.blendingWeight,
+      ),
+      installers: clampToRange(
+        Number(input.search?.blendingWeights?.installers ?? base.search.blendingWeights.installers),
+        limits.blendingWeight,
+      ),
+      shops: clampToRange(
+        Number(input.search?.blendingWeights?.shops ?? base.search.blendingWeights.shops),
+        limits.blendingWeight,
+      ),
+    },
   };
 
   return { search };
