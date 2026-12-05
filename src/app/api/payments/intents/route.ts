@@ -46,7 +46,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "سفارش یافت نشد." }, { status: 404 });
   }
 
-  if (order.status !== "INSTALLER_ACCEPTED") {
+  /* بیلد 022 — سفارش محصول: پرداخت از لحظه ثبت (PENDING_PAYMENT) */
+  const isProductOrder = order.orderType === "PRODUCT";
+  if (isProductOrder) {
+    if (order.status !== "PENDING_PAYMENT") {
+      return NextResponse.json({ ok: false, error: "این سفارش در مرحله پرداخت نیست." }, { status: 400 });
+    }
+  } else if (order.status !== "INSTALLER_ACCEPTED") {
     return NextResponse.json({ ok: false, error: "سفارش در مرحله پرداخت امانی نیست — ابتدا نصاب باید سفارش را بپذیرد." }, { status: 400 });
   }
   if (order.escrowStatus !== "NONE" || isEscrowUnlocked(order.escrowStatus)) {
@@ -63,7 +69,11 @@ export async function POST(request: Request) {
   /* مبلغ بر اساس روش قیمت‌گذاری */
   let amount = 0;
   let kind: PaymentIntentKind = "FINAL_SETTLEMENT";
-  if (order.pricingMethod === "IN_PERSON_VISIT") {
+  if (isProductOrder) {
+    /* بیلد 022 — سفارش محصول: مبلغ نهایی از snapshot چک‌اوت */
+    amount = order.productTotal ?? 0;
+    kind = "PRODUCT_PAYMENT";
+  } else if (order.pricingMethod === "IN_PERSON_VISIT") {
     amount = order.depositAmount ?? 0;
     kind = "VISIT_DEPOSIT";
   } else if (order.pricingMethod === "CALCULATOR") {

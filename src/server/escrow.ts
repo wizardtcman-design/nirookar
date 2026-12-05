@@ -183,11 +183,12 @@ async function generateUniqueWarrantySerial(prefix: string): Promise<string> {
  * سریال یکتا «{serialPrefix}-{YYYY}-{5رقم}».
  */
 export async function issueWarrantyForOrder(
-  order: { id: string; orderNumber: string; tradeCode: string; customerId: string; installerId: string | null },
+  order: { id: string; orderNumber: string; tradeCode: string | null; customerId: string; installerId: string | null },
   settings: PlatformSettings,
 ): Promise<string | null> {
   if (!settings.warranty.enabled) return null;
-  const months = settings.warranty.perTradeMonths[order.tradeCode] ?? 0;
+  /* بیلد 022: سفارش محصول tradeCode ندارد — گارانتی شغلی ندارد */
+  const months = order.tradeCode ? (settings.warranty.perTradeMonths[order.tradeCode] ?? 0) : 0;
   if (months <= 0) return null;
 
   const existing = await db.order.findUnique({ where: { id: order.id }, select: { warrantySerial: true, warrantyMonths: true } });
@@ -233,10 +234,43 @@ async function releaseEscrowInternal(order: {
   orderNumber: string;
   customerId: string;
   installerId: string | null;
-  tradeCode: string;
+  tradeCode: string | null;
+  orderType?: string;
+  shopId?: string | null;
 }): Promise<number | null> {
   const hold = await db.escrowHold.findUnique({ where: { orderId: order.id } });
-  if (!hold || hold.status !== "HELD" || !order.installerId) return null;
+  if (!hold || hold.status !== "HELD") return null;
+
+  /* ── بیلد 022 — سفارش محصول: آزادسازی به فروشگاه (بدون نصاب) ── */
+  if (hold.orderType === "PRODUCT") {
+    await db.escrowHold.update({
+      where: { id: hold.id },
+      data: { status: "RELEASED", amountReleased: hold.amountCaptured, releasedAt: new Date() },
+    });
+    if (order.shopId) {
+      await writeLedger({
+        userId: order.shopId,
+        role: "shop",
+        kind: "ESCROW_CREDIT",
+        amount: hold.shopShareAmount,
+        orderId: order.id,
+        description: `درآمد فروش محصول — سفارش ${order.orderNumber} (پس از کارمزد پلتفرم)`,
+        balanceAfter: hold.shopShareAmount,
+      });
+    }
+    /* افزایش salesCount محصولات این سفارش — آمار پرفروش */
+    const items = await db.orderItem.findMany({ where: { orderId: order.id }, select: { productId: true, quantity: true } });
+    for (const item of items) {
+      if (!item.productId) continue;
+      await db.product.updateMany({
+        where: { id: item.productId },
+        data: { salesCount: { increment: item.quantity } },
+      });
+    }
+    return hold.shopShareAmount;
+  }
+
+  if (!order.installerId) return null;
 
   await db.escrowHold.update({
     where: { id: hold.id },
@@ -272,7 +306,9 @@ async function approveOrderInternal(
     status: string;
     customerId: string;
     installerId: string | null;
-    tradeCode: string;
+    shopId?: string | null;
+    orderType?: string;
+    tradeCode: string | null;
     customerApprovedAt: Date | null;
     autoApprovedAt: Date | null;
   },
@@ -302,7 +338,7 @@ async function approveOrderInternal(
     note: auto ? "مهلت تأیید مشتری بدون پاسخ گذشت — تأیید خودکار" : "مشتری کار را تأیید کرد",
   });
 
-  const released = await releaseEscrowInternal(order);
+  const released = await releaseEscrowInternal({ ...order, orderType: order.orderType ?? "SERVICE", shopId: order.shopId });
   if (released !== null) {
     await appendOrderEvent({
       orderId: order.id,
@@ -336,6 +372,17 @@ async function approveOrderInternal(
       relatedOrderId: order.id,
     });
   }
+  /* بیلد 022 — اعلان فروشگاه پس از آزادسازی درآمد محصول */
+  if (order.orderType === "PRODUCT" && order.shopId) {
+    await notify({
+      userId: order.shopId,
+      role: "shop",
+      type: auto ? "AUTO_APPROVED" : "CUSTOMER_APPROVED",
+      title: auto ? "تسویه خودکار سفارش محصول" : "مشتری دریافت محصول را تأیید کرد",
+      body: `سفارش ${order.orderNumber} تکمیل شد و مبلغ امانی پس از کسر کارمزد پلتفرم به درآمد فروشگاه شما اضافه شد.`,
+      relatedOrderId: order.id,
+    });
+  }
 }
 
 /**
@@ -350,6 +397,51 @@ export async function checkAndAutoApprove(orderId: string): Promise<void> {
 async function runAutoApprovalCheck(orderId: string): Promise<void> {
   const order = await db.order.findUnique({ where: { id: orderId } });
   if (!order) return;
+
+  /* ── بیلد 022 — پیشرفت خودکار سفارش محصول (computed-on-read) ──
+     SHIPPED + سپری‌شدن deliveryWindowHours → DELIVERED خودکار + deadline تأیید؛
+     سپس مانند خدمت: گذر deadline بدون اعتراض → تأیید خودکار COMPLETED. */
+  if (order.orderType === "PRODUCT") {
+    if (order.status === "SHIPPED" && order.shippedAt && !order.customerApprovedAt && !order.autoApprovedAt) {
+      const settings = await loadPlatformSettings();
+      const deliveredDue = order.shippedAt.getTime() + settings.product.deliveryWindowHours * 60 * 60 * 1000;
+      if (Date.now() > deliveredDue) {
+        const deadline = new Date(Date.now() + settings.escrow.approvalWindowHours * 60 * 60 * 1000);
+        await db.order.update({
+          where: { id: order.id },
+          data: { status: "DELIVERED", deliveredAt: new Date(), customerApprovalDeadline: deadline },
+        });
+        await appendOrderEvent({
+          orderId: order.id,
+          fromStatus: "SHIPPED",
+          toStatus: "DELIVERED",
+          eventType: "PRODUCT_DELIVERED",
+          actorId: null,
+          actorName: "سیستم",
+          actorRole: "SYSTEM",
+          note: "مهلت ارسال فروشگاه سپری شد — تحویل خودکار ثبت شد.",
+        });
+        await notify({
+          userId: order.customerId,
+          role: "customer",
+          type: "ORDER_PRODUCT_DELIVERED",
+          title: "سفارش تحویل شد",
+          body: `سفارش ${order.orderNumber} پس از مهلت ارسال، تحویل‌شده ثبت شد — لطفاً دریافت را تأیید کنید.`,
+          relatedOrderId: order.id,
+        });
+        await notify({
+          userId: order.shopId ?? "",
+          role: "shop",
+          type: "ORDER_PRODUCT_DELIVERED",
+          title: "تحویل خودکار سفارش",
+          body: `سفارش ${order.orderNumber} با سپری‌شدن مهلت ارسال (${settings.product.deliveryWindowHours.toLocaleString("fa-IR")} ساعت) تحویل‌شده ثبت شد.`,
+          relatedOrderId: order.id,
+        });
+        return; /* چرخه در فراخوانی بعدی ادامه می‌یابد */
+      }
+    }
+  }
+
   if (order.status !== "AWAITING_CUSTOMER_APPROVAL") return;
   if (!order.customerApprovalDeadline) return;
   if (order.customerApprovedAt || order.autoApprovedAt) return;
@@ -371,6 +463,8 @@ async function runAutoApprovalCheck(orderId: string): Promise<void> {
       status: order.status,
       customerId: order.customerId,
       installerId: order.installerId,
+      shopId: order.shopId,
+      orderType: order.orderType,
       tradeCode: order.tradeCode,
       customerApprovedAt: order.customerApprovedAt,
       autoApprovedAt: order.autoApprovedAt,
@@ -417,7 +511,11 @@ export async function approveByCustomer(
   if (!order || order.customerId !== customer.id) {
     return { ok: false, error: "سفارش یافت نشد." };
   }
-  if (order.status !== "AWAITING_CUSTOMER_APPROVAL") {
+  /* بیلد 022 — سفارش محصول: تأیید از DELIVERED یا AWAITING_CUSTOMER_APPROVAL */
+  const allowedApproveStatuses = order.orderType === "PRODUCT"
+    ? ["DELIVERED", "AWAITING_CUSTOMER_APPROVAL"]
+    : ["AWAITING_CUSTOMER_APPROVAL"];
+  if (!allowedApproveStatuses.includes(order.status)) {
     return { ok: false, error: "سفارش در مرحله تأیید مشتری نیست." };
   }
   if (order.escrowStatus !== "HELD") {
@@ -442,6 +540,8 @@ export async function approveByCustomer(
       status: order.status,
       customerId: order.customerId,
       installerId: order.installerId,
+      shopId: order.shopId,
+      orderType: order.orderType,
       tradeCode: order.tradeCode,
       customerApprovedAt: order.customerApprovedAt,
       autoApprovedAt: order.autoApprovedAt,

@@ -121,6 +121,14 @@ model User {
   // ── بیلد 020 — آگهی‌های مشتری ──
   customerPosts CustomerPost[] @relation("CustomerPostCustomer")
 
+  // ── بیلد 022 — بازار محصولات فروشگاه ──
+  /** محصولات ثبت‌شده این فروشگاه */
+  products   Product[]   @relation("ProductShop")
+  /** تخفیف‌های تعریف‌شده این فروشگاه */
+  discounts  Discount[]  @relation("DiscountShop")
+  /** اقلام سبد خرید مشتری */
+  cartItems  CartItem[]  @relation("CartItemCustomer")
+
   @@unique([phone, role])
   @@unique([nationalId, role])
   @@index([phone])
@@ -539,13 +547,37 @@ model Order {
   acceptedProposalId String?
 
   /**
-   * کلید شغل از TRADES_REGISTRY
+   * کلید شغل از TRADES_REGISTRY — بیلد 022: در سفارش محصول (PRODUCT) خالی است.
    */
-  tradeCode         String
+  tradeCode         String?
   /**
-   * CALCULATOR / PHOTO_VISIT / IN_PERSON_VISIT
+   * CALCULATOR / PHOTO_VISIT / IN_PERSON_VISIT — بیلد 022: سفارش محصول = DIRECT_PURCHASE
    */
   pricingMethod     String
+
+  // ── بیلد 022 — سفارش محصول (بازار باسلامی) ──
+  /** SERVICE (خدمت نصاب) | PRODUCT (سفارش محصول فروشگاه) */
+  orderType        String   @default("SERVICE")
+  /** آدرس ارسال مرسوله — فقط سفارش PRODUCT */
+  shippingAddress  String?
+  /** شماره تماس گیرنده — فقط سفارش PRODUCT؛ تا escrowStatus=HELD به فروشگاه داده نمی‌شود */
+  shippingPhone    String?
+  /** توضیح ارسال اختیاری */
+  shippingNotes    String?
+  /** شماره پیگیری مرسوله — در انتقال PREPARING→SHIPPED اجباری */
+  trackingNumber   String?
+  shippedAt        DateTime?
+  deliveredAt      DateTime?
+  /** جمع قیمت اقلام بدون تخفیف */
+  productSubtotal  Int?
+  /** هزینه ارسال (snapshot از تنظیمات لحظه ثبت) */
+  productShipping  Int?
+  /** جمع تخفیف اعمال‌شده */
+  productDiscount  Int?
+  /** مبلغ نهایی قابل پرداخت = subtotal − discount + shipping */
+  productTotal     Int?
+  /** یادداشت داخلی فروشگاه — فقط خودش می‌بیند */
+  internalNote     String?
   /**
    * JSON محتوای روش قیمت‌گذاری (packages/shared/order-core.ts)
    */
@@ -617,6 +649,10 @@ model Order {
    */
   proposals     PriceProposal[]
   /**
+   * بیلد 022 — اقلام سفارش محصول (اسنپ‌شات قیمت) — فقط سفارش PRODUCT
+   */
+  items         OrderItem[]   @relation("OrderItemOrder")
+  /**
    * بیلد 016 — شیفت رزروشده این سفارش از تقویم
    */
   scheduledSlot AvailabilitySlot? @relation("OrderScheduledSlot", fields: [scheduledSlotId], references: [id], onDelete: SetNull)
@@ -634,6 +670,9 @@ model Order {
   @@index([createdAt])
   @@index([priorityStatus, shopPriorityUntil])
   @@index([escrowStatus])
+  // ── بیلد 022 — سفارش محصول ──
+  @@index([orderType, status])
+  @@index([shopId, orderType, status])
 }
 
 /**
@@ -814,7 +853,8 @@ model EscrowHold {
   id              String    @id @default(cuid())
   orderId         String    @unique
   customerId      String
-  installerId     String
+  /** بیلد 022: در سفارش محصول نصاب وجود ندارد — null */
+  installerId     String?
   shopId          String?
   /** مبلغ واقعی که از کارت مشتری گرفته شد */
   amountCaptured  Int
@@ -828,6 +868,8 @@ model EscrowHold {
   platformShareAmount       Int
   shopShareAmount           Int
   installerShareAmount      Int
+  /** SERVICE | PRODUCT — بیلد 022 */
+  orderType                 String    @default("SERVICE")
   /** بخش بیعانه سوخته در لغو مشتری (تقسیم طبق تنظیمات لحظه پرداخت) */
   forfeitPlatformAmount     Int       @default(0)
   forfeitInstallerAmount    Int       @default(0)
@@ -838,7 +880,7 @@ model EscrowHold {
 
   order     Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
   customer  User  @relation("EscrowHoldCustomer", fields: [customerId], references: [id], onDelete: Cascade)
-  installer User  @relation("EscrowHoldInstaller", fields: [installerId], references: [id], onDelete: Cascade)
+  installer User? @relation("EscrowHoldInstaller", fields: [installerId], references: [id], onDelete: Cascade)
   shop      User? @relation("EscrowHoldShop", fields: [shopId], references: [id], onDelete: SetNull)
 
   @@index([orderId])
@@ -926,6 +968,8 @@ model Objection {
   orderId        String
   customerId     String
   reason         String
+  /** بیلد 022: SERVICE (کار نصاب) | PRODUCT_RETURN (مرجوعی محصول) */
+  objectionType  String    @default("SERVICE")
   /** OPEN | RESOLVED | ESCALATED */
   status         String    @default("OPEN")
   createdAt      DateTime  @default(now())
@@ -1213,4 +1257,157 @@ model BroadcastNotification {
 
   @@index([status, scheduledAt])
   @@index([creatorId, createdAt])
+}
+
+/* ═══════════════ بیلد 022 — بازار باسلامی: محصولات، تخفیف، سبد، اقلام سفارش ═══════════════ */
+
+/**
+ * محصول فروشگاه — هسته «پنل فروشگاه باسلامی».
+ * قوانین سخت (دستور مالک، بیلد 022):
+ * - photos آرایه JSON از URLهای فشرده‌ساز ۲۰۰KB — حداقل ۱ و حداکثر settings.product.maxPhotosPerProduct
+ * - categoryCode از SHOP_CATEGORIES_REGISTRY (پیش‌فرض همان دسته ShopProfile)
+ * - isFeatured فقط تا سقف settings.product.featuredMaxPerShop (اعتبارسنجی سرور)
+ * - حذف فقط Soft (deletedAt) — اسنپ‌شات OrderItem هرگز نمی‌میرد
+ * - isActive=false یا فروشگاه BLOCKED/غیرفعال → از ویترین عمومی حذف می‌شود
+ */
+model Product {
+  id           String    @id @default(cuid())
+  /** مالک محصول — User نقش shop (شناسه User؛ نه ShopProfile) */
+  shopId       String
+  /** حداکثر ۱۴۰ کاراکتر */
+  title        String
+  /** حداکثر ۲۰۰۰ کاراکتر */
+  description  String
+  /** قیمت واحد به تومان — الزامی > 0 */
+  price        Int
+  /** قیمت خط‌خورده نمایشی (باید > price) — «قیمت با تخفیف دائمی» */
+  comparePrice Int?
+  /** موجودی انبار — >= 0؛ صفر = ناموجود */
+  stock        Int       @default(0)
+  /** کد کالای فروشگاه — یونیک به‌ازای هر فروشگاه؛ اختیاری */
+  sku          String?
+  /** JSON آرایه URL عکس‌ها — حداقل ۱ */
+  photos       String
+  /** کلید دسته از SHOP_CATEGORIES_REGISTRY */
+  categoryCode String
+  /** JSON آرایه تگ اختیاری — حداکثر ۵ */
+  tags         String    @default("[]")
+  /** غیرفعال → از ویترین و خرید حذف */
+  isActive     Boolean   @default(true)
+  /** محصول ویژه ویترین — سقف از تنظیمات */
+  isFeatured   Boolean   @default(false)
+  /** شمارنده بازدید (aggregate batch) */
+  viewsCount   Int       @default(0)
+  /** تعداد فروش موفق (سفارش COMPLETED) */
+  salesCount   Int       @default(0)
+  /** حذف نرم — اسنپ‌شات سفارش‌ها حفظ می‌شود */
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  shop      User       @relation("ProductShop", fields: [shopId], references: [id], onDelete: Cascade)
+  cartItems CartItem[] @relation("CartItemProduct")
+  orderItems OrderItem[] @relation("OrderItemProduct")
+
+  @@unique([shopId, sku])
+  @@index([shopId, isActive, createdAt])
+  @@index([categoryCode])
+  @@index([isFeatured, isActive])
+  @@index([shopId, salesCount])
+}
+
+/**
+ * تخفیف فروشگاه — خودکار (isCoupon=false) یا کوپن (isCoupon=true).
+ * قانون موتور تخفیف: روی هر محصول فقط «بهترین» تخفیف اعمال می‌شود — جمع نمی‌شوند.
+ * type: PERCENTAGE (۱ تا settings.product.maxDiscountPercent) | FIXED (۱۱۵+ تومان تا قیمت محصول)
+ * appliesTo: ALL | SELECTED (productIds JSON)
+ * maxUses/usedCount: سهمیه فقط پس از پرداخت موفق کم می‌شود (نه افزودن به سبد).
+ */
+model Discount {
+  id         String    @id @default(cuid())
+  shopId     String
+  /** عنوان نمایشی به مشتری — حداکثر ۶۰ کاراکتر */
+  title      String
+  /** PERCENTAGE | FIXED */
+  type       String
+  /** درصد یا مبلغ تومان — بازه با settings.product.maxDiscountPercent */
+  value      Int
+  /** کد کوپن — یونیک به‌ازای فروشگاه؛ حداکثر ۱۶ (A-Z0-9)؛ فقط وقتی isCoupon */
+  code       String?
+  /** false = خودکار روی محصولات | true = نیاز به واردکردن کد در چک‌اوت */
+  isCoupon   Boolean   @default(false)
+  /** ALL | SELECTED */
+  appliesTo  String    @default("ALL")
+  /** JSON آرایه productId — فقط وقتی SELECTED؛ همه باید متعلق به همین فروشگاه باشند */
+  productIds String?
+  /** حداقل مبلغ خرید (قبل از تخفیف) برای اعمال */
+  minSpend   Int?
+  /** حداکثر تعداد استفاده — null = نامحدود */
+  maxUses    Int?
+  usedCount  Int       @default(0)
+  validFrom  DateTime?
+  validTo    DateTime?
+  isActive   Boolean   @default(true)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  shop User @relation("DiscountShop", fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, isActive])
+  @@index([shopId, code])
+}
+
+/**
+ * قلم سبد خرید مشتری — یک ردیف به‌ازای هر (مشتری، محصول).
+ * افزودن دوباره همان محصول → quantity += (نه ردیف جدید).
+ * سقف تعداد هر قلم از settings.cart.maxQuantityPerItem.
+ * پاک‌سازی خودکار: اقلام قدیمی‌تر از settings.cart.expiryDays حذف می‌شوند.
+ */
+model CartItem {
+  id         String   @id @default(cuid())
+  customerId String
+  productId  String
+  /** ۱ تا settings.cart.maxQuantityPerItem */
+  quantity   Int      @default(1)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  customer User    @relation("CartItemCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  product  Product @relation("CartItemProduct", fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([customerId, productId])
+  @@index([customerId, updatedAt])
+  @@index([productId])
+}
+
+/**
+ * قلم سفارش محصول — اسنپ‌شات کامل قیمت لحظه ثبت (سند مادر):
+ * تغییر قیمت/تخفیف/حذف محصول بعداً هرگز سفارش قبلی را تغییر نمی‌دهد.
+ * فقط برای سفارش‌های orderType=PRODUCT.
+ */
+model OrderItem {
+  id                      String   @id @default(cuid())
+  orderId                 String
+  /** ارجاع محصول — اگر محصول به‌صورت واقعی حذف شد، null می‌شود؛ اسنپ‌شات حفظ است */
+  productId               String?
+  /** عنوان محصول در لحظه ثبت */
+  productTitle            String
+  /** عکس اصلی محصول در لحظه ثبت (URL) */
+  productPhoto            String
+  /** قیمت واحد پایه هنگام ثبت */
+  unitPrice               Int
+  /** قیمت واحد پس از بهترین تخفیف */
+  unitPriceAfterDiscount  Int
+  quantity                Int
+  /** unitPriceAfterDiscount × quantity */
+  lineTotal               Int
+  /** تخفیف اعمال‌شده روی این قلم (اختیاری) */
+  discountId              String?
+  createdAt               DateTime @default(now())
+
+  order   Order   @relation("OrderItemOrder", fields: [orderId], references: [id], onDelete: Cascade)
+  product Product? @relation("OrderItemProduct", fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([productId])
 }

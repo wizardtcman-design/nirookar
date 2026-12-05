@@ -7,6 +7,7 @@ import { ensureSeed } from "@/server/seed";
 /**
  * GET /api/admin/orders/[id] — جزئیات کامل سفارش برای ادمین (بیلد 015).
  * ادمین آدرس و شماره مشتری را بدون قفل می‌بیند + تایم‌لاین Append-Only کامل.
+ * بیلد 022: در سفارش محصول (orderType=PRODUCT) اقلام اسنپ‌شات به‌عنوان productItems برگردانده می‌شود.
  */
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   await ensureSeed();
@@ -37,6 +38,9 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
       },
       escrowHold: {
         select: { id: true, amountCaptured: true, amountReleased: true, status: true, platformShareAmount: true, shopShareAmount: true, installerShareAmount: true, forfeitPlatformAmount: true, forfeitInstallerAmount: true, commissionPercentSnapshot: true, shopSharePercentSnapshot: true, releasedAt: true, refundedAt: true },
+      },
+      items: {
+        orderBy: { createdAt: "asc" },
       },
     },
   });
@@ -84,5 +88,18 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
       createdAt: objection.createdAt.toISOString(),
     })),
     escrowHold: order.escrowHold,
+    /* ── بیلد 022 — اقلام سفارش محصول: اسنپ‌شات سند مادر (فقط orderType=PRODUCT) ── */
+    productItems:
+      order.orderType === "PRODUCT"
+        ? order.items.map((item) => ({
+            id: item.id,
+            productTitle: item.productTitle,
+            productPhoto: item.productPhoto,
+            unitPrice: item.unitPrice,
+            unitPriceAfterDiscount: item.unitPriceAfterDiscount,
+            quantity: item.quantity,
+            lineTotal: item.lineTotal,
+          }))
+        : [],
   });
 }

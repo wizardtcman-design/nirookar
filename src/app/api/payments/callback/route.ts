@@ -178,6 +178,78 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, status: "CAPTURED", refId: verifyResult.refId, kind: intent.kind });
   }
 
+  /* ═══ بیلد 022 — پرداخت امانی سفارش محصول ═══ */
+  if (intent.kind === "PRODUCT_PAYMENT") {
+    const { computeProductCommission } = await import("@/server/shop-products");
+    const commission = computeProductCommission(intent.amount, settings);
+
+    const hold = await db.escrowHold.create({
+      data: {
+        orderId: order.id,
+        customerId: order.customerId,
+        installerId: null,
+        shopId: order.shopId,
+        amountCaptured: intent.amount,
+        status: "HELD",
+        commissionPercentSnapshot: commission.commissionPercentSnapshot,
+        shopSharePercentSnapshot: commission.shopSharePercentSnapshot,
+        platformShareAmount: commission.platformShareAmount,
+        shopShareAmount: commission.shopShareAmount,
+        installerShareAmount: 0,
+        orderType: "PRODUCT",
+      },
+    });
+
+    await db.order.update({
+      where: { id: order.id },
+      data: { escrowStatus: "HELD", status: "PAID" },
+    });
+
+    await appendOrderEvent({
+      orderId: order.id,
+      fromStatus: "PENDING_PAYMENT",
+      toStatus: "PAID",
+      eventType: "ESCROW_HELD",
+      actorId: intent.customerId,
+      actorName: order.customer.displayName,
+      actorRole: order.customer.role,
+      note: `پرداخت امانی محصول ${intent.amount.toLocaleString("fa-IR")} تومان در حساب امانی نگهداری شد — ${PAYMENT_KIND_FA.PRODUCT_PAYMENT}`,
+      metadata: JSON.stringify({ amount: intent.amount, snapshot: commission, refId: verifyResult.refId }),
+    });
+
+    /* اعلان‌ها — فروشگاه (باز شدن آدرس/تلفن گیرنده) و مشتری */
+    if (order.shopId) {
+      await notify({
+        userId: order.shopId,
+        role: "shop",
+        type: "ORDER_PRODUCT_PAID",
+        title: "پرداخت سفارش محصول انجام شد",
+        body: `مشتری برای سفارش ${order.orderNumber} مبلغ ${intent.amount.toLocaleString("fa-IR")} تومان پرداخت کرد — آدرس و شماره تماس گیرنده باز شد؛ سفارش را آماده کنید.`,
+        relatedOrderId: order.id,
+      });
+    }
+    await notify({
+      userId: order.customerId,
+      role: order.customer.role,
+      type: "ORDER_PRODUCT_PAID",
+      title: "پرداخت امانی ثبت شد",
+      body: `مبلغ ${intent.amount.toLocaleString("fa-IR")} تومان برای سفارش ${order.orderNumber} در حساب امانی نیروکار نگهداری شد — تا تأیید دریافت محصول، پرداخت به فروشگاه نمی‌رسد.`,
+      relatedOrderId: order.id,
+    });
+
+    await writeAudit({
+      actorId: intent.customerId,
+      actorName: order.customer.displayName,
+      actorRole: order.customer.role,
+      action: "PAYMENT_CAPTURED_PRODUCT",
+      entityType: "PaymentIntent",
+      entityId: intent.id,
+      details: { orderId: order.id, orderNumber: order.orderNumber, amount: intent.amount, snapshot: commission, refId: verifyResult.refId, holdId: hold.id },
+    });
+
+    return NextResponse.json({ ok: true, status: "CAPTURED", refId: verifyResult.refId, kind: intent.kind, escrowStatus: "HELD" });
+  }
+
   /* امانی اصلی — Snapshot کمیسیون لحظه پرداخت (سند مادر) */
   const shopSharePercent = settings.referrerShopSharePercentage;
   const split = computeEscrowSplit(intent.amount, order.commissionPercent, shopSharePercent, Boolean(order.referringShopId));

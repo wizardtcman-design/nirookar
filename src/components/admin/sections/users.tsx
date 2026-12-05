@@ -960,7 +960,7 @@ function UserProfilePanel({
                     <StatusChip tone={order.status === "COMPLETED" ? "green" : order.status === "CANCELLED" ? "red" : "amber"}>{order.status}</StatusChip>
                   </div>
                   <p className="mt-1 text-[10px] text-slate-500">
-                    شغل: {order.tradeCode} — امانی: {order.escrowStatus} — مبلغ تخمینی: {order.estimatedAmount ? `${toPersianDigits(order.estimatedAmount.toLocaleString("fa-IR"))} تومان` : "—"} — {formatJoined(order.createdAt)}
+                    شغل: {order.tradeCode ?? "—"} — امانی: {order.escrowStatus} — مبلغ تخمینی: {order.estimatedAmount ? `${toPersianDigits(order.estimatedAmount.toLocaleString("fa-IR"))} تومان` : "—"} — {formatJoined(order.createdAt)}
                   </p>
                 </li>
               ))}

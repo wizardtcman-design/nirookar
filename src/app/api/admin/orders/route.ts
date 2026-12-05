@@ -10,10 +10,11 @@ import { ORDER_ESCROW_STATUSES } from "@shared/order-core";
 import { ensureSeed } from "@/server/seed";
 
 /**
- * GET /api/admin/orders — همه سفارش‌ها با فیلتر (بیلد 015 + بیلد 016).
+ * GET /api/admin/orders — همه سفارش‌ها با فیلتر (بیلد 015 + بیلد 016 + بیلد 022).
  *
- * فیلترها: status، tradeCode، pricingMethod، from/to (ISO تاریخ ثبت) و
- * priorityStatus (بیلد 016): SHOP_EXCLUSIVE «در اولویت فروشگاه» / CITY_WIDE «آزاد شده».
+ * فیلترها: status، tradeCode، pricingMethod، from/to (ISO تاریخ ثبت)،
+ * priorityStatus (بیلد 016): SHOP_EXCLUSIVE «در اولویت فروشگاه» / CITY_WIDE «آزاد شده»،
+ * type (بیلد 022): PRODUCT «سفارش محصول» / SERVICE «سفارش خدمت».
  */
 export async function GET(request: Request) {
   await ensureSeed();
@@ -32,6 +33,7 @@ export async function GET(request: Request) {
   const priorityStatus = url.searchParams.get("priorityStatus") ?? "";
   const escrowStatus = url.searchParams.get("escrowStatus") ?? "";
   const hasOpenObjection = url.searchParams.get("hasOpenObjection") ?? "";
+  const type = url.searchParams.get("type") ?? "";
 
   const where: Record<string, unknown> = {};
   if ((ORDER_STATUSES as readonly string[]).includes(status)) where.status = status;
@@ -41,6 +43,9 @@ export async function GET(request: Request) {
   // بیلد 017 — فیلترهای امانی: در انتظار پرداخت / در امانت / تأییدشده-خودکار / بازگشتی
   if ((ORDER_ESCROW_STATUSES as readonly string[]).includes(escrowStatus)) where.escrowStatus = escrowStatus;
   if (hasOpenObjection === "1") where.objections = { some: { status: "OPEN" } };
+  // بیلد 022 — نوع سفارش: سفارش محصول / سفارش خدمت (خدمت = هر چیزی غیر PRODUCT)
+  if (type === "PRODUCT") where.orderType = "PRODUCT";
+  if (type === "SERVICE") where.orderType = { not: "PRODUCT" };
   const createdAt: { gte?: Date; lte?: Date } = {};
   if (from) {
     const fromDate = new Date(`${from}T00:00:00`);

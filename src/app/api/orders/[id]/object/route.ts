@@ -28,7 +28,24 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   if (!order || order.customerId !== session.id) {
     return NextResponse.json({ ok: false, error: "سفارش یافت نشد." }, { status: 404 });
   }
-  if (order.status !== "AWAITING_CUSTOMER_APPROVAL") {
+
+  /* بیلد 022 — مرجوعی محصول: تا returnWindowHours پس از تحویل */
+  const isProduct = order.orderType === "PRODUCT";
+  if (isProduct) {
+    if (!["DELIVERED", "AWAITING_CUSTOMER_APPROVAL"].includes(order.status)) {
+      return NextResponse.json({ ok: false, error: "درخواست مرجوعی فقط پس از تحویل محصول ممکن است." }, { status: 400 });
+    }
+    const { loadPlatformSettings } = await import("@/server/installer-view");
+    const settings = await loadPlatformSettings();
+    const base = order.deliveredAt ?? order.shippedAt ?? order.createdAt;
+    const windowEnd = base.getTime() + settings.product.returnWindowHours * 60 * 60 * 1000;
+    if (Date.now() > windowEnd) {
+      return NextResponse.json(
+        { ok: false, error: `مهلت مرجوعی (${settings.product.returnWindowHours.toLocaleString("fa-IR")} ساعت پس از تحویل) گذشته است.` },
+        { status: 409 },
+      );
+    }
+  } else if (order.status !== "AWAITING_CUSTOMER_APPROVAL") {
     return NextResponse.json({ ok: false, error: "ثبت اعتراض فقط در مرحله «در انتظار تأیید مشتری» ممکن است." }, { status: 400 });
   }
 
@@ -49,7 +66,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   }
 
   const objection = await db.objection.create({
-    data: { orderId: order.id, customerId: session.id, reason },
+    data: { orderId: order.id, customerId: session.id, reason, objectionType: isProduct ? "PRODUCT_RETURN" : "SERVICE" },
   });
 
   await appendOrderEvent({
@@ -71,6 +88,17 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       type: "AUTO_APPROVED",
       title: "اعتراض مشتری ثبت شد",
       body: `مشتری برای سفارش ${order.orderNumber} اعتراض ثبت کرد — تسویه تا داوری ادمین نگه داشته می‌شود.`,
+      relatedOrderId: order.id,
+    });
+  }
+  /* بیلد 022 — اعلان مرجوعی محصول به فروشگاه */
+  if (isProduct && order.shopId) {
+    await notify({
+      userId: order.shopId,
+      role: "shop",
+      type: "ORDER_PRODUCT_RETURN_REQUESTED",
+      title: "درخواست مرجوعی محصول",
+      body: `مشتری برای سفارش ${order.orderNumber} درخواست مرجوعی ثبت کرد — تا داوری ادمین (بیلد 024) تسویه نگه داشته می‌شود. دلیل: ${reason}`,
       relatedOrderId: order.id,
     });
   }

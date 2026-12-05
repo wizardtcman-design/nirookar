@@ -10,6 +10,7 @@ import type {
   OrdersPublicConfig,
   OrderCardData,
   OrderDetailData,
+  AdminProductItemData,
 } from "@/types/orders";
 
 /**
@@ -65,6 +66,8 @@ export interface AdminOrderDetailApiData {
   supplementaryInvoices?: import("@/types/orders").SupplementaryInvoiceData[];
   objections?: import("@/types/orders").ObjectionData[];
   escrowHold?: import("@/types/orders").EscrowHoldData | null;
+  /* ── بیلد 022 — اقلام سفارش محصول (فقط orderType=PRODUCT) ── */
+  productItems?: AdminProductItemData[];
 }
 
 export interface CustomerOrdersData {
@@ -254,6 +257,8 @@ export const ordersApi = {
     /* ── بیلد 017 — فیلتر وضعیت امانی و اعتراض باز ── */
     escrowStatus?: OrderEscrowStatus | "";
     hasOpenObjection?: boolean;
+    /* ── بیلد 022 — نوع سفارش: خدمت / محصول ── */
+    type?: "SERVICE" | "PRODUCT" | "";
   }): Promise<AdminOrdersData> {
     const params = new URLSearchParams();
     if (filters.status) params.set("status", filters.status);
@@ -264,6 +269,7 @@ export const ordersApi = {
     if (filters.priorityStatus) params.set("priorityStatus", filters.priorityStatus);
     if (filters.escrowStatus) params.set("escrowStatus", filters.escrowStatus);
     if (filters.hasOpenObjection) params.set("hasOpenObjection", "1");
+    if (filters.type) params.set("type", filters.type);
     const query = params.toString();
     return requestJson<AdminOrdersData>(`/api/admin/orders${query ? `?${query}` : ""}`);
   },

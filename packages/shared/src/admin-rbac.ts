@@ -25,6 +25,8 @@ export type AdminPermission =
   | "installers.manage"
   | "orders.view"
   | "orders.manage"
+  | "products.view"
+  | "products.manage"
   | "finance.view"
   | "finance.manage"
   | "violations.view"
@@ -69,6 +71,8 @@ export const ADMIN_PERMISSION_FA: Record<AdminPermission, string> = {
   "installers.manage": "مدیریت نصاب‌ها",
   "orders.view": "مشاهده سفارش‌ها",
   "orders.manage": "مدیریت سفارش‌ها",
+  "products.view": "مشاهده محصولات فروشگاه‌ها",
+  "products.manage": "مدیریت جهانی محصولات",
   "finance.view": "مشاهده مالی",
   "finance.manage": "مدیریت مالی",
   "violations.view": "مشاهده شکایات و تخلفات",
@@ -90,6 +94,8 @@ const ALL_PERMISSIONS: readonly AdminPermission[] = [
   "installers.manage",
   "orders.view",
   "orders.manage",
+  "products.view",
+  "products.manage",
   "finance.view",
   "finance.manage",
   "violations.view",
@@ -106,6 +112,7 @@ const READ_ONLY_PERMISSIONS: readonly AdminPermission[] = [
   "shops.view",
   "installers.view",
   "orders.view",
+  "products.view",
   "finance.view",
   "violations.view",
   "reports.view",
@@ -124,13 +131,15 @@ export const ADMIN_ROLE_PERMISSIONS: Record<AdminRole, readonly AdminPermission[
     "installers.manage",
     "orders.view",
     "orders.manage",
+    "products.view",
+    "products.manage",
     "violations.view",
     "violations.manage",
     "reports.view",
     "audit.view",
   ],
-  finance_manager: ["dashboard.view", "finance.view", "finance.manage", "orders.view", "reports.view", "audit.view"],
-  support_specialist: ["dashboard.view", "users.view", "orders.view", "violations.view", "reports.view"],
+  finance_manager: ["dashboard.view", "finance.view", "finance.manage", "orders.view", "products.view", "reports.view", "audit.view"],
+  support_specialist: ["dashboard.view", "users.view", "orders.view", "products.view", "violations.view", "reports.view"],
   auditor: [...READ_ONLY_PERMISSIONS, "settings.view", "audit.view"],
 };
 

@@ -78,3 +78,6 @@ db/*.db
 db/*.db-journal
 prisma/dev.db
 *.sqlite
+
+# بیلد 022 — آپلود عکس محصولات فروشگاه در زمان اجرا (داده محیطی — به مخزن اضافه نمی‌شود)
+/public/uploads/products/

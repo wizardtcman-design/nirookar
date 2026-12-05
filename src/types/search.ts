@@ -5,7 +5,7 @@
  * تماس فقط پس از ثبت سفارش و پرداخت امانی باز می‌شود.
  */
 
-export type SearchTypeId = "all" | "installers" | "shops" | "posts" | "blended";
+export type SearchTypeId = "all" | "installers" | "shops" | "posts" | "products" | "blended";
 
 export type SearchSortId =
   | "relevance"
@@ -52,6 +52,24 @@ export interface SearchShopCard {
   productCount: number;
 }
 
+/** کارت محصول در نتایج سرچ — بیلد 022 (بازار باسلامی) — همان شکل API سرچ */
+export interface SearchProductCard {
+  id: string;
+  title: string;
+  price: number;
+  comparePrice: number | null;
+  photoCover: string | null;
+  stock: number;
+  stockLabel: string;
+  salesCount: number;
+  /** شناسه فروشگاه = userId مالک — برای لینک ویترین */
+  shopId: string;
+  shopName: string;
+  categoryCode: string;
+  categoryTitle: string;
+  isFeatured: boolean;
+}
+
 /** کارت آگهی مشتری در نتایج سرچ — دقیقاً طبق دستور مالک بخش ۳.۱ (بیلد 020) */
 export interface SearchPostCard {
   id: string;
@@ -72,9 +90,12 @@ export interface SearchApiResponse {
   installers: SearchInstallerCard[];
   shops: SearchShopCard[];
   posts: SearchPostCard[];
+  /** بیلد 022 — محصولات (بازار باسلامی) */
+  products: SearchProductCard[];
   totalInstallers: number;
   totalShops: number;
   totalPosts: number;
+  totalProducts: number;
   page: number;
   pageSize: number;
   cityLabel: string;
@@ -153,6 +174,25 @@ export interface ShopPublicProfileResponse {
     categoryTitle: string;
     logoUrl: string | null;
   }[];
-  /** بیلد ۰۲۰ — بخش محصولات؛ این بیلد فقط بنر صادقانه نمایش می‌دهد */
+  /** بیلد ۰۲۲ — ویترین محصولات واقعی (از 0.1.12 به بعد) */
   upcomingProducts: boolean;
+  productsTotal: number;
+  featuredProducts: {
+    id: string;
+    title: string;
+    price: number;
+    comparePrice: number | null;
+    photoCover: string | null;
+    stock: number;
+  }[];
+  /** کدهای دسته‌های استفاده‌شده در محصولات این فروشگاه */
+  categoriesUsed: string[];
+  /** تخفیف‌های فعال (غیرکوپنی + کوپنی) — chip سبز ویترین */
+  activeDiscounts: {
+    id: string;
+    title: string;
+    type: "PERCENTAGE" | "FIXED";
+    value: number;
+    isCoupon: boolean;
+  }[];
 }

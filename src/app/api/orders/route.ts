@@ -8,6 +8,8 @@ import {
   type PhotoVisitOrderPayload,
 } from "@shared/order-core";
 import { PLATFORM_SETTINGS_LIMITS } from "@shared/platform-settings";
+import { computeBestDiscount, filterValidDiscounts, type EngineDiscount } from "@shared/discount-engine";
+import { PRODUCT_PRICING_METHOD, PRODUCT_ORDER_STATUS_FA, type ProductOrderStatus } from "@shared/shop-products";
 import { isAvailableTradeKey } from "@shared/trades";
 import { db } from "@/lib/db";
 import { writeAudit } from "@/server/audit";
@@ -42,6 +44,15 @@ const MAX_PHOTO_DATAURL_CHARS = 420_000;
 const MAX_VIDEO_DATAURL_CHARS = 8_000_000;
 
 interface CreateOrderBody {
+  /** بیلد 022 — PRODUCT = سفارش محصول فروشگاه (چک‌اوت سبد) */
+  type?: "SERVICE" | "PRODUCT";
+  shopId?: string;
+  shippingAddress?: string;
+  shippingPhone?: string;
+  shippingNotes?: string;
+  couponCode?: string;
+  items?: { productId: string; quantity: number }[];
+  useBnpl?: boolean;
   installerId?: string | null;
   tradeCode?: string;
   pricingMethod?: string;
@@ -70,6 +81,11 @@ export async function POST(request: Request) {
     body = (await request.json()) as CreateOrderBody;
   } catch {
     return NextResponse.json({ ok: false, error: "درخواست نامعتبر است." }, { status: 400 });
+  }
+
+  /* ═══ بیلد 022 — سفارش محصول (چک‌اوت بازار باسلامی) ═══ */
+  if (body.type === "PRODUCT") {
+    return createProductOrder(body, session);
   }
 
   /* ── شغل ── */
@@ -285,3 +301,324 @@ export async function POST(request: Request) {
 
   return NextResponse.json({ ok: true, order: { id: order.id, orderNumber: order.orderNumber } });
 }
+
+/**
+ * چک‌اوت سفارش محصول — بیلد 022 (دستور مالک بخش ۴.۳).
+ *
+ * همه در یک $transaction (قانون Race Condition بخش ۲.۳):
+ *  ۱) اعتبارسنجی دوباره محصولات (isActive، فروشگاه ACTIVE، موجودی کافی)
+ *  ۲) محاسبه تخفیف‌ها با موتور مشترک (بهترین تخفیف — بدون جمع)
+ *  ۳) کاهش stock + افزایش usedCount تخفیف‌ها
+ *  ۴) ساخت Order (PRODUCT / PENDING_PAYMENT) + OrderItemهای اسنپ‌شات
+ *  ۵) پاک‌سازی CartItemهای همین فروشگاه
+ *  ۶) OrderEvent CREATED
+ * سپس: نیت پرداخت PRODUCT_PAYMENT ساخته و redirectUrl درگاه برگردانده می‌شود.
+ */
+async function createProductOrder(
+  body: CreateOrderBody,
+  session: { id: string; role: string; displayName: string },
+): Promise<NextResponse> {
+  const settings = await loadPlatformSettings();
+
+  const shopId = String(body.shopId ?? "").trim();
+  if (!shopId) {
+    return NextResponse.json({ ok: false, error: "شناسه فروشگاه الزامی است." }, { status: 400 });
+  }
+
+  const shippingAddress = String(body.shippingAddress ?? "").trim();
+  if (shippingAddress.length < 10) {
+    return NextResponse.json({ ok: false, error: "آدرس دقیق گیرنده الزامی است (حداقل ۱۰ کاراکتر)." }, { status: 400 });
+  }
+  const shippingPhoneRaw = String(body.shippingPhone ?? "").replace(/[\u06F0-\u06F9\u0660-\u0669]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d) >= 0 ? "۰۱۲۳۴۵۶۷۸۹".indexOf(d) : d)).replace(/\D/g, "");
+  if (!/^09\d{9}$/.test(shippingPhoneRaw)) {
+    return NextResponse.json({ ok: false, error: "شماره تماس گیرنده معتبر نیست (۰۹xxxxxxxxx)." }, { status: 400 });
+  }
+  const shippingNotes = String(body.shippingNotes ?? "").trim().slice(0, 500) || null;
+
+  const rawItems = Array.isArray(body.items) ? body.items : [];
+  /* ادغام تکراری‌ها */
+  const quantityByProduct = new Map<string, number>();
+  for (const item of rawItems) {
+    const productId = String(item?.productId ?? "").trim();
+    const quantity = Math.floor(Number(item?.quantity ?? 1) || 1);
+    if (!productId || quantity < 1) continue;
+    quantityByProduct.set(productId, (quantityByProduct.get(productId) ?? 0) + quantity);
+  }
+  if (quantityByProduct.size === 0) {
+    return NextResponse.json({ ok: false, error: "حداقل یک محصول برای سفارش الزامی است." }, { status: 400 });
+  }
+
+  const shopUser = await db.user.findFirst({
+    where: { id: shopId, role: "shop", deletedAt: null, shopProfile: { status: "ACTIVE" } },
+    include: { shopProfile: { select: { shopName: true } } },
+  });
+  if (!shopUser) {
+    return NextResponse.json({ ok: false, error: "فروشگاه یافت نشد یا فعال نیست." }, { status: 404 });
+  }
+
+  const productIds = [...quantityByProduct.keys()];
+  const products = await db.product.findMany({
+    where: { id: { in: productIds }, shopId, isActive: true, deletedAt: null },
+  });
+  if (products.length !== productIds.length) {
+    return NextResponse.json({ ok: false, error: "برخی محصولات در دسترس نیستند — سبد را به‌روزرسانی کنید." }, { status: 400 });
+  }
+  for (const product of products) {
+    const wanted = quantityByProduct.get(product.id) ?? 0;
+    if (wanted > settings.cart.maxQuantityPerItem) {
+      return NextResponse.json(
+        { ok: false, error: `حداکثر ${settings.cart.maxQuantityPerItem.toLocaleString("fa-IR")} عدد از هر محصول مجاز است.` },
+        { status: 409 },
+      );
+    }
+    if (wanted > product.stock) {
+      return NextResponse.json(
+        { ok: false, error: `موجودی «${product.title}» کافی نیست — فقط ${product.stock.toLocaleString("fa-IR")} عدد موجود است.` },
+        { status: 409 },
+      );
+    }
+  }
+
+  /* تخفیف‌های فروشگاه + کوپن — موتور مشترک */
+  const shopDiscounts = await db.discount.findMany({ where: { shopId, isActive: true } });
+  const engineDiscounts: EngineDiscount[] = shopDiscounts.map((d) => {
+    let productIdsJson: string[] = [];
+    try {
+      const parsed = JSON.parse(d.productIds ?? "[]") as unknown;
+      if (Array.isArray(parsed)) productIdsJson = parsed.map(String).filter(Boolean);
+    } catch {
+      productIdsJson = [];
+    }
+    return {
+      id: d.id,
+      title: d.title,
+      type: d.type as "PERCENTAGE" | "FIXED",
+      value: d.value,
+      code: d.code,
+      isCoupon: d.isCoupon,
+      appliesTo: d.appliesTo as "ALL" | "SELECTED",
+      productIds: productIdsJson,
+      minSpend: d.minSpend,
+      maxUses: d.maxUses,
+      usedCount: d.usedCount,
+      validFrom: d.validFrom,
+      validTo: d.validTo,
+      isActive: d.isActive,
+    };
+  });
+  const validDiscounts = filterValidDiscounts(engineDiscounts);
+  const couponCode = String(body.couponCode ?? "").trim().toUpperCase() || null;
+
+  const engineItems = products.map((product) => ({
+    productId: product.id,
+    quantity: quantityByProduct.get(product.id) ?? 0,
+    price: product.price,
+  }));
+  const engine = computeBestDiscount(engineItems, validDiscounts, { couponCode });
+
+  /* اگر کوپن وارد شده ولی هیچ صرفه‌جویی نداشت → خطای شفاف */
+  if (couponCode && !engine.appliedCoupon) {
+    const couponExists = shopDiscounts.some((d) => (d.code ?? "").toUpperCase() === couponCode);
+    if (!couponExists) {
+      return NextResponse.json({ ok: false, error: "کد تخفیف معتبر نیست یا به این فروشگاه تعلق ندارد." }, { status: 400 });
+    }
+  }
+
+  const productSubtotal = engine.subtotal;
+  const productDiscount = engine.discountTotal;
+  const productShipping =
+    engine.finalSubtotal >= settings.shipping.freeMinSpend ? 0 : settings.shipping.defaultCost;
+  const productTotal = engine.finalSubtotal + productShipping;
+
+  const bnplRequested = Boolean(body.useBnpl) && settings.bnpl.enabled && productTotal >= settings.bnpl.minAmount && productTotal <= settings.bnpl.maxAmount;
+
+  const orderNumber = await createUniqueOrderNumber();
+
+  /* تراکنش اتمی — Race Condition: بازچک موجودی داخل تراکنش */
+  let order!: { id: string; orderNumber: string };
+  try {
+    order = await db.$transaction(async (tx) => {
+      /* دوباره چک موجودی و بازه تخفیف داخل تراکنش */
+      for (const product of products) {
+        const fresh = await tx.product.findUnique({ where: { id: product.id }, select: { stock: true, isActive: true, deletedAt: true } });
+        const wanted = quantityByProduct.get(product.id) ?? 0;
+        if (!fresh || !fresh.isActive || fresh.deletedAt || fresh.stock < wanted) {
+          throw new CheckoutError(`موجودی «${product.title}» کافی نیست — سبد را به‌روزرسانی کنید.`);
+        }
+      }
+      for (const applied of engine.appliedDiscounts) {
+        const fresh = await tx.discount.findUnique({ where: { id: applied.discountId }, select: { isActive: true, validTo: true, usedCount: true, maxUses: true } });
+        if (
+          !fresh ||
+          !fresh.isActive ||
+          (fresh.validTo && fresh.validTo.getTime() < Date.now()) ||
+          (fresh.maxUses !== null && fresh.usedCount >= fresh.maxUses)
+        ) {
+          throw new CheckoutError(`تخفیف «${applied.discountTitle}» منقضی شده — مبلغ به‌روزرسانی شد.`);
+        }
+      }
+
+      const created = await tx.order.create({
+        data: {
+          orderNumber,
+          customerId: session.id,
+          shopId,
+          orderType: "PRODUCT",
+          tradeCode: null,
+          pricingMethod: PRODUCT_PRICING_METHOD,
+          pricingPayload: JSON.stringify({
+            method: "DIRECT_PURCHASE",
+            subtotal: productSubtotal,
+            discount: productDiscount,
+            shipping: productShipping,
+            total: productTotal,
+            appliedDiscounts: engine.appliedDiscounts,
+            appliedCoupon: engine.appliedCoupon,
+          }),
+          status: "PENDING_PAYMENT",
+          escrowStatus: "NONE",
+          commissionPercent: settings.shopRevenueModel.mode === "PRODUCT_COMMISSION" ? settings.shopRevenueModel.percent : 0,
+          shippingAddress,
+          shippingPhone: shippingPhoneRaw,
+          shippingNotes,
+          productSubtotal,
+          productShipping,
+          productDiscount,
+          productTotal,
+          bnplRequested,
+        },
+      });
+
+      for (const product of products) {
+        const wanted = quantityByProduct.get(product.id) ?? 0;
+        const amountOff = engine.appliedDiscounts
+          .filter((a) => a.productId === product.id)
+          .reduce((sum, a) => sum + a.amountOff, 0);
+        let photos: string[] = [];
+        try {
+          const parsed = JSON.parse(product.photos) as unknown;
+          if (Array.isArray(parsed)) photos = parsed.map(String).filter(Boolean);
+        } catch {
+          photos = [];
+        }
+        await tx.orderItem.create({
+          data: {
+            orderId: created.id,
+            productId: product.id,
+            productTitle: product.title,
+            productPhoto: photos[0] ?? "",
+            unitPrice: product.price,
+            unitPriceAfterDiscount: Math.max(0, product.price - Math.floor(amountOff / Math.max(1, wanted))),
+            quantity: wanted,
+            lineTotal: product.price * wanted - amountOff,
+            discountId: engine.appliedDiscounts.find((a) => a.productId === product.id)?.discountId ?? null,
+          },
+        });
+        /* کاهش موجودی در همان تراکنش */
+        await tx.product.update({
+          where: { id: product.id },
+          data: { stock: { decrement: wanted } },
+        });
+      }
+
+      /* افزایش شمارنده استفاده تخفیف‌ها (فقط سهمیه‌دار) */
+      const usedDiscountIds = [...new Set(engine.appliedDiscounts.map((a) => a.discountId))];
+      for (const discountId of usedDiscountIds) {
+        const target = shopDiscounts.find((d) => d.id === discountId);
+        if (target?.maxUses !== null && target?.maxUses !== undefined) {
+          await tx.discount.update({ where: { id: discountId }, data: { usedCount: { increment: 1 } } });
+        }
+      }
+
+      /* پاک‌سازی اقلام سبد همین فروشگاه */
+      await tx.cartItem.deleteMany({
+        where: { customerId: session.id, product: { shopId } },
+      });
+
+      await tx.orderEvent.create({
+        data: {
+          orderId: created.id,
+          eventType: "CREATED",
+          fromStatus: null,
+          toStatus: "PENDING_PAYMENT",
+          actorId: session.id,
+          actorName: session.displayName,
+          actorRole: session.role,
+          note: `سفارش محصول ثبت شد — ${quantityByProduct.size.toLocaleString("fa-IR")} نوع کالا، مبلغ ${productTotal.toLocaleString("fa-IR")} تومان`,
+          metadata: JSON.stringify({ items: [...quantityByProduct.entries()] }),
+        },
+      });
+
+      return { id: created.id, orderNumber: created.orderNumber };
+    });
+  } catch (error) {
+    if (error instanceof CheckoutError) {
+      return NextResponse.json({ ok: false, error: error.message }, { status: 409 });
+    }
+    console.error("[orders] product checkout failed:", error);
+    return NextResponse.json({ ok: false, error: "ثبت سفارش ناموفق بود — دوباره تلاش کنید." }, { status: 500 });
+  }
+
+  /* نیت پرداخت امانی محصول — همان چرخه بیلد 017 */
+  const gatewayMod = await import("@/lib/payment");
+  const gateway = gatewayMod.resolveGateway(settings);
+  const expiresAt = new Date(Date.now() + settings.payment.intentExpiryMinutes * 60_000);
+
+  const intent = await db.paymentIntent.create({
+    data: {
+      orderId: order.id,
+      customerId: session.id,
+      amount: productTotal,
+      kind: "PRODUCT_PAYMENT",
+      status: "INITIATED",
+      gateway: settings.payment.mode === "SANDBOX" ? "SANDBOX" : settings.payment.gateway,
+      expiresAt,
+    },
+  });
+
+  let redirectUrl = "";
+  try {
+    const baseUrl = settings.payment.callbackBaseUrl || process.env.NEXT_PUBLIC_APP_URL || "";
+    const callbackUrl = `${baseUrl.replace(/\/$/, "")}/api/payments/callback`;
+    const result = await gateway.request(productTotal, callbackUrl, {
+      intentId: intent.id,
+      orderNumber: order.orderNumber,
+      kind: "PRODUCT_PAYMENT",
+    });
+    await db.paymentIntent.update({ where: { id: intent.id }, data: { authority: result.authority } });
+    redirectUrl = result.redirectUrl;
+  } catch (error) {
+    console.error("[orders] product payment intent failed:", error);
+    await db.paymentIntent.update({
+      where: { id: intent.id },
+      data: { status: "FAILED", metadata: JSON.stringify({ error: String(error instanceof Error ? error.message : error) }) },
+    });
+    redirectUrl = `/sandbox-payment?intent=${intent.id}`;
+  }
+
+  await writeAudit({
+    actorId: session.id,
+    actorName: session.displayName,
+    actorRole: session.role,
+    action: "PRODUCT_ORDER_CREATED",
+    entityType: "Order",
+    entityId: order.id,
+    details: { orderNumber: order.orderNumber, shopId, productTotal, productDiscount, productShipping, items: [...quantityByProduct.entries()] },
+  });
+
+  return NextResponse.json({
+    ok: true,
+    order: { id: order.id, orderNumber: order.orderNumber, orderType: "PRODUCT", status: "PENDING_PAYMENT", statusLabel: PRODUCT_ORDER_STATUS_FA.PENDING_PAYMENT },
+    paymentIntent: {
+      id: intent.id,
+      amount: productTotal,
+      kind: "PRODUCT_PAYMENT",
+      status: "INITIATED",
+      redirectUrl,
+      expiresAt: expiresAt.toISOString(),
+    },
+  });
+}
+
+/** خطای معنادار چک‌اوت — پیام فارسی مستقیم به مشتری */
+class CheckoutError extends Error {}

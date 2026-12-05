@@ -67,7 +67,7 @@ export async function GET() {
   });
   const byTrade = new Map<string, { total: number; count: number }>();
   for (const proposal of recentProposals) {
-    const key = proposal.order.tradeCode;
+    const key = proposal.order.tradeCode ?? "—";
     const entry = byTrade.get(key) ?? { total: 0, count: 0 };
     entry.total += proposal.amount;
     entry.count += 1;

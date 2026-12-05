@@ -77,11 +77,13 @@ export interface SearchSettings {
   blendingWeights: SearchBlendingWeights;
 }
 
-/** وزن گروه‌های نتیجه در سرچ یکپارچه سه‌ستونی — بیلد 020 */
+/** وزن گروه‌های نتیجه در سرچ یکپارچه — بیلد 020، توسعه بیلد 022: + products */
 export interface SearchBlendingWeights {
   posts: number;
   installers: number;
   shops: number;
+  /** بیلد 022 — وزن محصولات در سرچ ترکیبی — پیش‌فرض ۰٫۹ */
+  products: number;
 }
 
 /* ─────────── بیلد 020 — اسلایدشو تبلیغات (بنرها) ─────────── */
@@ -261,6 +263,48 @@ export interface WarrantyCategoryConfig {
   extraDays: number;
 }
 
+/** مدل درآمد پلتفرم از فروش محصولات فروشگاه — بیلد 022 (سند مادر) */
+export type ShopRevenueModelMode = "PRODUCT_COMMISSION" | "FREE" | "SUBSCRIPTION";
+
+export interface ShopRevenueModelSettings {
+  /** PRODUCT_COMMISSION (درصدی از هر فروش) | FREE | SUBSCRIPTION */
+  mode: ShopRevenueModelMode;
+  /** درصد کارمزد محصول در مدل PRODUCT_COMMISSION — پیش‌فرض ۱۰ */
+  percent: number;
+  /** مبلغ کارمزد ثابت هر سفارش محصول (اگر مدل ثابت انتخاب شود) */
+  fixedAmount: number;
+}
+
+/** سقف‌ها و قوانین محصولات فروشگاه — بیلد 022 (صفر هاردکد) */
+export interface ProductSettings {
+  maxPhotosPerProduct: number;
+  maxPhotoSizeKb: number;
+  featuredMaxPerShop: number;
+  maxActivePerShop: number;
+  lowStockThreshold: number;
+  maxDiscountPercent: number;
+  /** مهلت ارسال فروشگاه به ساعت — سپری شدن → تحویل خودکار (بیلد 023 lazy) */
+  deliveryWindowHours: number;
+  /** مهلت مرجوعی پس از تحویل به ساعت */
+  returnWindowHours: number;
+}
+
+/** قوانین سبد خرید مشتری — بیلد 022 */
+export interface CartSettings {
+  maxQuantityPerItem: number;
+  maxItems: number;
+  /** اقلام قدیمی‌تر از این تعداد روز پاک‌سازی می‌شوند */
+  expiryDays: number;
+}
+
+/** هزینه ارسال مرسوله — بیلد 022 (درگاه واقعی در بیلد 023) */
+export interface ShippingSettings {
+  /** هزینه پیش‌فرض ارسال هر سفارش محصول — تومان */
+  defaultCost: number;
+  /** بالای این مبلغ سبد، ارسال رایگان */
+  freeMinSpend: number;
+}
+
 /** وزن‌های سه شاخص اعتبار در مدل رتبه‌بندی نصاب — بیلد 013 (هیچ عددی هاردکد نیست) */
 export interface RatingWeights {
   /** وزن خوش‌قولی — پیش‌فرض ۰٫۴ */
@@ -371,6 +415,16 @@ export interface PlatformSettings {
   /** سقف‌های ارسال اعلان گروهی */
   broadcast: BroadcastSettings;
 
+  // ── بیلد 022 — بازار باسلامی (محصولات/سبد/ارسال/مدل درآمد فروشگاه) ──
+  /** مدل درآمد پلتفرم از فروش محصولات */
+  shopRevenueModel: ShopRevenueModelSettings;
+  /** سقف‌ها و قوانین محصولات */
+  product: ProductSettings;
+  /** قوانین سبد خرید */
+  cart: CartSettings;
+  /** هزینه ارسال مرسوله */
+  shipping: ShippingSettings;
+
   // ── احراز هویت ──
   /**
    * سوئیچ ورود با کد تأیید پیامکی — پیش‌فرض false.
@@ -476,7 +530,7 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
     logRetentionDays: 90,
     lastIndexRebuildAt: null,
     // ── بیلد 020 — وزن گروه‌ها در سرچ یکپارچه ──
-    blendingWeights: { posts: 0.8, installers: 1.0, shops: 1.0 },
+    blendingWeights: { posts: 0.8, installers: 1.0, shops: 1.0, products: 0.9 },
   },
 
   // ── بیلد 020 — اسلایدشو تبلیغات (ادمین از پنل بنر اضافه می‌کند) ──
@@ -510,6 +564,28 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
     maxRecipientsPerSend: 10_000,
     maxImageSizeKb: 200,
     requireConfirmationOver: 5_000,
+  },
+
+  // ── بیلد 022 — بازار باسلامی (هیچ عددی در کد هاردکد نیست) ──
+  shopRevenueModel: { mode: "PRODUCT_COMMISSION", percent: 10, fixedAmount: 0 },
+  product: {
+    maxPhotosPerProduct: 5,
+    maxPhotoSizeKb: 200,
+    featuredMaxPerShop: 6,
+    maxActivePerShop: 500,
+    lowStockThreshold: 5,
+    maxDiscountPercent: 90,
+    deliveryWindowHours: 72,
+    returnWindowHours: 48,
+  },
+  cart: {
+    maxQuantityPerItem: 20,
+    maxItems: 50,
+    expiryDays: 30,
+  },
+  shipping: {
+    defaultCost: 50_000,
+    freeMinSpend: 500_000,
   },
 
   otpEnabled: false,
@@ -737,6 +813,21 @@ export const PLATFORM_SETTINGS_LIMITS = {
   broadcastMaxRecipients: { min: 1, max: 100_000 },
   broadcastMaxImageSizeKb: { min: 50, max: 500 },
   broadcastRequireConfirmationOver: { min: 1, max: 100_000 },
+  // ── بیلد 022 — بازار باسلامی ──
+  productMaxPhotosPerProduct: { min: 1, max: 10 },
+  productMaxPhotoSizeKb: { min: 50, max: 500 },
+  productFeaturedMaxPerShop: { min: 0, max: 50 },
+  productMaxActivePerShop: { min: 1, max: 5_000 },
+  productLowStockThreshold: { min: 1, max: 100 },
+  productMaxDiscountPercent: { min: 10, max: 100 },
+  productDeliveryWindowHours: { min: 1, max: 720 },
+  productReturnWindowHours: { min: 1, max: 720 },
+  cartMaxQuantityPerItem: { min: 1, max: 100 },
+  cartMaxItems: { min: 1, max: 200 },
+  cartExpiryDays: { min: 1, max: 180 },
+  shippingDefaultCost: { min: 0, max: 10_000_000 },
+  shippingFreeMinSpend: { min: 0, max: 1_000_000_000 },
+  shopRevenuePercent: { min: 0, max: 50 },
 } as const;
 
 /** محدود کردن عدد ورودی به بازه مجاز — در پنل ادمین و سرور یکسان استفاده می‌شود */
@@ -860,7 +951,103 @@ export function sanitizePlatformSettings(input: Partial<PlatformSettings>): Plat
 
     // ── بیلد 021 — آمار خودکار + اعلان گروهی ──
     ...sanitizeBuild021Settings(input, base),
+
+    // ── بیلد 022 — بازار باسلامی ──
+    ...sanitizeBuild022Settings(input, base),
   };
+}
+
+/** پاک‌سازی تنظیمات بیلد 022 — بازار باسلامی (صفر هاردکد) */
+function sanitizeBuild022Settings(
+  input: Partial<PlatformSettings>,
+  base: PlatformSettings,
+): {
+  shopRevenueModel: ShopRevenueModelSettings;
+  product: ProductSettings;
+  cart: CartSettings;
+  shipping: ShippingSettings;
+} {
+  const limits = PLATFORM_SETTINGS_LIMITS;
+
+  const shopRevenueModelMode: ShopRevenueModelMode =
+    input.shopRevenueModel?.mode && ["PRODUCT_COMMISSION", "FREE", "SUBSCRIPTION"].includes(input.shopRevenueModel.mode)
+      ? input.shopRevenueModel.mode
+      : base.shopRevenueModel.mode;
+
+  const shopRevenueModel: ShopRevenueModelSettings = {
+    mode: shopRevenueModelMode,
+    percent: clampToRange(
+      Number(input.shopRevenueModel?.percent ?? base.shopRevenueModel.percent),
+      limits.shopRevenuePercent,
+    ),
+    fixedAmount: clampToRange(
+      Number(input.shopRevenueModel?.fixedAmount ?? base.shopRevenueModel.fixedAmount),
+      limits.fixedAmount,
+    ),
+  };
+
+  const product: ProductSettings = {
+    maxPhotosPerProduct: clampToRange(
+      Math.round(Number(input.product?.maxPhotosPerProduct ?? base.product.maxPhotosPerProduct)),
+      limits.productMaxPhotosPerProduct,
+    ),
+    maxPhotoSizeKb: clampToRange(
+      Math.round(Number(input.product?.maxPhotoSizeKb ?? base.product.maxPhotoSizeKb)),
+      limits.productMaxPhotoSizeKb,
+    ),
+    featuredMaxPerShop: clampToRange(
+      Math.round(Number(input.product?.featuredMaxPerShop ?? base.product.featuredMaxPerShop)),
+      limits.productFeaturedMaxPerShop,
+    ),
+    maxActivePerShop: clampToRange(
+      Math.round(Number(input.product?.maxActivePerShop ?? base.product.maxActivePerShop)),
+      limits.productMaxActivePerShop,
+    ),
+    lowStockThreshold: clampToRange(
+      Math.round(Number(input.product?.lowStockThreshold ?? base.product.lowStockThreshold)),
+      limits.productLowStockThreshold,
+    ),
+    maxDiscountPercent: clampToRange(
+      Math.round(Number(input.product?.maxDiscountPercent ?? base.product.maxDiscountPercent)),
+      limits.productMaxDiscountPercent,
+    ),
+    deliveryWindowHours: clampToRange(
+      Math.round(Number(input.product?.deliveryWindowHours ?? base.product.deliveryWindowHours)),
+      limits.productDeliveryWindowHours,
+    ),
+    returnWindowHours: clampToRange(
+      Math.round(Number(input.product?.returnWindowHours ?? base.product.returnWindowHours)),
+      limits.productReturnWindowHours,
+    ),
+  };
+
+  const cart: CartSettings = {
+    maxQuantityPerItem: clampToRange(
+      Math.round(Number(input.cart?.maxQuantityPerItem ?? base.cart.maxQuantityPerItem)),
+      limits.cartMaxQuantityPerItem,
+    ),
+    maxItems: clampToRange(
+      Math.round(Number(input.cart?.maxItems ?? base.cart.maxItems)),
+      limits.cartMaxItems,
+    ),
+    expiryDays: clampToRange(
+      Math.round(Number(input.cart?.expiryDays ?? base.cart.expiryDays)),
+      limits.cartExpiryDays,
+    ),
+  };
+
+  const shipping: ShippingSettings = {
+    defaultCost: clampToRange(
+      Math.round(Number(input.shipping?.defaultCost ?? base.shipping.defaultCost)),
+      limits.shippingDefaultCost,
+    ),
+    freeMinSpend: clampToRange(
+      Math.round(Number(input.shipping?.freeMinSpend ?? base.shipping.freeMinSpend)),
+      limits.shippingFreeMinSpend,
+    ),
+  };
+
+  return { shopRevenueModel, product, cart, shipping };
 }
 
 /** پاک‌سازی تنظیمات بیلد 020 — بنرها/خانه مشتری/آگهی/وزن‌های blending */
@@ -997,6 +1184,11 @@ function sanitizeBuild019Settings(
       ),
       shops: clampToRange(
         Number(input.search?.blendingWeights?.shops ?? base.search.blendingWeights.shops),
+        limits.blendingWeight,
+      ),
+      // ── بیلد 022 — وزن محصولات ──
+      products: clampToRange(
+        Number(input.search?.blendingWeights?.products ?? base.search.blendingWeights.products),
         limits.blendingWeight,
       ),
     },

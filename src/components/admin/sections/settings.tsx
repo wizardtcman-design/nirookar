@@ -12,6 +12,7 @@ import {
   type PlatformSettings,
   type ShopBoothModel,
   type InstallerRevenueModel,
+  type ShopRevenueModelMode,
   type WarrantyCategoryConfig,
   type CalculatorUnitType,
   type BannerItem,
@@ -91,6 +92,20 @@ export function SettingsSection({ role }: { role: AdminRole }) {
   }
   function patchBroadcast(update: Partial<PlatformSettings["broadcast"]>) {
     setSettings((prev) => (prev ? { ...prev, broadcast: { ...prev.broadcast, ...update } } : prev));
+  }
+
+  /* بیلد ۰۲۲ — patch تودرتوی بازار محصولات (محصول / سبد / ارسال / مدل درآمد فروشگاه) */
+  function patchProduct(update: Partial<PlatformSettings["product"]>) {
+    setSettings((prev) => (prev ? { ...prev, product: { ...prev.product, ...update } } : prev));
+  }
+  function patchCart(update: Partial<PlatformSettings["cart"]>) {
+    setSettings((prev) => (prev ? { ...prev, cart: { ...prev.cart, ...update } } : prev));
+  }
+  function patchShipping(update: Partial<PlatformSettings["shipping"]>) {
+    setSettings((prev) => (prev ? { ...prev, shipping: { ...prev.shipping, ...update } } : prev));
+  }
+  function patchShopRevenueModel(update: Partial<PlatformSettings["shopRevenueModel"]>) {
+    setSettings((prev) => (prev ? { ...prev, shopRevenueModel: { ...prev.shopRevenueModel, ...update } } : prev));
   }
   function patchBlendingWeights(update: Partial<PlatformSettings["search"]["blendingWeights"]>) {
     setSettings((prev) =>
@@ -770,6 +785,174 @@ export function SettingsSection({ role }: { role: AdminRole }) {
         <p className="mt-2 text-[11px] leading-5 text-slate-400">
           پاک‌سازی خودکار رویدادهای قدیمی‌تر از «مدت نگهداری» هر ۲۴ ساعت (lazy) انجام می‌شود؛ DeviceInstallها برای آمار بلندمدت نگه داشته می‌شوند. اعلان گروهی با lazy cron ارسال می‌شود — بدون cron خارجی.
         </p>
+      </SettingsCard>
+
+      {/* ── بیلد ۰۲۲ — محصولات و بازار (بازار باسلامی) ── */}
+      <SettingsCard title="🛍️ محصولات و بازار (بیلد ۰۲۲)" live>
+        <p className="mb-3 rounded-xl bg-slate-50 p-3 text-[11px] leading-5 text-slate-500">
+          همه سقف‌ها و قوانین بازار محصولات — هیچ عددی در کد هاردکد نیست و هر تغییر در Audit Log ثبت می‌شود.
+          ورود عدد خارج از بازه مجاز خودکار به نزدیک‌ترین مرز clamp می‌شود.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <NumberField
+            id="product-max-photos"
+            label="حداکثر تعداد عکس هر محصول (۱ تا ۱۰)"
+            value={settings.product.maxPhotosPerProduct}
+            range={PLATFORM_SETTINGS_LIMITS.productMaxPhotosPerProduct}
+            disabled={!canManage}
+            onChange={(value) => patchProduct({ maxPhotosPerProduct: value })}
+          />
+          <NumberField
+            id="product-photo-size"
+            label="حداکثر حجم هر عکس (KB — ۵۰ تا ۵۰۰)"
+            value={settings.product.maxPhotoSizeKb}
+            range={PLATFORM_SETTINGS_LIMITS.productMaxPhotoSizeKb}
+            disabled={!canManage}
+            onChange={(value) => patchProduct({ maxPhotoSizeKb: value })}
+          />
+          <NumberField
+            id="product-featured-max"
+            label="سقف محصول ویژه هر فروشگاه (۰ تا ۵۰)"
+            value={settings.product.featuredMaxPerShop}
+            range={PLATFORM_SETTINGS_LIMITS.productFeaturedMaxPerShop}
+            disabled={!canManage}
+            onChange={(value) => patchProduct({ featuredMaxPerShop: value })}
+          />
+          <NumberField
+            id="product-active-max"
+            label="سقف محصول فعال هر فروشگاه (۱ تا ۵۰۰۰)"
+            value={settings.product.maxActivePerShop}
+            range={PLATFORM_SETTINGS_LIMITS.productMaxActivePerShop}
+            disabled={!canManage}
+            onChange={(value) => patchProduct({ maxActivePerShop: value })}
+          />
+          <NumberField
+            id="product-low-stock"
+            label="آستانه هشدار «موجودی کم» (۱ تا ۱۰۰)"
+            value={settings.product.lowStockThreshold}
+            range={PLATFORM_SETTINGS_LIMITS.productLowStockThreshold}
+            disabled={!canManage}
+            onChange={(value) => patchProduct({ lowStockThreshold: value })}
+          />
+          <NumberField
+            id="product-max-discount"
+            label="بیشترین درصد تخفیف مجاز (۱۰ تا ۱۰۰٪)"
+            value={settings.product.maxDiscountPercent}
+            range={PLATFORM_SETTINGS_LIMITS.productMaxDiscountPercent}
+            disabled={!canManage}
+            onChange={(value) => patchProduct({ maxDiscountPercent: value })}
+            suffix="٪"
+          />
+          <NumberField
+            id="product-delivery-window"
+            label="مهلت ارسال فروشگاه (ساعت — ۱ تا ۷۲۰)"
+            value={settings.product.deliveryWindowHours}
+            range={PLATFORM_SETTINGS_LIMITS.productDeliveryWindowHours}
+            disabled={!canManage}
+            onChange={(value) => patchProduct({ deliveryWindowHours: value })}
+          />
+          <NumberField
+            id="product-return-window"
+            label="مهلت مرجوعی پس از تحویل (ساعت — ۱ تا ۷۲۰)"
+            value={settings.product.returnWindowHours}
+            range={PLATFORM_SETTINGS_LIMITS.productReturnWindowHours}
+            disabled={!canManage}
+            onChange={(value) => patchProduct({ returnWindowHours: value })}
+          />
+        </div>
+
+        <h3 className="mb-2 mt-5 text-[12.5px] font-black text-brand-navy">🛒 سبد خرید</h3>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <NumberField
+            id="cart-max-quantity"
+            label="حداکثر تعداد هر قلم (۱ تا ۱۰۰)"
+            value={settings.cart.maxQuantityPerItem}
+            range={PLATFORM_SETTINGS_LIMITS.cartMaxQuantityPerItem}
+            disabled={!canManage}
+            onChange={(value) => patchCart({ maxQuantityPerItem: value })}
+          />
+          <NumberField
+            id="cart-max-items"
+            label="حداکثر تعداد اقلام سبد (۱ تا ۲۰۰)"
+            value={settings.cart.maxItems}
+            range={PLATFORM_SETTINGS_LIMITS.cartMaxItems}
+            disabled={!canManage}
+            onChange={(value) => patchCart({ maxItems: value })}
+          />
+          <NumberField
+            id="cart-expiry-days"
+            label="انقضای اقلام سبد (روز — ۱ تا ۱۸۰)"
+            value={settings.cart.expiryDays}
+            range={PLATFORM_SETTINGS_LIMITS.cartExpiryDays}
+            disabled={!canManage}
+            onChange={(value) => patchCart({ expiryDays: value })}
+          />
+        </div>
+
+        <h3 className="mb-2 mt-5 text-[12.5px] font-black text-brand-navy">🚚 ارسال مرسوله</h3>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <NumberField
+            id="shipping-default-cost"
+            label="هزینه پیش‌فرض ارسال هر سفارش (تومان)"
+            value={settings.shipping.defaultCost}
+            range={PLATFORM_SETTINGS_LIMITS.shippingDefaultCost}
+            disabled={!canManage}
+            onChange={(value) => patchShipping({ defaultCost: value })}
+            suffix="تومان"
+          />
+          <NumberField
+            id="shipping-free-min-spend"
+            label="حد ارسال رایگان — بالای این مبلغ سبد (تومان)"
+            value={settings.shipping.freeMinSpend}
+            range={PLATFORM_SETTINGS_LIMITS.shippingFreeMinSpend}
+            disabled={!canManage}
+            onChange={(value) => patchShipping({ freeMinSpend: value })}
+            suffix="تومان"
+          />
+        </div>
+
+        <h3 className="mb-2 mt-5 text-[12.5px] font-black text-brand-navy">💰 مدل درآمد پلتفرم از فروشگاه‌ها</h3>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div>
+            <Label htmlFor="shop-revenue-mode">مدل درآمد</Label>
+            <select
+              id="shop-revenue-mode"
+              value={settings.shopRevenueModel.mode}
+              disabled={!canManage}
+              onChange={(event) => patchShopRevenueModel({ mode: event.target.value as ShopRevenueModelMode })}
+              className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-[13px] outline-none focus:border-brand-teal"
+            >
+              <option value="PRODUCT_COMMISSION">درصدی از فروش محصولات</option>
+              <option value="FREE">رایگان (بدون کارمزد)</option>
+              <option value="SUBSCRIPTION">اشتراک ماهانه</option>
+            </select>
+            <p className="mt-1 text-[10px] leading-4 text-slate-400">
+              پیش‌فرض: درصدی از فروش — snapshot درصد در لحظه تسویه هر سفارش محصول ثبت می‌شود.
+            </p>
+          </div>
+          {settings.shopRevenueModel.mode === "PRODUCT_COMMISSION" ? (
+            <NumberField
+              id="shop-revenue-percent"
+              label="درصد کارمزد از هر فروش (۰ تا ۵۰٪)"
+              value={settings.shopRevenueModel.percent}
+              range={PLATFORM_SETTINGS_LIMITS.shopRevenuePercent}
+              disabled={!canManage}
+              onChange={(value) => patchShopRevenueModel({ percent: value })}
+              suffix="٪"
+            />
+          ) : null}
+          {settings.shopRevenueModel.mode === "SUBSCRIPTION" ? (
+            <NumberField
+              id="shop-revenue-fixed"
+              label="کارمزد ثابت هر سفارش محصول (تومان)"
+              value={settings.shopRevenueModel.fixedAmount}
+              range={PLATFORM_SETTINGS_LIMITS.fixedAmount}
+              disabled={!canManage}
+              onChange={(value) => patchShopRevenueModel({ fixedAmount: value })}
+              suffix="تومان"
+            />
+          ) : null}
+        </div>
       </SettingsCard>
 
       {/* ── بیلد ۰۱۹ — زیرساخت جستجو: بازسازی ایندکس ── */}

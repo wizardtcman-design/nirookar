@@ -82,6 +82,36 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       })
     : [];
 
+  /* ── بیلد 022 — بخش محصولات ویترین ── */
+  const productVisibility = {
+    isActive: true,
+    deletedAt: null,
+    shop: { role: "shop", deletedAt: null, shopProfile: { status: "ACTIVE" } },
+  } as const;
+  const [productsTotal, featuredProducts, categoryRows, activeDiscounts] = await Promise.all([
+    db.product.count({ where: { ...productVisibility, shopId: profile.user.id } }),
+    db.product.findMany({
+      where: { ...productVisibility, shopId: profile.user.id, isFeatured: true },
+      orderBy: [{ salesCount: "desc" }, { createdAt: "desc" }],
+      take: 6,
+      select: { id: true, title: true, price: true, comparePrice: true, photos: true, stock: true },
+    }),
+    db.product.findMany({
+      where: { ...productVisibility, shopId: profile.user.id },
+      select: { categoryCode: true },
+      distinct: ["categoryCode"],
+    }),
+    db.discount.findMany({
+      where: {
+        shopId: profile.user.id,
+        isActive: true,
+        OR: [{ validTo: null }, { validTo: { gte: new Date() } }],
+      },
+      select: { id: true, title: true, type: true, value: true, isCoupon: true },
+      take: 5,
+    }),
+  ]);
+
   return NextResponse.json(
     {
       ok: true,
@@ -107,11 +137,34 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
         categoryTitle: getShopCategoryLabel(shop.categoryCode),
         logoUrl: shop.logoUrl,
       })),
-      // بخش محصولات — صادقانه: در بیلد ۰۲۰ فعال می‌شود
-      upcomingProducts: true,
+      /* ── بیلد 022 — محصولات و تخفیف‌های فعال ویترین ── */
+      productsTotal,
+      featuredProducts: featuredProducts.map((product) => ({
+        id: product.id,
+        title: product.title,
+        price: product.price,
+        comparePrice: product.comparePrice,
+        photoCover: firstPhoto(product.photos),
+        stock: product.stock,
+      })),
+      categoriesUsed: categoryRows.map((row) => row.categoryCode),
+      activeDiscounts,
+      /* بیلد 020 پرچم صادقانه بود — از 0.1.12 محصولات واقعی برمی‌گردند */
+      upcomingProducts: false,
     },
-    { headers: { "Cache-Control": CACHE_HEADER } },
+    { headers: { "Cache-Control": "public, max-age=60, stale-while-revalidate=300" } },
   );
+}
+
+/** اولین عکس JSON آرایه محصول */
+function firstPhoto(photos: string): string | null {
+  try {
+    const parsed = JSON.parse(photos) as unknown;
+    if (Array.isArray(parsed)) return String(parsed[0] ?? "") || null;
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 /**

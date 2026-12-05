@@ -157,7 +157,8 @@ export interface InstallerVisibilityContext {
 
 export interface OrderVisibilityRow {
   installerId: string | null;
-  tradeCode: string;
+  /** بیلد 022: سفارش محصول tradeCode ندارد — نصاب هرگز آن را نمی‌بیند */
+  tradeCode: string | null;
   priorityStatus: string;
   referringShopId: string | null;
   shopPriorityUntil: Date | null;
@@ -176,7 +177,8 @@ export interface OrderVisibilityRow {
 export function canInstallerSeeOrder(order: OrderVisibilityRow, ctx: InstallerVisibilityContext): boolean {
   if (order.installerId === ctx.installerUserId) return true;
   if (order.installerId !== null) return false;
-  if (!ctx.myTrades.includes(order.tradeCode)) return false;
+  /* بیلد 022: سفارش محصول (tradeCode خالی) هرگز در کارتابل نصاب نمی‌آید */
+  if (order.tradeCode === null || !ctx.myTrades.includes(order.tradeCode)) return false;
 
   const priority: OrderPriorityStatus = computePriorityStatus(order.referringShopId, order.shopPriorityUntil);
   if (priority === "SHOP_EXCLUSIVE") {

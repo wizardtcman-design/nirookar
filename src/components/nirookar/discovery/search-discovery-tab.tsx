@@ -13,6 +13,7 @@ import {
 } from "@/components/nirookar/showcase/installer-badges";
 import { InstallerProfileModal } from "@/components/nirookar/showcase/installer-profile-modal";
 import { ShopProfileModal } from "@/components/nirookar/discovery/shop-profile-modal";
+import { ProductCard } from "@/components/nirookar/market/product-card";
 import { CustomerPostItemCard } from "@/components/nirookar/posts/customer-post-card";
 import { PostDetailModal } from "@/components/nirookar/posts/post-detail-modal";
 import {
@@ -28,7 +29,7 @@ import { cn } from "@/lib/utils";
  * (دستور مالک، بخش ۳.۲).
  *
  * - نوار جستجوی بزرگ با debounce ۳۰۰ms از /api/search
- * - تب‌های نتایج با شمارنده: همه گروه‌ها (blended) | 📢 آگهی‌ها | 🔧 نصاب‌ها | 🏪 فروشگاه‌ها
+ * - تب‌های نتایج با شمارنده: همه گروه‌ها (blended) | 📢 آگهی‌ها | 🔧 نصاب‌ها | 🏪 فروشگاه‌ها | 🛍️ محصولات (بیلد 022)
  * - حالت «همه گروه‌ها»: سه سکشن زیر هم (۶ post + ۶ installer + ۶ shop) با «مشاهده همه»
  *   که تب مربوطه را فعال می‌کند؛ رتبه‌بندی ترکیبی bm25 نرمال‌شده × وزن تنظیمات
  * - چیپ‌های پویا: شغل از TRADES_REGISTRY، دسته فروشگاه از SHOP_CATEGORIES_REGISTRY
@@ -50,7 +51,7 @@ interface SearchDiscoveryTabProps {
   initialCategory?: string;
 }
 
-type ResultTab = "blended" | "posts" | "installers" | "shops";
+type ResultTab = "blended" | "posts" | "installers" | "shops" | "products";
 
 interface DiscoveryConfig {
   showVanetbarCard: boolean;
@@ -194,6 +195,11 @@ export function SearchDiscoveryTab({
     setQueryInput(suggestion);
   }
 
+  /** بیلد 022 — کلیک محصول نتایج سرچ → نمای مستقل محصول (شناسه فروشگاه در لینک؛ endpoint عمومی به آن نیاز دارد) */
+  function openProductFromSearch(product: { id: string; shopId: string }) {
+    window.location.hash = `#/products/${encodeURIComponent(product.shopId)}/${encodeURIComponent(product.id)}`;
+  }
+
   const isFeatured = !debouncedQuery;
   const featuredCount = config?.featuredCount ?? 6;
   const showVanetbarCard = config?.showVanetbarCard ?? true;
@@ -210,7 +216,7 @@ export function SearchDiscoveryTab({
 
   const shownShops = useMemo(() => {
     if (!results) return [];
-    if (resultTab === "installers" || resultTab === "posts") return [];
+    if (resultTab === "installers" || resultTab === "posts" || resultTab === "products") return [];
     if (resultTab === "blended") {
       return results.shops.slice(0, ALL_MODE_SECTION_LIMIT);
     }
@@ -219,14 +225,26 @@ export function SearchDiscoveryTab({
 
   const shownPosts = useMemo(() => {
     if (!results) return [];
-    if (resultTab === "installers" || resultTab === "shops") return [];
+    if (resultTab === "installers" || resultTab === "shops" || resultTab === "products") return [];
     if (resultTab === "blended") {
       return results.posts.slice(0, ALL_MODE_SECTION_LIMIT);
     }
     return results.posts;
   }, [results, resultTab]);
 
-  const totalAll = results ? results.totalInstallers + results.totalShops + results.totalPosts : 0;
+  /* بیلد 022 — محصولات نتایج جستجو (تب کامل یا برش ۶تایی در حالت همه گروه‌ها) */
+  const shownProducts = useMemo(() => {
+    if (!results) return [];
+    if (resultTab === "installers" || resultTab === "shops" || resultTab === "posts") return [];
+    if (resultTab === "blended") {
+      return results.products.slice(0, ALL_MODE_SECTION_LIMIT);
+    }
+    return results.products;
+  }, [results, resultTab]);
+
+  const totalAll = results
+    ? results.totalInstallers + results.totalShops + results.totalPosts + results.totalProducts
+    : 0;
   const hasAnyResult = results ? totalAll > 0 : false;
 
   /* تب‌های نتایج با شمارنده — دستور مالک بخش ۳.۲ */
@@ -235,10 +253,11 @@ export function SearchDiscoveryTab({
     { id: "posts", label: "آگهی‌ها", icon: "📢", count: !isFeatured && results ? results.totalPosts : null },
     { id: "installers", label: "نصاب‌ها", icon: "🔧", count: !isFeatured && results ? results.totalInstallers : null },
     { id: "shops", label: "فروشگاه‌ها", icon: "🏪", count: !isFeatured && results ? results.totalShops : null },
+    { id: "products", label: "محصولات", icon: "🛍️", count: !isFeatured && results ? results.totalProducts : null },
   ];
 
   return (
-    <section aria-label="کشف و جستجوی خدمات، آگهی‌ها و فروشگاه‌ها" className="space-y-4">
+    <section aria-label="کشف و جستجوی خدمات، آگهی‌ها، فروشگاه‌ها و محصولات" className="space-y-4">
       {/* ── نوار جستجوی بزرگ ── */}
       <div className="relative">
         <Search
@@ -302,7 +321,7 @@ export function SearchDiscoveryTab({
 
       {/* ── چیپ‌های دسته‌بندی — پویا از رجیستری‌های مشترک ── */}
       <div className="scrollbar-thin -mx-1 flex gap-2 overflow-x-auto px-1 pb-1" role="group" aria-label="دسته‌بندی‌ها">
-        {resultTab === "shops" ? (
+        {resultTab === "shops" || resultTab === "products" ? (
           <>
             <CategoryChip
               active={activeCategory === "all"}
@@ -580,6 +599,34 @@ export function SearchDiscoveryTab({
                 ) : null}
               </div>
             ) : null}
+
+            {/* ── برگزیده: محصولات فروشگاه‌ها — بیلد 022 (بازار باسلامی) ── */}
+            {resultTab === "blended" || resultTab === "products" ? (
+              <div className="space-y-3 rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
+                <h2 className="flex items-center gap-2 text-[15px] font-black text-brand-navy">
+                  🛍️ محصولات فروشگاه‌ها
+                </h2>
+                {results.products.length === 0 ? (
+                  <p className="rounded-2xl border border-dashed border-slate-200 bg-brand-slate-light/50 p-4 text-center text-[12px] text-slate-500">
+                    هنوز محصولی در بازار نیروکار ثبت نشده است.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+                    {results.products.slice(0, resultTab === "blended" ? ALL_MODE_SECTION_LIMIT : featuredCount).map((product) => (
+                      <ProductCard
+                        key={product.id}
+                        product={product}
+                        showShop={{ name: product.shopName }}
+                        onClick={() => openProductFromSearch(product)}
+                      />
+                    ))}
+                  </div>
+                )}
+                {resultTab === "blended" && results.totalProducts > ALL_MODE_SECTION_LIMIT ? (
+                  <SeeAllButton label={`همه محصولات (${toPersianDigits(String(results.totalProducts))})`} onClick={() => handleTabChange("products")} />
+                ) : null}
+              </div>
+            ) : null}
           </>
         ) : !hasAnyResult ? (
           /* ── Empty state با پیشنهاد صادقانه از تطابق نرم FTS5 — سه‌گروهی ── */
@@ -588,7 +635,7 @@ export function SearchDiscoveryTab({
               چیزی مطابق با «{debouncedQuery}» پیدا نشد.
             </p>
             <p className="mt-1 text-[11.5px] leading-5 text-slate-500">
-              نه در آگهی‌های مشتریان، نه در نصاب‌ها و نه در فروشگاه‌ها.
+              نه در آگهی‌های مشتریان، نه در نصاب‌ها، نه در فروشگاه‌ها و نه در محصولات.
             </p>
             {results.suggestion ? (
               <button
@@ -673,6 +720,34 @@ export function SearchDiscoveryTab({
                 )}
                 {resultTab === "blended" && results.totalShops > ALL_MODE_SECTION_LIMIT ? (
                   <SeeAllButton label={`همه فروشگاه‌ها (${toPersianDigits(String(results.totalShops))})`} onClick={() => handleTabChange("shops")} />
+                ) : null}
+              </div>
+            ) : null}
+
+            {/* ── محصولات مطابق جستجو — بیلد 022 (بازار باسلامی) ── */}
+            {(resultTab === "blended" || resultTab === "products") ? (
+              <div className="space-y-3 rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
+                <h2 className="flex items-center gap-2 text-[15px] font-black text-brand-navy">
+                  🛍️ محصولات ({toPersianDigits(String(results.totalProducts))})
+                </h2>
+                {shownProducts.length === 0 ? (
+                  <p className="rounded-2xl border border-dashed border-slate-200 bg-brand-slate-light/50 p-4 text-center text-[12px] text-slate-500">
+                    محصولی مطابق جستجو پیدا نشد.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+                    {shownProducts.map((product) => (
+                      <ProductCard
+                        key={product.id}
+                        product={product}
+                        showShop={{ name: product.shopName }}
+                        onClick={() => openProductFromSearch(product)}
+                      />
+                    ))}
+                  </div>
+                )}
+                {resultTab === "blended" && results.totalProducts > ALL_MODE_SECTION_LIMIT ? (
+                  <SeeAllButton label={`همه محصولات (${toPersianDigits(String(results.totalProducts))})`} onClick={() => handleTabChange("products")} />
                 ) : null}
               </div>
             ) : null}
@@ -843,7 +918,9 @@ function SearchShopItem({
         ) : null}
         <span className="block text-[10.5px] font-bold text-slate-400">
           ⏳ {toPersianDigits(shop.membershipDays)} روز در نیروکار
-          {shop.productCount === 0 ? " — 🛍️ محصولات: بیلد ۰۲۲" : ""}
+          {shop.productCount > 0
+            ? ` — 🛍️ ${toPersianDigits(shop.productCount)} محصول`
+            : " — هنوز محصولی ثبت نکرده"}
         </span>
       </span>
     </button>

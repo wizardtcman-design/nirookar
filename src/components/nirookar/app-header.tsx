@@ -1,10 +1,16 @@
 "use client";
 
-import { ArrowRight, Crown, LayoutDashboard, LogOut } from "lucide-react";
+import { ArrowRight, Crown, LayoutDashboard, LogOut, ShoppingBag } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 
 import { CompactLogo } from "@/components/nirookar/logo";
 import { useAuth } from "@/hooks/use-auth";
 import { goBackOrHome, navigateToView, type ViewId } from "@/lib/navigation";
+import { fetchCartCount } from "@/services/market-api";
+import { toPersianDigits } from "@shared/installer-catalog";
+
+/** بیلد 022 — نمای سبد خرید (ViewId آن با وظیفه وایرینگ جداگانه به navigation.ts اضافه می‌شود) */
+const CART_VIEW = "cart" as ViewId;
 
 /** نگاشت نقش کاربر عادی به پنل شخصی او */
 const PANEL_BY_ROLE: Record<string, ViewId> = {
@@ -62,6 +68,65 @@ function HeaderSession() {
   );
 }
 
+/**
+ * بیلد 022 — دکمه سبد خرید مشتری در هدر.
+ * فقط برای نقش customer؛ شمارنده از /api/cart/count: بار اول + هر ۳۰ ثانیه
+ * + با تغییر hash به #/cart + رویداد داخلی «nirookar:cart-changed» از سبد خرید.
+ */
+function HeaderCartButton() {
+  const { user, loading } = useAuth();
+  const [count, setCount] = useState<number | null>(null);
+
+  const refreshCount = useCallback(async () => {
+    try {
+      const data = await fetchCartCount();
+      setCount(data.count);
+    } catch {
+      /* خطا صادقانه نادیده — Badge آخرین مقدار درست را نگه می‌دارد */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (loading || !user || user.role !== "customer") return;
+    /* تازه‌سازی اول — خارج از مسیر sync effect (الگوی اشتراک سیستم خارجی) */
+    const initial = window.setTimeout(() => void refreshCount(), 0);
+    const timer = window.setInterval(() => void refreshCount(), 30_000);
+    const onHashChange = () => {
+      if (window.location.hash.startsWith("#/cart")) void refreshCount();
+    };
+    const onCartChanged = () => void refreshCount();
+    window.addEventListener("hashchange", onHashChange);
+    window.addEventListener("nirookar:cart-changed", onCartChanged);
+    return () => {
+      window.clearTimeout(initial);
+      window.clearInterval(timer);
+      window.removeEventListener("hashchange", onHashChange);
+      window.removeEventListener("nirookar:cart-changed", onCartChanged);
+    };
+  }, [user, loading, refreshCount]);
+
+  if (loading || !user || user.role !== "customer") return null;
+
+  return (
+    <button
+      type="button"
+      onClick={() => navigateToView(CART_VIEW)}
+      aria-label={`سبد خرید${count && count > 0 ? ` — ${toPersianDigits(count)} عدد` : ""}`}
+      className="relative flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-brand-teal/30 bg-brand-teal-light px-2.5 text-brand-teal transition-colors hover:bg-brand-teal/15"
+    >
+      <ShoppingBag className="size-4.5" aria-hidden="true" />
+      {count !== null && count > 0 ? (
+        <span
+          aria-hidden="true"
+          className="absolute -right-1 -top-1 flex min-w-[18px] items-center justify-center rounded-full bg-brand-coral px-1 py-0.5 text-[9.5px] font-black leading-none text-white"
+        >
+          {toPersianDigits(count > 99 ? "99+" : count)}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
 interface AppHeaderProps {
   current: ViewId;
 }
@@ -88,6 +153,8 @@ export function AppHeader({ current }: AppHeaderProps) {
       </a>
 
       <div className="flex min-w-0 items-center justify-end gap-1.5">
+        {/* بیلد 022 — سبد خرید مشتری، همیشه قبل از سایر اجزای سمت چپ */}
+        <HeaderCartButton />
         {isHome ? (
           <HeaderSession />
         ) : (

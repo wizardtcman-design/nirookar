@@ -62,6 +62,14 @@ export const FTS_DDL_STATEMENTS: readonly string[] = [
     tagsTitles,
     tokenize = 'unicode61 remove_diacritics 2'
   )`,
+  // ── بیلد 022 — ایندکس محصولات فروشگاه‌ها (بازار باسلامی) ──
+  `CREATE VIRTUAL TABLE IF NOT EXISTS product_search USING fts5(
+    productId UNINDEXED,
+    title,
+    description,
+    tagsTitles,
+    tokenize = 'unicode61 remove_diacritics 2'
+  )`,
 ];
 
 /* ─────────── سازندگان ردیف نرمال‌شده ─────────── */
@@ -208,6 +216,8 @@ export interface RebuildSearchIndexesResult {
   shops: number;
   /** بیلد 020 — تعداد آگهی‌های OPEN ایندکس‌شده */
   posts: number;
+  /** بیلد 022 — تعداد محصولات فعال ایندکس‌شده */
+  products: number;
 }
 
 /**
@@ -223,6 +233,8 @@ export async function rebuildSearchIndexes(executor: RawSqlExecutor): Promise<Re
   await executor.$executeRawUnsafe(`DELETE FROM shop_search`);
   // بیلد 020 — فقط آگهی‌های OPEN در جستجوی عمومی ظاهر می‌شوند
   await executor.$executeRawUnsafe(`DELETE FROM customer_post_search`);
+  // بیلد 022 — فقط محصولات فعال فروشگاه‌های ACTIVE ایندکس می‌شوند
+  await executor.$executeRawUnsafe(`DELETE FROM product_search`);
 
   const installerRows = await executor.$queryRawUnsafe<{
     id: string;
@@ -304,7 +316,35 @@ export async function rebuildSearchIndexes(executor: RawSqlExecutor): Promise<Re
     postCount += 1;
   }
 
-  return { installers: installerCount, shops: shopCount, posts: postCount };
+  // ── بیلد 022 — محصولات فعال فروشگاه‌های ACTIVE ──
+  const productRows = await executor.$queryRawUnsafe<{
+    id: string;
+    title: string;
+    description: string;
+    tags: string;
+  }>(
+    `SELECT p."id" AS id, p."title" AS title, p."description" AS description, p."tags" AS tags
+     FROM "Product" p INNER JOIN "User" u ON u."id" = p."shopId"
+     INNER JOIN "ShopProfile" sp ON sp."userId" = u."id"
+     WHERE p."isActive" = true AND p."deletedAt" IS NULL AND u."deletedAt" IS NULL
+       AND u."role" = 'shop' AND sp."status" = 'ACTIVE'`,
+  );
+
+  let productCount = 0;
+  for (const row of productRows) {
+    const searchRow = buildProductSearchRow(row);
+    await executor.$executeRawUnsafe(
+      `INSERT INTO product_search (productId, title, description, tagsTitles)
+       VALUES (?, ?, ?, ?)`,
+      searchRow.productId,
+      searchRow.title,
+      searchRow.description,
+      searchRow.tagsTitles,
+    );
+    productCount += 1;
+  }
+
+  return { installers: installerCount, shops: shopCount, posts: postCount, products: productCount };
 }
 
 /* ─────────── تازه‌سازی تک‌ردیف آگهی — بیلد 020 ─────────── */
@@ -347,6 +387,83 @@ export async function refreshCustomerPostRow(
     searchRow.description,
     searchRow.tagsTitles,
   );
+}
+
+/* ─────────── ردیف محصولات — بیلد 022 ─────────── */
+
+export interface ProductSearchRow {
+  productId: string;
+  title: string;
+  description: string;
+  tagsTitles: string;
+}
+
+/** ساخت ردیف نرمال‌شده FTS محصول — عنوان + توضیح + تگ‌ها */
+export function buildProductSearchRow(input: {
+  id: string;
+  title: string;
+  description: string;
+  tags: string;
+}): ProductSearchRow {
+  return {
+    productId: input.id,
+    title: truncateForSearchIndex(input.title ?? ""),
+    description: truncateForSearchIndex(input.description ?? ""),
+    tagsTitles: normalizeForSearch(
+      safeParseTrades(input.tags).join(" "),
+    ),
+  };
+}
+
+/**
+ * همگام‌سازی ردیف FTS یک محصول پس از CREATE/UPDATE/DELETE-soft یا toggle.
+ * شرط ورود به ایندکس: isActive=true و deletedAt=null و فروشگاه status=ACTIVE.
+ */
+export async function refreshProductRow(
+  executor: RawSqlExecutor,
+  productId: string,
+): Promise<void> {
+  await ensureFtsTables(executor);
+
+  await executor.$executeRawUnsafe(`DELETE FROM product_search WHERE productId = ?`, productId);
+
+  const rows = await executor.$queryRawUnsafe<{
+    id: string;
+    title: string;
+    description: string;
+    tags: string;
+    isActive: boolean;
+    deletedAt: string | null;
+    shopStatus: string;
+  }>(
+    `SELECT p."id" AS id, p."title" AS title, p."description" AS description,
+            p."tags" AS tags, p."isActive" AS isActive, p."deletedAt" AS deletedAt,
+            sp."status" AS shopStatus
+     FROM "Product" p INNER JOIN "User" u ON u."id" = p."shopId"
+     INNER JOIN "ShopProfile" sp ON sp."userId" = u."id"
+     WHERE p."id" = ? LIMIT 1`,
+    productId,
+  );
+
+  if (rows.length === 0) return;
+  const product = rows[0];
+  if (!product.isActive || product.deletedAt || product.shopStatus !== "ACTIVE") return;
+
+  const searchRow = buildProductSearchRow(product);
+  await executor.$executeRawUnsafe(
+    `INSERT INTO product_search (productId, title, description, tagsTitles)
+     VALUES (?, ?, ?, ?)`,
+    searchRow.productId,
+    searchRow.title,
+    searchRow.description,
+    searchRow.tagsTitles,
+  );
+}
+
+/** حذف ردیف FTS محصول — همگام با حذف واقعی/نرم */
+export async function deleteProductRow(executor: RawSqlExecutor, productId: string): Promise<void> {
+  await ensureFtsTables(executor);
+  await executor.$executeRawUnsafe(`DELETE FROM product_search WHERE productId = ?`, productId);
 }
 
 /** ساخت جدول‌های مجازی اگر نیستند — امن برای اجرای مکرر (IF NOT EXISTS) */

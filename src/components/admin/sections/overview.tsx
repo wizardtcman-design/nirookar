@@ -8,9 +8,12 @@ import {
   ClipboardList,
   HardHat,
   MessageSquare,
+  Package,
   PackageOpen,
   RefreshCw,
   Rocket,
+  ShoppingBag,
+  Store,
   TrendingDown,
   TrendingUp,
   UsersRound,
@@ -43,8 +46,9 @@ import { cn } from "@/lib/utils";
  *
  *  - KPI Cards ردیف اول: نصب کل / کاربران کل / فعال امروز (DAU) / درآمد کل (سندباکس) با growth
  *  - ردیف دوم: سفارش‌های فعال / گفتگوهای امروز / آگهی‌های باز
- *  - ردیف سوم: نمودار خطی روند (metric انتخابی) + نمودار ستونی ترکیب نقش‌ها
- *  - ردیف چهارم: جدول ۱۰ رویداد آخر از Telemetry
+ *  - ردیف سوم (بیلد 022): محصول فعال / سفارش محصول ۲۴ ساعت / فروشگاه دارای محصول
+ *  - ردیف چهارم: نمودار خطی روند (metric انتخابی) + نمودار ستونی ترکیب نقش‌ها
+ *  - ردیف پنجم: جدول ۱۰ رویداد آخر از Telemetry
  *  - انتخاب بازه زمانی + auto-refresh هر ۶۰ ثانیه با toggle
  *  - صادقانه: هر عددی که داده ندارد 0 نشان داده می‌شود با tooltip «داده‌ای برای این بازه ثبت نشده»
  */
@@ -316,6 +320,34 @@ export function OverviewSection() {
         <KpiCard icon={ClipboardList} label="سفارش‌های فعال" value={toPersianDigits(Math.max(0, activeOrders))} growth={stats.engagement.ordersGrowth} tone="navy" />
         <KpiCard icon={MessageSquare} label="گفتگوهای امروز" value={toPersianDigits(stats.engagement.chatsToday)} growth={null} tooltip={`کل گفتگوها: ${toPersianDigits(stats.engagement.totalChats)}`} tone="teal" />
         <KpiCard icon={PackageOpen} label="آگهی‌های باز مشتریان" value={toPersianDigits(stats.engagement.openPosts)} growth={null} tooltip={`کل آگهی‌ها: ${toPersianDigits(stats.engagement.totalPosts)}`} tone="amber" />
+      </div>
+
+      {/* ردیف سوم — بیلد 022: بازار محصولات (market از همان endpoint آمار داشبورد) */}
+      <div className="grid gap-4 sm:grid-cols-3">
+        <KpiCard
+          icon={Package}
+          label="محصول فعال در پلتفرم"
+          value={toPersianDigits(data.market.activeProducts)}
+          growth={null}
+          tooltip="محصولات غیرحذف‌شده با وضعیت فعال — همه فروشگاه‌ها"
+          tone="teal"
+        />
+        <KpiCard
+          icon={ShoppingBag}
+          label="سفارش محصول در ۲۴ ساعت"
+          value={toPersianDigits(data.market.productOrders24h)}
+          growth={null}
+          tooltip="سفارش‌های orderType=PRODUCT در ۲۴ ساعت گذشته"
+          tone="emerald"
+        />
+        <KpiCard
+          icon={Store}
+          label="فروشگاه دارای محصول"
+          value={toPersianDigits(data.market.shopsWithProducts)}
+          growth={null}
+          tooltip="فروشگاه‌هایی که حداقل یک محصول فعال دارند"
+          tone="navy"
+        />
       </div>
 
       {/* ردیف سوم — نمودار روند + ترکیب نقش‌ها */}

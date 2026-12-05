@@ -563,14 +563,15 @@ export function isEscrowUnlocked(escrowStatus: string | null | undefined): boole
   return escrowStatus === "HELD" || escrowStatus === "RELEASED";
 }
 
-/** انواع نیت پرداخت */
-export const PAYMENT_INTENT_KINDS = ["VISIT_DEPOSIT", "FINAL_SETTLEMENT", "SUPPLEMENTARY"] as const;
+/** انواع نیت پرداخت — بیلد 022: PRODUCT_PAYMENT برای سفارش محصول */
+export const PAYMENT_INTENT_KINDS = ["VISIT_DEPOSIT", "FINAL_SETTLEMENT", "SUPPLEMENTARY", "PRODUCT_PAYMENT"] as const;
 export type PaymentIntentKind = (typeof PAYMENT_INTENT_KINDS)[number];
 
 export const PAYMENT_KIND_FA: Record<PaymentIntentKind, string> = {
   VISIT_DEPOSIT: "بیعانه بازدید حضوری",
   FINAL_SETTLEMENT: "پرداخت امانی سفارش",
   SUPPLEMENTARY: "فاکتور متمم",
+  PRODUCT_PAYMENT: "پرداخت امانی محصول",
 };
 
 /** وضعیت‌های نیت پرداخت */
@@ -622,10 +623,29 @@ export const NOTIFICATION_TYPES = [
   "CANCELLED_BY_INSTALLER",
   "ESCROW_REFUNDED",
   "CHAT_MESSAGE",
+  // ── بیلد 022 — بازار باسلامی ──
+  "ORDER_PRODUCT_PLACED",
+  "ORDER_PRODUCT_PAID",
+  "ORDER_PRODUCT_SHIPPED",
+  "ORDER_PRODUCT_DELIVERED",
+  "ORDER_PRODUCT_RETURN_REQUESTED",
+  "DISCOUNT_STARTED",
+  "PRODUCT_LOW_STOCK",
+  "PRODUCT_OUT_OF_STOCK",
+  "PRODUCT_STATUS_UPDATED",
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
 export const NOTIFICATION_TYPE_FA: Record<NotificationType, { emoji: string; title: string }> = {
+  ORDER_PRODUCT_PLACED: { emoji: "🛒", title: "سفارش محصول جدید" },
+  ORDER_PRODUCT_PAID: { emoji: "🔒", title: "پرداخت سفارش محصول انجام شد" },
+  ORDER_PRODUCT_SHIPPED: { emoji: "🚚", title: "سفارش شما ارسال شد" },
+  ORDER_PRODUCT_DELIVERED: { emoji: "📦", title: "سفارش تحویل شد" },
+  ORDER_PRODUCT_RETURN_REQUESTED: { emoji: "⚠️", title: "درخواست مرجوعی محصول" },
+  DISCOUNT_STARTED: { emoji: "🎁", title: "تخفیف جدید فعال شد" },
+  PRODUCT_LOW_STOCK: { emoji: "📉", title: "موجودی محصول رو به اتمام است" },
+  PRODUCT_OUT_OF_STOCK: { emoji: "❌", title: "موجودی محصول تمام شد" },
+  PRODUCT_STATUS_UPDATED: { emoji: "🔄", title: "وضعیت سفارش محصول به‌روز شد" },
   ESCROW_HELD: { emoji: "🔒", title: "پرداخت امانی انجام شد" },
   PHOTOS_BEFORE_UPLOADED: { emoji: "📸", title: "عکس‌های قبل از کار ثبت شد" },
   PHOTOS_AFTER_UPLOADED: { emoji: "🖼️", title: "عکس‌های پایان کار ثبت شد" },

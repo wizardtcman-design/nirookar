@@ -24,7 +24,9 @@ export type ViewId =
   | "panel-shop"
   | "admin"
   | "sandbox-payment"
-  | "warranty";
+  | "warranty"
+  | "cart"
+  | "product";
 
 const VIEW_ROUTES_BASE = {
   home: "#/",
@@ -38,6 +40,7 @@ const VIEW_ROUTES_BASE = {
   "panel-installer": "#/panel/installer",
   "panel-shop": "#/panel/shop",
   admin: "#/admin",
+  cart: "#/cart",
 } as const;
 
 const VIEW_ROUTES = VIEW_ROUTES_BASE as unknown as Record<ViewId, string>;
@@ -53,6 +56,8 @@ function parseHash(hash: string): ViewId {
   // بیلد 017 — زیرمسیرهای دارای پارامتر: درگاه پرداخت سندباکس و گواهی گارانتی
   if (route.startsWith("#/payments/sandbox/")) return "sandbox-payment";
   if (route.startsWith("#/warranty/")) return "warranty";
+  // بیلد 022 — بازار باسلامی: صفحه سبد خرید و جزئیات محصول (#/products/{shopId}/{productId})
+  if (route.startsWith("#/products/")) return "product";
   return ROUTE_TO_VIEW.get(route) ?? "home";
 }
 

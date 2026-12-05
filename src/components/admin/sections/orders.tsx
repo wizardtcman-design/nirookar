@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, Filter, Loader2, RefreshCw, X } from "lucide-react";
+import { Eye, Filter, Loader2, Package, RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import {
@@ -45,6 +45,7 @@ import {
 import { ordersApi } from "@/services/orders-api";
 import { cn } from "@/lib/utils";
 import type {
+  AdminProductItemData,
   EscrowHoldData,
   ObjectionData,
   OrderCardData,
@@ -53,12 +54,13 @@ import type {
   SupplementaryInvoiceData,
 } from "@/types/orders";
 
-/** جزئیات کامل ادمین = order + بخش‌های بیلد 017 */
+/** جزئیات کامل ادمین = order + بخش‌های بیلد 017 + اقلام محصول بیلد 022 */
 interface AdminOrderDetailData extends OrderDetailData {
   payments: PaymentRowData[];
   supplementaryInvoices: SupplementaryInvoiceData[];
   objections: ObjectionData[];
   escrowHold: EscrowHoldData | null;
+  productItems: AdminProductItemData[];
 }
 
 /**
@@ -80,6 +82,8 @@ interface AdminOrdersFilters {
   /** بیلد 017 — وضعیت امانی + فیلتر اعتراض باز */
   escrowStatus: OrderEscrowStatus | "";
   hasOpenObjection: boolean;
+  /** بیلد 022 — نوع سفارش: خدمت / محصول */
+  type: "SERVICE" | "PRODUCT" | "";
 }
 
 const EMPTY_FILTERS: AdminOrdersFilters = {
@@ -91,6 +95,7 @@ const EMPTY_FILTERS: AdminOrdersFilters = {
   priorityStatus: "",
   escrowStatus: "",
   hasOpenObjection: false,
+  type: "",
 };
 
 const COUNT_LABEL_FA: Record<string, string> = {
@@ -129,6 +134,7 @@ export function OrdersSection() {
         priorityStatus: current.priorityStatus,
         escrowStatus: current.escrowStatus,
         hasOpenObjection: current.hasOpenObjection,
+        type: current.type,
       });
       setOrders(result.orders);
       setCounts(result.counts);
@@ -156,6 +162,7 @@ export function OrdersSection() {
         supplementaryInvoices: result.supplementaryInvoices ?? [],
         objections: result.objections ?? [],
         escrowHold: result.escrowHold ?? null,
+        productItems: result.productItems ?? [],
       });
     } catch (error) {
       setDetailError(error instanceof Error ? error.message : "خطا در دریافت جزئیات سفارش");
@@ -286,6 +293,20 @@ export function OrdersSection() {
               ))}
             </select>
           </div>
+          {/* بیلد 022 — فیلتر نوع سفارش */}
+          <div>
+            <label htmlFor="f-type" className="text-[11.5px] font-bold text-slate-500">نوع سفارش</label>
+            <select
+              id="f-type"
+              value={filters.type}
+              onChange={(event) => setFilters((previous) => ({ ...previous, type: event.target.value as AdminOrdersFilters["type"] }))}
+              className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-[12.5px] outline-none focus:border-brand-teal"
+            >
+              <option value="">همه سفارش‌ها</option>
+              <option value="SERVICE">🔧 خدمات</option>
+              <option value="PRODUCT">🛒 محصولات</option>
+            </select>
+          </div>
         </div>
         {/* بیلد 017 — فیلتر اعتراض باز */}
         <label className="mt-3 inline-flex cursor-pointer items-center gap-2 text-[12.5px] font-bold text-slate-600">
@@ -368,7 +389,19 @@ export function OrdersSection() {
                   <TableRow key={order.id}>
                     <TableCell dir="ltr" className="text-xs font-bold text-brand-teal-dark">{order.orderNumber}</TableCell>
                     <TableCell className="text-[13px]">{order.customerName ?? "—"}</TableCell>
-                    <TableCell className="text-[13px] font-bold text-brand-navy">{getTradeLabel(order.tradeCode)}</TableCell>
+                    <TableCell className="text-[13px]">
+                      <span
+                        className={cn(
+                          "inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-extrabold",
+                          order.orderType === "PRODUCT"
+                            ? "border-violet-200 bg-violet-50 text-violet-700"
+                            : "border-teal-200 bg-teal-50 text-teal-700",
+                        )}
+                      >
+                        {order.orderType === "PRODUCT" ? "🛒 محصول" : "🔧 خدمت"}
+                      </span>
+                      {order.orderType !== "PRODUCT" ? <span className="mr-1.5 font-bold text-brand-navy">{getTradeLabel(order.tradeCode ?? "")}</span> : null}
+                    </TableCell>
                     <TableCell className="text-[13px]">{order.installerName ?? "—"}</TableCell>
                     <TableCell><OrderMethodBadge method={order.pricingMethod} /></TableCell>
                     <TableCell className="whitespace-nowrap text-xs">
@@ -434,6 +467,16 @@ export function OrdersSection() {
           ) : detail ? (
             <div className="mt-1 space-y-4">
               <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={cn(
+                    "inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-extrabold",
+                    detail.orderType === "PRODUCT"
+                      ? "border-violet-200 bg-violet-50 text-violet-700"
+                      : "border-teal-200 bg-teal-50 text-teal-700",
+                  )}
+                >
+                  {detail.orderType === "PRODUCT" ? "🛒 سفارش محصول" : "🔧 سفارش خدمت"}
+                </span>
                 <OrderStatusBadge status={detail.status} />
                 <OrderEscrowBadge status={detail.escrowStatus} />
                 <OrderMethodBadge method={detail.pricingMethod} />
@@ -492,6 +535,59 @@ export function OrdersSection() {
                 <span className="font-bold text-slate-600">تاریخ ثبت</span>
                 <span className="text-left font-extrabold text-brand-navy">{formatJalaliDateTime(detail.createdAt)}</span>
               </div>
+
+              {/* ── بیلد 022 — ارسال مرسوله + اقلام سفارش محصول ── */}
+              {detail.orderType === "PRODUCT" ? (
+                <section className="space-y-3 rounded-2xl border border-violet-200 bg-violet-50/50 p-4" aria-label="اقلام و ارسال سفارش محصول">
+                  <h3 className="text-[13px] font-black text-brand-navy">🛒 اقلام سفارش محصول ({toPersianDigits(detail.productItems.length)})</h3>
+                  {detail.productItems.length === 0 ? (
+                    <p className="rounded-xl bg-white p-3 text-[11.5px] text-slate-500">قلمی برای این سفارش ثبت نشده است.</p>
+                  ) : (
+                    <ul className="space-y-2">
+                      {detail.productItems.map((item) => (
+                        <li key={item.id} className="rounded-xl border border-slate-200 bg-white p-3 text-[12px]">
+                          <div className="flex items-center gap-2.5">
+                            {item.productPhoto ? (
+                               
+                              <img src={item.productPhoto} alt={item.productTitle} className="size-11 shrink-0 rounded-lg border border-slate-200 object-cover" loading="lazy" />
+                            ) : (
+                              <span className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-400">
+                                <Package className="size-4" aria-hidden="true" />
+                              </span>
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate font-extrabold text-brand-navy">{item.productTitle}</p>
+                              <p className="mt-0.5 text-[10.5px] text-slate-500">
+                                {toPersianDigits(item.quantity)} × {formatToman(item.unitPriceAfterDiscount)}
+                                {item.unitPriceAfterDiscount < item.unitPrice ? (
+                                  <span className="mr-1.5 line-through">{formatToman(item.unitPrice)}</span>
+                                ) : null}
+                              </p>
+                            </div>
+                            <span className="shrink-0 text-[12.5px] font-black text-brand-teal-dark">{formatToman(item.lineTotal)}</span>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {detail.shippingAddress || detail.shippingPhone || detail.trackingNumber || detail.shippingNotes ? (
+                    <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-white p-3 text-[12px]">
+                      <span className="font-bold text-slate-600">آدرس ارسال</span>
+                      <span className="text-left font-extrabold text-brand-navy" dir="auto">{detail.shippingAddress ?? "—"}</span>
+                      <span className="font-bold text-slate-600">شماره گیرنده</span>
+                      <span className="text-left font-extrabold text-brand-navy" dir="ltr">{detail.shippingPhone ?? "—"}</span>
+                      {detail.shippingNotes ? (
+                        <>
+                          <span className="font-bold text-slate-600">توضیح ارسال</span>
+                          <span className="text-left font-extrabold text-brand-navy" dir="auto">{detail.shippingNotes}</span>
+                        </>
+                      ) : null}
+                      <span className="font-bold text-slate-600">کد رهگیری</span>
+                      <span className="text-left font-extrabold text-brand-navy" dir="ltr">{detail.trackingNumber ?? "—"}</span>
+                    </div>
+                  ) : null}
+                </section>
+              ) : null}
 
               {detail.payload ? (
                 <section className="space-y-2 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">

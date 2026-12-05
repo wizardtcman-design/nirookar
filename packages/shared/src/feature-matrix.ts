@@ -635,13 +635,13 @@ export const FEATURE_MATRIX: readonly FeatureMatrixRow[] = [
   },
   {
     id: "shop-products-cart",
-    feature: "محصولات فروشگاه + سبد خرید، تخفیف و مدیریت موجودی (مشابه باسلام)",
-    mobile: "no",
-    web: "no",
+    feature: "پنل فروشگاه باسلامی — محصولات + مدیریت موجودی (فشرده‌ساز ۲۰۰KB) + تخفیف (خودکار و کوپن) + سبد خرید و چک‌اوت مشتری + سفارش محصول با پرداخت امانی Sandbox + ویترین عمومی + مدیریت سفارش فروشگاه",
+    mobile: "yes",
+    web: "yes",
     phase: "۲",
-    status: "planned",
+    status: "done",
     needsBackend: true,
-    note: "🚧 در بیلد ۰۲۲ فعال می‌شود — بیلد ۰۲۰ فقط پروفایل سبک با بنر صادقانه نمایش می‌دهد",
+    note: "✅ بیلد 022 (نسخه 0.1.12): بازار کامل با پنل فروشگاه، موتور تخفیف «بهترین تخفیف — بدون جمع»، سبد گروه‌بندی فروشگاه، چک‌اوت امانی سندباکس، ویترین عمومی با FTS5 و تایم‌لاین ارسال با شماره پیگیری — داوری مرجوعی 🚧 بیلد 024 و درگاه واقعی 🚧 بیلد 023",
   },
   {
     id: "unified-wallet",
@@ -655,13 +655,13 @@ export const FEATURE_MATRIX: readonly FeatureMatrixRow[] = [
   },
   {
     id: "arbitration-rating",
-    feature: "داوری و امتیازدهی عملیاتی (رسیدگی اعتراض و جبران خسارت)",
+    feature: "داوری و امتیازدهی عملیاتی (رسیدگی اعتراض و جبران خسارت + مرجوعی محصول)",
     mobile: "no",
     web: "no",
     phase: "۲",
     status: "planned",
     needsBackend: true,
-    note: "🚧 در بیلد ۰۲۴ فعال می‌شود — مدل Objection از بیلد ۰۱۷ آماده است",
+    note: "🚧 در بیلد ۰۲۴ فعال می‌شود — مدل Objection از بیلد ۰۱۷ + مرجوعی PRODUCT_RETURN بیلد ۰۲۲ آماده است",
   },
   {
     id: "bnpl",
@@ -681,7 +681,7 @@ export const FEATURE_MATRIX: readonly FeatureMatrixRow[] = [
     phase: "۳",
     status: "backend",
     needsBackend: true,
-    note: "✅ بیلد 017: پرداخت امانی سندباکس + فاکتور متمم انجام شد — 🚧 اتصال درگاه واقعی (زارین‌پال/آیدی‌پی/نکست‌پی با Credentials) و تسویه شبا در بیلد ۰۲۱ (کیف پول یکپارچه)",
+    note: "✅ بیلد 017: پرداخت امانی سندباکس + فاکتور متمم + ✅ بیلد 022: پرداخت امانی سفارش محصول (PRODUCT_PAYMENT) — 🚧 اتصال درگاه واقعی (زارین‌پال/آیدی‌پی/نکست‌پی با Credentials) و تسویه شبا در بیلد ۰۲۳ (کیف پول یکپارچه)",
   },
   {
     id: "commission",
@@ -954,4 +954,30 @@ export const BUILD021_TELEMETRY_ADMIN_DONE: readonly string[] = [
   "خروجی CSV (بخش ۹): /api/admin/users/export (۹ ستون با BOM UTF-8 سازگار اکسل فارسی) + /api/admin/broadcasts/export (گزارش کامل با نرخ باز شدن) — دکمه‌های دانلود در هر دو بخش پنل وب",
   "صادقانه (بخش ۶): هر عدد بدون داده = 0 با tooltip «داده‌ای برای این بازه ثبت نشده»؛ مخاطب صفر اعلان → بنر قرمز «⛔ این اعلان به هیچ‌کس ارسال نشد» در لیست و جزئیات و فرم؛ growth دوره قبل بدون داده = «—»؛ هیچ عدد ساختگی در هیچ صفحه",
   "بدون وابستگی جدید (deviceId یکتا از UUID پایدار AsyncStorage — معیار DeviceInstall؛ نمودارها: recharts وب / View خالص موبایل برای حجم APK هدف ~۲۱MB)؛ versionCode اندروید: ۴۴ + نسخه 0.1.11 — بیلد 021",
+];
+
+/**
+ * اقلام گام ۹چ — بیلد 022 (دستور مالک):
+ * پنل فروشگاه کامل باسلامی + مدیریت محصولات + سیستم تخفیف + سبد خرید مشتری +
+ * چک‌اوت و سفارش محصول با پرداخت امانی Sandbox + ویترین عمومی محصولات +
+ * مدیریت سفارش فروشگاه (بازار — بیلد 023 درگاه واقعی، بیلد 024 داوری).
+ */
+export const BUILD022_SHOP_MARKET_DONE: readonly string[] = [
+  "مدل داده بازار در Prisma: توسعه Order با orderType SERVICE|PRODUCT + فیلدهای ارسال (shippingAddress/Phone/Notes + trackingNumber + shippedAt/deliveredAt + productSubtotal/Shipping/Discount/Total + internalNote یادداشت داخلی فروشگاه) + tradeCode nullable در PRODUCT؛ مدل Product (قیمت/موجودی/SKU یونیک فروشگاه/photos JSON فشرده‌ساز ۲۰۰KB/categoryCode رجیستری/tags/isFeatured با سقف تنظیمات/viewsCount/salesCount/حذف نرم) + Discount (PERCENTAGE|FIXED، خودکار یا کوپن با کد لاتین A-Z0-9 حداکثر ۱۶، appliesTo ALL|SELECTED، minSpend، maxUses/usedCount فقط پس از پرداخت، بازه زمانی شمسی) + CartItem یکتای (مشتری،محصول) با جمع quantity + OrderItem اسنپ‌شات کامل قیمت (تغییر قیمت محصول هرگز سفارش قبلی را عوض نمی‌کند) + EscrowHold.orderType=PRODUCT با snapshot کارمزد فروشگاه (shopRevenueModel) و installerId=null",
+  "موتور تخفیف مشترک packages/shared/src/discount-engine.ts: computeBestDiscount با قانون طلایی «فقط بهترین تخفیف روی هر محصول — هرگز جمع نمی‌شوند» + فیلتر فعال/بازه/سهمیه + کوپن فقط با کد معتبر + minSpend روی subtotal فروشگاه + خروجی appliedDiscounts/subtotal/discountTotal/finalSubtotal؛ اعتبارسنجی فرم محصول و تخفیف مشترک سرور/کلاینت (validateProductForm / validateDiscountForm / generateCouponCode)",
+  "API پنل فروشگاه: GET/POST /api/shop/products (فیلتر q/دسته/وضعیت/موجودی + sort پرفروش و کم‌موجودی + ۶ شمارنده KPI) + GET/PATCH/DELETE /api/shop/products/[id] (حذف نرم با ممنوعِ «محصول در سفارش فعال» و پاک‌سازی خودکار از سبدها) + toggle-active با چک سقف maxActivePerShop + bulk (فعال/غیرفعال/حذف/تغییر دسته گروهی) + POST /api/shop/products/photo (multipart یا dataURL فشرده‌ساز؛ سقف settings.product.maxPhotoSizeKb؛ ذخیره public/uploads/products/{shopId}/؛ rate-limit ۲۰ آپلود در دقیقه) + Audit همه تغییرها — RBAC نقش SHOP + owner check + ممنوع ساخت برای فروشگاه غیرACTIVE",
+  "API تخفیف‌ها: GET/POST /api/shop/discounts (فیلتر active/scheduled/expired + ۳ کارت شمارنده) + GET/PATCH/DELETE [id] + toggle-active — یونیک بودن کد کوپن در فروشگاه + تعلق همه productIds به همین فروشگاه + حذف تخفیف فعال با اثر فوری ویترین در Audit",
+  "API سفارش‌های فروشگاه: GET /api/shop/orders (تب جدید/آماده‌سازی/ارسال‌شده/تحویل‌شده/لغو + جستجو + بازه تاریخ) + GET [id] جزئیات با قانون ضد زد و بند «آدرس و شماره گیرنده فقط پس از escrowStatus=HELD — حتی در JSON خطا» + POST [id]/status با انتقال‌های مجاز (PAID→PREPARING→SHIPPED با شماره پیگیری اجباری→DELIVERED) + internalNote + POST [id]/cancel با دلیل (برگرداندن موجودی رزرو، کوچک‌کردن usedCount، بازگشت امانی سندباکس، اعلان مشتری) + lazy cron سفارش‌های پرداخت‌نشده منقضی (لغو + آزادسازی موجودی)",
+  "داشبورد خانه فروشگاه GET /api/shop/dashboard: KPI محصولات فعال/سفارش‌های جدید/درآمد ماه/موجودی کم + آخرین ۵ سفارش + محصولات در حال اتمام + تخفیف‌های فعال — همه اعداد واقعی DB",
+  "API مشتری: GET /api/shops/[id] توسعه با productsTotal/featuredProducts/categoriesUsed/activeDiscounts + GET /api/shops/[id]/products (جستجوی داخلی + فیلتر دسته + ۵ sort + Cache-Control stale-while-revalidate) + GET /api/shops/[id]/products/[productId] (گالری + بهترین تخفیف خودکار از موتور مشترک + فروشنده با روزشمار + مشابه‌ها حداکثر ۶ + BNPL از تنظیمات + شمارنده بازدید aggregate batch هر ۶۰ ثانیه) + GET /api/cart سبد گروه‌بندی فروشگاه با تخفیف لحظه‌ای + POST /api/cart/items (جمع quantity تکراری + سقف maxQuantityPerItem/maxItems + موجودی) + PATCH/DELETE قلم + DELETE سبد + GET /api/cart/count برای Badge هدر + POST /api/cart/apply-coupon",
+  "چک‌اوت POST /api/orders با type=PRODUCT: تراکنش اتمی با بازچک موجودی و اعتبار تخفیف داخل $transaction (قانون Race Condition — پیام «تخفیف [عنوان] منقضی شده — مبلغ به‌روزرسانی شد») + کاهش stock + افزایش usedCount سهمیه‌دارها + OrderItem اسنپ‌شات + پاک‌سازی CartItemهای همان فروشگاه + هزینه ارسال از تنظیمات (رایگان بالای shipping.freeMinSpend) + BNPL توغلی در بازه + نیت پرداخت PRODUCT_PAYMENT سندباکس با redirectUrl در پاسخ",
+  "پرداخت امانی محصول — اتصال کامل به چرخه بیلد 017: POST /api/payments/intents برای سفارش PENDING_PAYMENT با kind جدید PRODUCT_PAYMENT + در callback: EscrowHold با orderType=PRODUCT و snapshot کارمزد (shopRevenueModel: PRODUCT_COMMISSION پیش‌فرض ۱۰٪ / FREE / SUBSCRIPTION — بدون هاردکد) + Order PAID + اعلان‌های دوطرفه؛ سفارش مشتری POST /api/orders/[id]/approve توسعه برای PRODUCT (تأیید از DELIVERED/AWAITING) با آزادسازی به فروشگاه + ردیف WalletLedger درآمد فروشگاه + salesCount محصولات؛ تایم‌لاین خودکار computed-on-read: SHIPPED + deliveryWindowHours → تحویل خودکار → مهلت تأیید → COMPLETED خودکار؛ مرجوعی POST /api/orders/[id]/object با objectionType=PRODUCT_RETURN تا returnWindowHours و توقف تأیید خودکار — داوری بیلد 024",
+  "FTS5 محصولات: جدول مجازی product_search (title/description/tagsTitles با tokenize unicode61 حذف اعراب) + بازسازی کامل در rebuildSearchIndexes (فقط فعال فروشگاه ACTIVE) + refreshProductRow/deleteProductRow در همه CRUD + GET /api/search گسترش با type=products و گروه محصولات در all/blended (وزن products در blendingWeights از تنظیمات) + productCount واقعی کارت فروشگاه‌ها + تب جدید «🛍️ محصولات» صفحه کشف",
+  "UI فروشگاه وب: ۴ تب جدید پنل — داشبورد با KPI و دسترسی سریع + «🛍️ محصولات من» (KPI ۴گانه + فیلتر بار + گرید کارت عکس‌دار با Badge تخفیف/موجودی + toggle + منو ⋯ ویرایش/تخفیف/حذف + عملیات گروهی) + فرم چندمرحله‌ای محصول (اطلاعات پایه → قیمت/موجودی → عکس‌ها با فشرده‌ساز ۲۰۰KB و نمایش حجم → پیش‌نمایش زنده) + «🎁 تخفیف‌ها» (۳ کارت + فرم کامل با multi-select محصولات و جستجو، کد با دکمه تولید 🎲، بازه شمسی، پیش‌نمایش «روی X محصول — میانگین قیمت جدید Y تومان») + «📦 سفارش‌های فروشگاه» (تب‌ها + جزئیات با Timeline و دکمه‌های اقدام و مودال ارسال با شماره پیگیری و لغو با دلیل و یادداشت داخلی)",
+  "UI مشتری وب: ویترین فروشگاه با گرید محصولات و فیلتر چیپ دسته و جستجوی داخلی و سورت و بخش ویژه‌ها + صفحه محصول با گالری lightbox + قیمت خط‌خورده و «🎁 ذخیره X تومان» + انتخابگر تعداد + افزودن به سبد + گفتگو با فروشگاه (چت ۰۱۸) + آیکون سبد با Badge در هدر مشتری + صفحه سبد گروه‌بندی فروشگاه با تخفیف و کوپن و هزینه ارسال از تنظیمات + چک‌اوت سه‌مرحله‌ای (آدرس → تأیید → پرداخت سندباکس) با بنر «🔒 مبلغ در حساب امانی نگه داشته می‌شود» + پیگیری سفارش محصول با Timeline و شماره پیگیری و دکمه‌های «✅ دریافت کردم» و «⚠️ مرجوعی» با تایمر",
+  "UI ادمین وب: تب «🛍️ محصولات» مشاهده جهانی با فیلتر فروشگاه/دسته/وضعیت/موجودی + غیرفعال‌سازی ادمین ارشد با دلیل + آمار داشبورد «X محصول فعال / Y سفارش محصول ۲۴ ساعت / Z فروشگاه دارای محصول» + فیلتر type=PRODUCT سفارش‌ها؛ مجوزهای RBAC جدید products.view / products.manage با ماتریس نقش‌ها",
+  "اعلان‌های بازار: ORDER_PRODUCT_PLACED / ORDER_PRODUCT_PAID / ORDER_PRODUCT_SHIPPED / ORDER_PRODUCT_DELIVERED / ORDER_PRODUCT_RETURN_REQUESTED / PRODUCT_LOW_STOCK / PRODUCT_OUT_OF_STOCK (فقط گذر از آستانه — ضد اسپم) / DISCOUNT_STARTED / PRODUCT_STATUS_UPDATED با برچسب فارسی مشترک — همه از NOTIFICATION_TYPE_FA رجیستری مشترک",
+  "تنظیمات جدید PlatformSettings (صفر هاردکد — کارت «🛍️ محصولات و بازار» پنل ادمین): product.maxPhotosPerProduct (۵) / maxPhotoSizeKb (۲۰۰ سقف ۵۰۰) / featuredMaxPerShop (۶) / maxActivePerShop (۵۰۰) / lowStockThreshold (۵) / maxDiscountPercent (۹۰) / deliveryWindowHours (۷۲) / returnWindowHours (۴۸) + cart.maxQuantityPerItem (۲۰) / maxItems (۵۰) / expiryDays (۳۰ با پاک‌سازی lazy) + shipping.defaultCost (۵۰٬۰۰۰) / freeMinSpend (۵۰۰٬۰۰۰) + shopRevenueModel.mode (PRODUCT_COMMISSION/FREE/SUBSCRIPTION با percent ۱۰) — همه با clamp مشترک و ویرایش زنده",
+  "موبایل هم‌ساخت ۱۰۰٪ (قانون طلایی): نوار پایین فروشگاه ۴ آیتم (خانه/محصولات/سفارش‌ها/پروفایل) + صفحه محصولات با KPI و گرید + فرم محصول ۴ مرحله‌ای با دوربین/گالری و فشرده‌ساز ۲۰۰KB + صفحه تخفیف‌ها + سفارش‌های فروشگاه با جزئیات و اقدام‌ها + ویترین محصولات فروشگاه + صفحه محصول با گالری و افزودن به سبد + سبد گروه‌بندی + چک‌اوت + پیگیری؛ نوار پایین مشتری ۵ آیتم با 🛒 سبد؛ expo-image و pull-to-refresh و Linking.openURL — placeholder صادقانه فقط برای داوری (۰۲۴) و درگاه واقعی (۰۲۳)",
+  "ماتریس امکانات به‌روز: «پنل فروشگاه باسلامی» ✅ + «مدیریت محصولات + فشرده‌سازی ۲۰۰KB» ✅ + «سیستم تخفیف (خودکار + کوپن)» ✅ + «سبد خرید + چک‌اوت» ✅ + «سفارش محصول با پرداخت امانی Sandbox» ✅ + «ویترین عمومی محصولات» ✅ + «مدیریت سفارش فروشگاه» ✅ + «گفتگوی محصول (چت)» ✅ + «کیف پول ۳ نقش + درگاه واقعی» 🚧 بیلد 023 + «داوری و امتیاز محصول» 🚧 بیلد 024؛ نسخه 0.1.12 + versionCode اندروید ۴۵",
 ];

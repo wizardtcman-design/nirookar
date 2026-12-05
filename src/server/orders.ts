@@ -114,7 +114,8 @@ export const ORDER_PHONE_LOCK_FA = "🔒 شماره تماس پس از پردا�
 export interface OrderCardView {
   id: string;
   orderNumber: string;
-  tradeCode: string;
+  /** بیلد 022: سفارش محصول شغل ندارد */
+  tradeCode: string | null;
   tradeLabel: string;
   pricingMethod: OrderPricingMethod;
   status: OrderStatus;
@@ -156,12 +157,17 @@ export interface OrderCardView {
   /** شیفت رزروشده سفارش — برچسب کامل فارسی */
   scheduledSlotLabel: string | null;
   scheduledSlotId: string | null;
+
+  /* ── بیلد 022 — نوع سفارش ── */
+  /** SERVICE (خدمت نصاب) | PRODUCT (سفارش محصول فروشگاه) */
+  orderType: "SERVICE" | "PRODUCT";
 }
 
 interface OrderRowInput {
   id: string;
   orderNumber: string;
-  tradeCode: string;
+  /** بیلد 022: در سفارش محصول خالی است */
+  tradeCode: string | null;
   pricingMethod: string;
   status: string;
   estimatedAmount: number | null;
@@ -181,6 +187,12 @@ interface OrderRowInput {
   installer?: { displayName: string | null; fullName?: string | null; phone?: string | null } | null;
   /* ── بیلد 017 — امانی ── */
   escrowStatus?: string | null;
+  /* ── بیلد 022 — نوع سفارش و ارسال مرسوله (همه اختیاری تا مسیرهای قدیمی نشکنند) ── */
+  orderType?: string | null;
+  shippingAddress?: string | null;
+  shippingPhone?: string | null;
+  shippingNotes?: string | null;
+  trackingNumber?: string | null;
 }
 
 /** سریال‌سازی کارت — نقش بیننده قفل‌ها را تعیین می‌کند */
@@ -196,7 +208,7 @@ export function serializeOrderCard(
     id: order.id,
     orderNumber: order.orderNumber,
     tradeCode: order.tradeCode,
-    tradeLabel: getTradeLabel(order.tradeCode),
+    tradeLabel: getTradeLabel(order.tradeCode ?? ""),
     pricingMethod: ORDER_PRICING_METHODS_SAFE.has(method) ? method : "CALCULATOR",
     status: (order.status as OrderStatus) ?? "AWAITING_INSTALLER",
     estimatedAmount: order.estimatedAmount,
@@ -228,6 +240,9 @@ export function serializeOrderCard(
     referringShopId: order.referringShopId ?? null,
     scheduledSlotLabel: order.scheduledSlot ? slotLabelFA(order.scheduledSlot.date, order.scheduledSlot.startTime, order.scheduledSlot.endTime) : null,
     scheduledSlotId: order.scheduledSlotId ?? null,
+
+    /* ── بیلد 022 — نوع سفارش (پیش‌فرض SERVICE برای ردیف‌های قدیمی) ── */
+    orderType: order.orderType === "PRODUCT" ? "PRODUCT" : "SERVICE",
   };
 }
 
@@ -356,6 +371,13 @@ export function serializeOrderDetail(
     photosAfterUploadedAt: string | null;
     warranty: { months: number; issuedAt: string; serial: string } | null;
   };
+  /* ── بیلد 022 — ارسال مرسوله (فقط سفارش PRODUCT) ── */
+  /** آدرس ارسال — ادمین/مشتری بدون قفل؛ نصاب تا پرداخت رشته قفل صادقانه */
+  shippingAddress: string | null;
+  shippingPhone: string | null;
+  shippingNotes: string | null;
+  /** شماره پیگیری مرسوله — در انتقال PREPARING→SHIPPED اجباری می‌شود */
+  trackingNumber: string | null;
 } {
   const card = serializeOrderCard(order, viewer);
   const parsed = parseOrderPayload(order.pricingPayload);
@@ -396,6 +418,21 @@ export function serializeOrderDetail(
     customerAddress,
     customerPhone,
     timeline: readOrderTimeline(order.events),
+    /* ── بیلد 022 — ارسال مرسوله: ادمین/مشتری بدون قفل؛ نصاب تا پرداخت امانی رشته قفل ── */
+    shippingAddress:
+      card.orderType === "PRODUCT"
+        ? viewer === "installer" && !unlocked
+          ? ORDER_ADDRESS_LOCK_FA
+          : (order.shippingAddress ?? null)
+        : null,
+    shippingPhone:
+      card.orderType === "PRODUCT"
+        ? viewer === "installer" && !unlocked
+          ? ORDER_PHONE_LOCK_FA
+          : (order.shippingPhone ?? null)
+        : null,
+    shippingNotes: card.orderType === "PRODUCT" ? (order.shippingNotes ?? null) : null,
+    trackingNumber: card.orderType === "PRODUCT" ? (order.trackingNumber ?? null) : null,
     escrowExtras: {
       status: card.escrowStatus,
       unlocked,

@@ -29,3 +29,5 @@ export * from "./search-indexer";
 export * from "./customer-posts";
 export * from "./telemetry";
 export * from "./broadcast-core";
+export * from "./shop-products";
+export * from "./discount-engine";

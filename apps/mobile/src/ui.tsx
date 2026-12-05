@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter, type Router } from "expo-router";
-import { useState, type ReactNode } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -11,6 +11,7 @@ import {
   Text,
   TextInput,
   View,
+  type RefreshControlProps,
   type TextInputProps,
   type ViewStyle,
 } from "react-native";
@@ -269,7 +270,10 @@ export type MainTabId =
   | "panel-orders"
   | "panel-calendar"
   | "panel-installers"
-  | "panel-requests";
+  | "panel-requests"
+  // بیلد ۰۲۲ — بازار باسلامی: سبد خرید مشتری + محصولات/سفارش‌های فروشگاه
+  | "panel-cart"
+  | "panel-products";
 
 const NAV_HEIGHT = 64;
 
@@ -282,13 +286,16 @@ interface RoleTabDefinition {
   panelTab?: string;
 }
 
-/* بیلد ۰۲۰ — تب‌های نقش‌محور نوار پایین (دستور مالک، بخش ۸):
-   مشتری: خانه / 📢 آگهی‌ها / 💬 گفتگوها / 👤 پروفایل
+/* بیلد ۰۲۲ — تب‌های نقش‌محور نوار پایین (هم‌تراز با ویترین بازار):
+   مشتری: خانه / 🔍 کشف / 🛒 سبد / 💬 گفتگوها / 👤 پروفایل
+     — آگهی‌ها، ویترین، منتخب‌ها و سفارش‌ها از تب «پروفایل» در پنل در دسترس‌اند
    نصاب: خانه / 🔧 کارتابل / 📅 تقویم / 👤 پروفایل
-   فروشگاه: خانه / 👥 نصاب‌ها / 📩 درخواست‌ها / 👤 پروفایل */
+   فروشگاه: خانه / 🛍️ محصولات / 📦 سفارش‌ها / 👤 پروفایل
+     — نصاب‌ها، درخواست‌ها، ویترین، چت و کیف پول از تب «پروفایل» در دسترس‌اند */
 const ROLE_BOTTOM_TABS: Readonly<Record<"customer" | "installer" | "shop", readonly RoleTabDefinition[]>> = {
   customer: [
-    { id: "panel-posts", label: "آگهی‌ها", icon: "megaphone", panelTab: "posts" },
+    { id: "panel-discover", label: "کشف", icon: "compass", panelTab: "discover" },
+    { id: "panel-cart", label: "سبد", icon: "cart", panelTab: "cart" },
     { id: "panel-chat", label: "گفتگوها", icon: "chatbubbles", panelTab: "chat" },
     { id: "panel-profile", label: "پروفایل من", icon: "person", panelTab: "profile" },
   ],
@@ -298,8 +305,8 @@ const ROLE_BOTTOM_TABS: Readonly<Record<"customer" | "installer" | "shop", reado
     { id: "panel-profile", label: "پروفایل", icon: "person", panelTab: "profile" },
   ],
   shop: [
-    { id: "panel-installers", label: "نصاب‌ها", icon: "people", panelTab: "installers" },
-    { id: "panel-requests", label: "درخواست‌ها", icon: "mail", panelTab: "requests" },
+    { id: "panel-products", label: "محصولات", icon: "cube", panelTab: "products" },
+    { id: "panel-orders", label: "سفارش‌ها", icon: "cube-outline", panelTab: "orders" },
     { id: "panel-profile", label: "پروفایل", icon: "person", panelTab: "profile" },
   ],
 };
@@ -403,10 +410,12 @@ interface AppShellProps {
   title?: string;
   /** حالت بدون اسکرول (برای صفحات فرم کوتاه هم قابل استفاده است) */
   keyboardAvoid?: boolean;
+  /** بیلد ۰۲۲ — RefreshControl اختیاری برای Pull-to-refresh پنل‌ها (الگوی استاندارد RN) */
+  refreshControl?: ReactElement<RefreshControlProps>;
   children: ReactNode;
 }
 
-export function AppShell({ active, title, keyboardAvoid = false, children }: AppShellProps) {
+export function AppShell({ active, title, keyboardAvoid = false, refreshControl, children }: AppShellProps) {
   const router = useRouter();
   const isHome = !title;
 
@@ -416,6 +425,7 @@ export function AppShell({ active, title, keyboardAvoid = false, children }: App
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
       bounces={false}
+      refreshControl={refreshControl}
     >
       {/* فاصله امن بالای محتوا از هدر — رفع بریدگی متن زیر هدر (دستور مالک) */}
       <View style={styles.shellContent}>{children}</View>

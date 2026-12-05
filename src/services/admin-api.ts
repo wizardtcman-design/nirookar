@@ -265,6 +265,12 @@ export interface AnalyticsRecentEvent {
 export interface AdminAnalyticsOverview {
   range: AnalyticsRangeId;
   generatedAt: string;
+  /** بیلد 022 — بازار محصولات (داشبورد) */
+  market: {
+    activeProducts: number;
+    productOrders24h: number;
+    shopsWithProducts: number;
+  };
   stats: {
     installs: { total: number; newInRange: number; growth: number | null; android: number; ios: number; web: number };
     users: {
@@ -507,4 +513,77 @@ export function estimateBroadcastAudience(
 /** فهرست شهرها برای فیلترها و مخاطب اعلان */
 export function fetchPlatformCities(): Promise<{ cities: string[] }> {
   return getJson<{ cities: string[] }>("/api/platform/config");
+}
+
+/* ═══════════════ بیلد 022 — محصولات فروشگاه‌ها (دیده‌بانی + غیرفعال‌سازی) ═══════════════ */
+
+export type AdminProductStockStatus = "in-stock" | "low-stock" | "out-of-stock";
+
+export interface AdminProductRow {
+  id: string;
+  title: string;
+  price: number;
+  comparePrice: number | null;
+  photoCover: string | null;
+  stock: number;
+  stockStatus: AdminProductStockStatus;
+  isActive: boolean;
+  isFeatured: boolean;
+  salesCount: number;
+  viewsCount: number;
+  categoryCode: string;
+  shopId: string;
+  shopName: string;
+  shopStatus: string;
+  createdAt: string;
+}
+
+export interface AdminProductsStats {
+  totalProducts: number;
+  activeProducts: number;
+  shopsWithProducts: number;
+  productOrders24h: number;
+}
+
+export interface AdminProductsPage {
+  products: AdminProductRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  stats: AdminProductsStats;
+}
+
+export interface AdminProductsQuery {
+  q?: string;
+  shopId?: string;
+  categoryCode?: string;
+  isActive?: "true" | "false" | "all";
+  stockStatus?: AdminProductStockStatus | "all";
+  page?: number;
+  pageSize?: number;
+}
+
+function productsQueryToSearchParams(query: AdminProductsQuery): string {
+  const params = new URLSearchParams();
+  if (query.q) params.set("q", query.q);
+  if (query.shopId) params.set("shopId", query.shopId);
+  if (query.categoryCode && query.categoryCode !== "all") params.set("categoryCode", query.categoryCode);
+  if (query.isActive && query.isActive !== "all") params.set("isActive", query.isActive);
+  if (query.stockStatus && query.stockStatus !== "all") params.set("stockStatus", query.stockStatus);
+  params.set("page", String(query.page ?? 1));
+  params.set("pageSize", String(query.pageSize ?? 20));
+  return params.toString();
+}
+
+export function fetchAdminProductsPage(query: AdminProductsQuery): Promise<AdminProductsPage> {
+  return getJson<AdminProductsPage>(`/api/admin/products?${productsQueryToSearchParams(query)}`);
+}
+
+/** غیرفعال/فعال‌سازی محصول — فقط نقش‌های دارای «products.manage» */
+export function setAdminProductActive(
+  productId: string,
+  isActive: boolean,
+  reason: string,
+): Promise<{ ok: boolean }> {
+  return sendJson<{ ok: boolean }>("/api/admin/products", "PATCH", { productId, isActive, reason });
 }

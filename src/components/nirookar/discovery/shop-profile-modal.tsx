@@ -1,20 +1,29 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Award, Clock3, Loader2, Lock, ShoppingBag, Store, Users, X } from "lucide-react";
+import { Award, ChevronLeft, ChevronRight, Clock3, Loader2, Lock, Search, Store, Users, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 
 import { getShopCategory } from "@shared/shop-categories";
+import {
+  discountValueText,
+  PUBLIC_PRODUCT_SORTS,
+  PUBLIC_PRODUCT_SORT_FA,
+  type PublicProductSort,
+} from "@shared/shop-products";
 import { toPersianDigits } from "@shared/installer-catalog";
 import { StartChatButton } from "@/components/nirookar/chat/chat-conversation";
+import { ProductCard } from "@/components/nirookar/market/product-card";
 import { cn } from "@/lib/utils";
+import { fetchShopProducts, type ShopProductsData } from "@/services/market-api";
 import type { ShopPublicProfile, ShopPublicProfileResponse } from "@/types/search";
 
 /**
- * پروفایل عمومی فروشگاه (نسخه سبک) — بیلد ۰۱۹ (دستور مالک، بخش ۴.۲).
+ * پروفایل عمومی فروشگاه (نسخه سبک) — بیلد ۰۱۹ + ویترین محصولات واقعی بیلد ۰۲۲.
  *
  * - هدر گرادیان سرمه‌ای با لوگو، نام، chip دسته و «⏳ X روز در نیروکار»
  * - «🏪 نصاب‌های وابسته»: مینی‌کارت‌های افقی از نصاب‌های APPROVED
- * - «🛍️ محصولات فروشگاه»: بنر صادقانه بیلد ۰۲۲ (هیچ محصول جعلی نیست)
+ * - «🛍️ محصولات فروشگاه»: بخش واقعی بیلد ۰۲۲ — محصول شاخص + گرید کامل با
+ *   جستجوی داخلی، چیپ دسته، مرتب‌سازی پنج‌گانه و صفحه‌بندی (سبک باسلام)
  * - «🏬 فروشگاه‌های مرتبط»: از نگاشت مکمل هسته مشترک (بیلد ۰۱۸)
  * - باکس قفل تماس: شماره تماس پس از ثبت سفارش باز می‌شود + دکمه چت بیلد ۰۱۸
  *
@@ -31,6 +40,10 @@ interface ShopProfileModalProps {
 export function ShopProfileModal({ shopId, onClose, onOpenShop }: ShopProfileModalProps) {
   const [profile, setProfile] = useState<ShopPublicProfile | null>(null);
   const [relatedShops, setRelatedShops] = useState<ShopPublicProfileResponse["relatedShops"]>([]);
+  /* بیلد ۰۲۲ — ویترین محصولات واقعی از همان پاسخ پروفایل */
+  const [productsTotal, setProductsTotal] = useState(0);
+  const [featuredProducts, setFeaturedProducts] = useState<ShopPublicProfileResponse["featuredProducts"]>([]);
+  const [activeDiscounts, setActiveDiscounts] = useState<ShopPublicProfileResponse["activeDiscounts"]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -45,6 +58,9 @@ export function ShopProfileModal({ shopId, onClose, onOpenShop }: ShopProfileMod
       setError(null);
       setProfile(null);
       setRelatedShops([]);
+      setProductsTotal(0);
+      setFeaturedProducts([]);
+      setActiveDiscounts([]);
       try {
         const response = await fetch(`/api/shops/${shopId}`, { credentials: "same-origin" });
         const data = (await response.json()) as ShopPublicProfileResponse & { error?: string };
@@ -52,6 +68,9 @@ export function ShopProfileModal({ shopId, onClose, onOpenShop }: ShopProfileMod
         if (!response.ok || !data.ok) throw new Error(data.error ?? "خطا در دریافت پروفایل فروشگاه");
         setProfile(data.shop);
         setRelatedShops(data.relatedShops);
+        setProductsTotal(data.productsTotal ?? 0);
+        setFeaturedProducts(data.featuredProducts ?? []);
+        setActiveDiscounts(data.activeDiscounts ?? []);
       } catch (loadError: unknown) {
         if (!cancelled) {
           setError(loadError instanceof Error ? loadError.message : "خطا در دریافت پروفایل فروشگاه");
@@ -179,25 +198,14 @@ export function ShopProfileModal({ shopId, onClose, onOpenShop }: ShopProfileMod
                 )}
               </section>
 
-              {/* ── محصولات فروشگاه — بنر صادقانه بیلد ۰۲۲ (دستور مالک، بخش ۶) ── */}
-              <section
-                aria-label="محصولات فروشگاه"
-                className="flex items-start gap-3 rounded-2xl border border-violet-200 bg-violet-50 p-4"
-              >
-                <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-xl" aria-hidden="true">
-                  🛍️
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-[13px] font-black text-violet-800">
-                    بزرگ‌ترین انبار دکوراسیون شهر — محصولات در بیلد ۰۲۲
-                  </p>
-                  <p className="mt-1 text-[11.5px] leading-5 text-violet-600">
-                    🚧 ویترین محصولات با سبد خرید، تخفیف و مدیریت موجودی (مشابه باسلام) در بیلد ۰۲۲ فعال می‌شود —
-                    همین حالا می‌توانید از نصاب‌های وابسته یا چت امن استفاده کنید.
-                  </p>
-                </div>
-                <ShoppingBag className="size-4 shrink-0 text-violet-400" aria-hidden="true" />
-              </section>
+              {/* ── محصولات فروشگاه — ویترین واقعی بیلد ۰۲۲ (دستور مالک، بخش ۶) ── */}
+              <ShopProductsSection
+                shopUserId={profile.userId}
+                productsTotal={productsTotal}
+                featuredProducts={featuredProducts}
+                activeDiscounts={activeDiscounts}
+                onClose={onClose}
+              />
 
               {/* ── فروشگاه‌های مرتبط ── */}
               <section aria-label="فروشگاه‌های مرتبط" className="space-y-2.5">
@@ -265,5 +273,259 @@ export function ShopProfileModal({ shopId, onClose, onOpenShop }: ShopProfileMod
         ) : null}
       </div>
     </div>
+  );
+}
+
+/* ─────────── بخش محصولات فروشگاه — بیلد ۰۲۲ ─────────── */
+
+/** اندازه صفحه ویترین محصولات فروشگاه */
+const SHOP_PRODUCTS_PAGE_SIZE = 8;
+
+interface ShopProductsSectionProps {
+  /** userId مالک فروشگاه — endpoint عمومی محصولات */
+  shopUserId: string;
+  productsTotal: number;
+  featuredProducts: ShopPublicProfileResponse["featuredProducts"];
+  activeDiscounts: ShopPublicProfileResponse["activeDiscounts"];
+  onClose: () => void;
+}
+
+/**
+ * ویترین کامل محصولات فروشگاه داخل پروفایل — جستجوی داخلی، چیپ دسته،
+ * مرتب‌سازی پنج‌گانه (پیشنهادی/ارزان‌ترین/گران‌ترین/جدیدترین/پرفروش‌ترین)،
+ * صفحه‌بندی و اسکرول افقی محصولات شاخص.
+ */
+function ShopProductsSection({ shopUserId, productsTotal, featuredProducts, activeDiscounts, onClose }: ShopProductsSectionProps) {
+  const [data, setData] = useState<ShopProductsData | null>(null);
+  const [loading, setLoading] = useState(productsTotal > 0);
+  const [error, setError] = useState<string | null>(null);
+
+  const [queryInput, setQueryInput] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [category, setCategory] = useState("all");
+  const [sort, setSort] = useState<PublicProductSort>("featured");
+  const [page, setPage] = useState(1);
+
+  /* debounce جستجوی داخلی */
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(queryInput.trim());
+      setPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [queryInput]);
+
+  const loadProducts = useCallback(
+    async (signalPage: number) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const response = await fetchShopProducts(shopUserId, {
+          q: debouncedQuery || undefined,
+          categoryCode: category,
+          sort,
+          page: signalPage,
+          pageSize: SHOP_PRODUCTS_PAGE_SIZE,
+        });
+        setData(response);
+      } catch (loadError: unknown) {
+        setError(loadError instanceof Error ? loadError.message : "خطا در دریافت محصولات فروشگاه");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [shopUserId, debouncedQuery, category, sort],
+  );
+
+  useEffect(() => {
+    if (productsTotal <= 0) {
+      setLoading(false);
+      return;
+    }
+    void loadProducts(page);
+  }, [productsTotal, loadProducts, page]);
+
+  function openProduct(productId: string) {
+    /* نمای مستقل محصول — شناسه فروشگاه هم در لینک است (endpoint عمومی به آن نیاز دارد) */
+    window.location.hash = `#/products/${encodeURIComponent(shopUserId)}/${encodeURIComponent(productId)}`;
+    onClose();
+  }
+
+  if (productsTotal === 0) {
+    return (
+      <section aria-label="محصولات فروشگاه" className="rounded-2xl border border-dashed border-slate-200 bg-brand-slate-light/40 p-4 text-center">
+        <p className="text-[13px] font-black text-brand-navy">🛍️ محصولات فروشگاه</p>
+        <p className="mt-1.5 text-[12px] leading-6 text-slate-500">این فروشگاه هنوز محصولی ثبت نکرده است.</p>
+      </section>
+    );
+  }
+
+  const total = data?.total ?? productsTotal;
+  const maxPage = Math.max(1, Math.ceil(total / SHOP_PRODUCTS_PAGE_SIZE));
+
+  return (
+    <section aria-label="محصولات فروشگاه" className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-[13.5px] font-black text-brand-navy">
+          🛍️ محصولات فروشگاه ({toPersianDigits(total)})
+        </h3>
+        <span className="text-[11px] font-bold text-slate-400">سبد خرید فعال است</span>
+      </div>
+
+      {/* چیپ تخفیف‌های فعال */}
+      {activeDiscounts.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5">
+          {activeDiscounts.map((discount) => (
+            <span
+              key={discount.id}
+              className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold text-emerald-700"
+            >
+              🎁 تخفیف فعال: {discount.title} ({discountValueText(discount.type, discount.value)})
+            </span>
+          ))}
+        </div>
+      ) : null}
+
+      {/* محصولات شاخص — اسکرول افقی */}
+      {featuredProducts.length > 0 && !debouncedQuery && category === "all" && sort === "featured" && page === 1 ? (
+        <div className="scrollbar-thin flex gap-2 overflow-x-auto pb-1.5">
+          {featuredProducts.map((product) => (
+            <ProductCard
+              key={product.id}
+              product={{ ...product, isFeatured: true }}
+              onClick={() => openProduct(product.id)}
+              className="w-36 shrink-0 sm:w-40"
+            />
+          ))}
+        </div>
+      ) : null}
+
+      {/* جستجوی داخلی */}
+      <div className="relative">
+        <Search
+          className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400"
+          aria-hidden="true"
+        />
+        <input
+          type="search"
+          value={queryInput}
+          onChange={(event) => setQueryInput(event.target.value)}
+          placeholder="جستجو در محصولات این فروشگاه…"
+          aria-label="جستجو در محصولات فروشگاه"
+          className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white pr-10 text-[13px] font-bold text-brand-navy outline-none transition-colors placeholder:font-normal placeholder:text-slate-400 focus:border-brand-teal"
+        />
+      </div>
+
+      {/* چیپ دسته‌ها از categoriesUsed واقعی endpoint محصولات */}
+      {data && data.categoriesUsed.length > 1 ? (
+        <div className="scrollbar-thin -mx-1 flex gap-2 overflow-x-auto px-1 pb-1" role="group" aria-label="دسته‌های محصولات فروشگاه">
+          <button
+            type="button"
+            onClick={() => {
+              setCategory("all");
+              setPage(1);
+            }}
+            aria-pressed={category === "all"}
+            className={cn(
+              "flex min-h-[40px] shrink-0 items-center rounded-full border px-3 text-[11.5px] font-extrabold transition-colors",
+              category === "all"
+                ? "border-brand-teal bg-brand-teal text-white"
+                : "border-slate-200 bg-white text-slate-600 hover:border-brand-teal/40",
+            )}
+          >
+            همه دسته‌ها
+          </button>
+          {data.categoriesUsed.map((entry) => (
+            <button
+              key={entry.code}
+              type="button"
+              onClick={() => {
+                setCategory(entry.code);
+                setPage(1);
+              }}
+              aria-pressed={category === entry.code}
+              className={cn(
+                "flex min-h-[40px] shrink-0 items-center rounded-full border px-3 text-[11.5px] font-extrabold transition-colors",
+                category === entry.code
+                  ? "border-brand-teal bg-brand-teal text-white"
+                  : "border-slate-200 bg-white text-slate-600 hover:border-brand-teal/40",
+              )}
+            >
+              {entry.title}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {/* مرتب‌سازی پنج‌گانه */}
+      <div className="flex items-center gap-2">
+        <label htmlFor="shop-products-sort" className="text-[11.5px] font-extrabold text-slate-500">
+          مرتب‌سازی:
+        </label>
+        <select
+          id="shop-products-sort"
+          value={sort}
+          onChange={(event) => {
+            setSort(event.target.value as PublicProductSort);
+            setPage(1);
+          }}
+          className="min-h-[40px] flex-1 rounded-xl border border-slate-200 bg-white px-3 text-[12px] font-extrabold text-brand-navy outline-none focus:border-brand-teal"
+        >
+          {PUBLIC_PRODUCT_SORTS.map((sortId) => (
+            <option key={sortId} value={sortId}>
+              {PUBLIC_PRODUCT_SORT_FA[sortId]}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* گرید محصولات */}
+      {loading ? (
+        <div aria-busy="true" aria-label="در حال دریافت محصولات" className="flex h-36 items-center justify-center rounded-2xl border border-slate-200/80 bg-white">
+          <Loader2 className="size-5 animate-spin text-brand-teal" aria-hidden="true" />
+        </div>
+      ) : error ? (
+        <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-[12.5px] font-bold text-rose-800">
+          {error}
+        </div>
+      ) : !data || data.products.length === 0 ? (
+        <p className="rounded-2xl border border-dashed border-slate-200 bg-brand-slate-light/50 p-4 text-center text-[12px] text-slate-500">
+          محصولی مطابق این فیلترها پیدا نشد.
+        </p>
+      ) : (
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+          {data.products.map((product) => (
+            <ProductCard key={product.id} product={product} onClick={() => openProduct(product.id)} />
+          ))}
+        </div>
+      )}
+
+      {/* صفحه‌بندی */}
+      {maxPage > 1 && !loading && !error ? (
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setPage((previous) => Math.max(1, previous - 1))}
+            disabled={page <= 1}
+            className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white text-[12.5px] font-extrabold text-slate-600 transition-colors hover:bg-slate-50 disabled:opacity-40"
+          >
+            <ChevronRight className="size-4" aria-hidden="true" />
+            قبلی
+          </button>
+          <span className="shrink-0 text-[11.5px] font-bold text-slate-500">
+            صفحه {toPersianDigits(page)} از {toPersianDigits(maxPage)}
+          </span>
+          <button
+            type="button"
+            onClick={() => setPage((previous) => Math.min(maxPage, previous + 1))}
+            disabled={page >= maxPage}
+            className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-2xl border border-brand-teal/40 bg-brand-teal-light/60 text-[12.5px] font-extrabold text-brand-teal-dark transition-colors hover:bg-brand-teal-light disabled:opacity-40"
+          >
+            بعدی
+            <ChevronLeft className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
+    </section>
   );
 }

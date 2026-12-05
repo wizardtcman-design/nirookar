@@ -130,3 +130,17 @@ export async function getSearchStatsForAdmin(): Promise<SearchStatsResult> {
     topQueries: grouped.map((row) => ({ query: row.query, count: row._count.query })),
   };
 }
+
+/**
+ * تازه‌سازی ردیف FTS یک محصول — بیلد 022 — پس از CREATE/UPDATE/DELETE-soft/
+ * toggle در endpointهای /api/shop/products صدا زده می‌شود.
+ * خطا هرگز جریان اصلی را نمی‌شکند؛ فقط لاگ سرور.
+ */
+export async function refreshProductRowSafely(productId: string): Promise<void> {
+  try {
+    const { refreshProductRow } = await import("@shared/search-indexer");
+    await refreshProductRow(db, productId);
+  } catch (error) {
+    console.error("[search-indexer] product refresh failed:", error);
+  }
+}

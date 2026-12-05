@@ -2,7 +2,7 @@
   "expo": {
     "name": "نیروکار",
     "slug": "nirookar",
-    "version": "0.1.11",
+    "version": "0.1.12",
     "orientation": "portrait",
     "scheme": "nirookar",
     "userInterfaceStyle": "light",
@@ -17,7 +17,7 @@
     },
     "android": {
       "package": "ir.nirookar.app",
-      "versionCode": 44,
+      "versionCode": 45,
       "softwareKeyboardLayoutMode": "pan",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",

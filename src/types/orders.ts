@@ -49,6 +49,9 @@ export interface OrderCardData {
   escrowUnlocked: boolean;
   /** شماره تماس نصاب — برای مشتری/ادمین؛ تا قبل از پرداخت، رشته قفل صادقانه */
   installerPhone: string | null;
+
+  /* ── بیلد 022 — نوع سفارش (پیش‌فرض SERVICE) ── */
+  orderType?: "SERVICE" | "PRODUCT";
 }
 
 /* ─────────── بیلد 017 — پرداخت امانی ─────────── */
@@ -138,6 +141,23 @@ export interface OrderDetailData extends OrderCardData {
   customerPhone: string | null;
   timeline: OrderTimelineEvent[];
   escrowExtras: OrderEscrowExtras;
+
+  /* ── بیلد 022 — ارسال مرسوله (فقط سفارش PRODUCT؛ ادمین بدون قفل) ── */
+  shippingAddress?: string | null;
+  shippingPhone?: string | null;
+  shippingNotes?: string | null;
+  trackingNumber?: string | null;
+}
+
+/** قلم سفارش محصول — اسنپ‌شات قیمت لحظه ثبت (بیلد 022، نمای ادمین) */
+export interface AdminProductItemData {
+  id: string;
+  productTitle: string;
+  productPhoto: string | null;
+  unitPrice: number;
+  unitPriceAfterDiscount: number;
+  quantity: number;
+  lineTotal: number;
 }
 
 /** پیکربندی عمومی موتور سفارش از /api/platform/config */

@@ -15,6 +15,8 @@ import { ShopPanelView } from "@/components/nirookar/views/shop-panel-view";
 import { StatusView } from "@/components/nirookar/views/status-view";
 import { SandboxPaymentView } from "@/components/nirookar/payments/sandbox-payment-view";
 import { WarrantyCertificateView } from "@/components/nirookar/warranty/warranty-certificate-view";
+import { CartView } from "@/components/nirookar/market/cart-view";
+import { ProductDetailView } from "@/components/nirookar/market/product-detail-view";
 import { AuthProvider } from "@/hooks/use-auth";
 import { useTelemetry } from "@/hooks/use-telemetry";
 import { useAppView } from "@/lib/navigation";
@@ -48,7 +50,9 @@ export default function Page() {
      (با هدر اپ) — هر دو بدون نوار پایین تا ظاهر درگاه/گواهی حفظ شود. */
   const isSandboxPayment = view === "sandbox-payment";
   const isWarranty = view === "warranty";
-  const isStandaloneView = isSandboxPayment || isWarranty;
+  const isCart = view === "cart";
+  const isProduct = view === "product";
+  const isStandaloneView = isSandboxPayment || isWarranty || isCart || isProduct;
 
   // با هر جابه‌جایی بین نماها، اسکرول محتوای میانی به بالای صفحه برمی‌گردد
   useEffect(() => {
@@ -62,13 +66,15 @@ export default function Page() {
           <AdminApp />
         ) : isStandaloneView ? (
           <>
-            {isWarranty ? <AppHeader current={view} /> : null}
+            {!isSandboxPayment ? <AppHeader current={view} /> : null}
             <main
               id="app-main"
-              className={cnShellMain(isWarranty)}
+              className={cnShellMain(!isSandboxPayment)}
             >
               {isSandboxPayment ? <SandboxPaymentView /> : null}
               {isWarranty ? <WarrantyCertificateView /> : null}
+              {isCart ? <CartView /> : null}
+              {isProduct ? <ProductDetailView /> : null}
             </main>
           </>
         ) : (

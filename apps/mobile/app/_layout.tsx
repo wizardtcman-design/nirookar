@@ -76,6 +76,10 @@ export default function RootLayout() {
             <Stack.Screen name="guide" />
             <Stack.Screen name="about" />
             <Stack.Screen name="installer" />
+            <Stack.Screen name="shop-profile" />
+            {/* بیلد ۰۲۲ — بازار باسلامی: جزئیات محصول + سبد خرید */}
+            <Stack.Screen name="product" />
+            <Stack.Screen name="cart" />
             <Stack.Screen name="notifications" />
             {/* بیلد 014 — صفحه پنهان تنظیمات توسعه‌دهنده (ورود با نگه‌داشتن نسخه در «درباره ما») */}
             <Stack.Screen name="dev-settings" />

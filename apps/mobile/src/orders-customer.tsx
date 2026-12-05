@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { toPersianDigits } from "@shared/installer-catalog";
 import { formatJalaliDate } from "@shared/membership";
+import { PRODUCT_ORDER_STATUS_FA } from "@shared/shop-products";
 import {
   CALCULATOR_UNIT_FA,
   ESCROW_CONTACT_LOCK_CUSTOMER_FA,
@@ -110,8 +111,20 @@ interface VideoDraft {
 
 export function CustomerOrdersSection() {
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [productDetailId, setProductDetailId] = useState<string | null>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+
+  /* بیلد ۰۲۲ — جزئیات سفارش محصول (مسیر مستقل بازار) */
+  if (productDetailId) {
+    return (
+      <CustomerProductOrderDetail
+        orderId={productDetailId}
+        onBack={() => setProductDetailId(null)}
+        onChanged={() => setRefreshKey((k) => k + 1)}
+      />
+    );
+  }
 
   if (detailId) {
     return (
@@ -132,27 +145,62 @@ export function CustomerOrdersSection() {
     );
   }
 
-  return <CustomerOrdersList refreshKey={refreshKey} onOpenDetail={setDetailId} onNewOrder={() => setWizardOpen(true)} />;
+  return (
+    <CustomerOrdersList
+      refreshKey={refreshKey}
+      onOpenDetail={setDetailId}
+      onOpenProductDetail={setProductDetailId}
+      onNewOrder={() => setWizardOpen(true)}
+    />
+  );
 }
 
-/* ─────────── ۱) فهرست سفارش‌ها — تب فعال/تاریخی ─────────── */
+/* ─────────── ۱) فهرست سفارش‌ها — تب خدمت/محصول + فعال/تاریخی ─────────── */
 
 type OrdersListTab = "active" | "history";
+/** بیلد ۰۲۲ — نوع سفارش: خدمت (سه روش) یا محصول (بازار باسلامی) */
+type OrdersScope = "service" | "product";
 
 interface OrdersListData {
   active: CustomerOrderCardData[];
   history: OrderCardData[];
+  /* بیلد ۰۲۲ — سفارش‌های محصول */
+  productOrders?: ProductOrderCardData[];
+  productOrdersHistory?: ProductOrderCardData[];
+}
+
+/** کارت سفارش محصول — پاسخ GET /api/customer/orders (بیلد ۰۲۲) */
+export interface ProductOrderCardData {
+  id: string;
+  orderNumber: string;
+  orderType: "PRODUCT";
+  status: string;
+  statusLabel: string;
+  escrowStatus: string;
+  shopName: string;
+  productTotal: number;
+  productDiscount: number;
+  productShipping: number;
+  trackingNumber: string | null;
+  itemCount: number;
+  itemPreviews: { productTitle: string; productPhoto: string | null; quantity: number; lineTotal: number }[];
+  createdAt: string;
+  completedAt: string | null;
+  bnplRequested: boolean;
 }
 
 function CustomerOrdersList({
   refreshKey,
   onOpenDetail,
+  onOpenProductDetail,
   onNewOrder,
 }: {
   refreshKey: number;
   onOpenDetail: (id: string) => void;
+  onOpenProductDetail: (id: string) => void;
   onNewOrder: () => void;
 }) {
+  const [scope, setScope] = useState<OrdersScope>("service");
   const [tab, setTab] = useState<OrdersListTab>("active");
   const [data, setData] = useState<OrdersListData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -168,10 +216,13 @@ function CustomerOrdersList({
     setLoading(true);
     setError(null);
     try {
-      const result = await apiGet<{ ok: boolean; active: CustomerOrderCardData[]; history: OrderCardData[] }>(
-        "/api/customer/orders",
-      );
-      setData({ active: result.active, history: result.history });
+      const result = await apiGet<OrdersListData>("/api/customer/orders");
+      setData({
+        active: result.active,
+        history: result.history,
+        productOrders: result.productOrders ?? [],
+        productOrdersHistory: result.productOrdersHistory ?? [],
+      });
     } catch (err) {
       setError(connectionErrorMessage(err));
     } finally {
@@ -183,8 +234,8 @@ function CustomerOrdersList({
     void load();
   }, [load, refreshKey]);
 
-  /** آغاز پرداخت امانی — POST /api/payments/intents → درگاه شبیه‌سازی بومی */
-  async function startEscrowPayment(order: CustomerOrderCardData) {
+  /** آغاز پرداخت امانی — POST /api/payments/intents → درگاه شبیه‌سازی بومی (خدمت یا محصول) */
+  async function startEscrowPayment(order: { id: string; orderNumber: string }) {
     setPayingBusy(true);
     try {
       const result = await apiPost<{ ok: boolean; intent: PaymentIntentData; orderNumber: string }>(
@@ -208,7 +259,17 @@ function CustomerOrdersList({
     if (refresh) void load();
   }
 
-  const rows: CustomerOrderCardData[] = data ? (tab === "active" ? data.active : (data.history as CustomerOrderCardData[])) : [];
+  const rows: CustomerOrderCardData[] =
+    data && scope === "service"
+      ? tab === "active"
+        ? data.active
+        : (data.history as CustomerOrderCardData[])
+      : [];
+  const productRows: ProductOrderCardData[] = data
+    ? tab === "active"
+      ? data.productOrders ?? []
+      : data.productOrdersHistory ?? []
+    : [];
 
   return (
     <View style={styles.sectionCard}>
@@ -217,53 +278,109 @@ function CustomerOrdersList({
           <Ionicons name="receipt-outline" size={16} color={COLORS.navy} />
           <Text style={styles.sectionTitle}>سفارش‌های من</Text>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="ثبت سفارش جدید"
-          onPress={onNewOrder}
-          style={({ pressed }) => [styles.newOrderButton, pressed && { opacity: 0.85 }]}
-        >
-          <Ionicons name="add" size={14} color="#ffffff" />
-          <Text style={styles.newOrderButtonText}>سفارش جدید</Text>
-        </Pressable>
+        {scope === "service" ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="ثبت سفارش جدید"
+            onPress={onNewOrder}
+            style={({ pressed }) => [styles.newOrderButton, pressed && { opacity: 0.85 }]}
+          >
+            <Ionicons name="add" size={14} color="#ffffff" />
+            <Text style={styles.newOrderButtonText}>سفارش جدید</Text>
+          </Pressable>
+        ) : null}
       </View>
 
+      {/* بیلد ۰۲۲ — تب نوع سفارش: خدمت / محصول */}
       <SegmentedTabs
         options={[
-          { id: "active" as OrdersListTab, label: "فعال" },
-          { id: "history" as OrdersListTab, label: "تاریخی" },
+          { id: "service" as OrdersScope, label: "🔧 خدمت" },
+          { id: "product" as OrdersScope, label: "🛍️ محصول" },
         ]}
-        value={tab}
-        onChange={setTab}
-        accentColor={COLORS.navy}
+        value={scope}
+        onChange={setScope}
+        accentColor={COLORS.teal}
       />
 
-      {loading ? (
-        <SkeletonList rows={3} />
-      ) : error ? (
-        <ConnectionBanner message={error} onRetry={() => void load()} busy={loading} />
-      ) : rows.length === 0 ? (
-        <View style={styles.emptyBox}>
-          <Ionicons name={tab === "active" ? "clipboard-outline" : "archive-outline"} size={22} color={COLORS.textMuted} />
-          <Text style={styles.emptyText}>
-            {tab === "active" ? "هنوز سفارش فعالی ثبت نشده است" : "سفارش تاریخی وجود ندارد"}
-          </Text>
-          {tab === "active" ? (
-            <Text style={styles.emptyHint}>با دکمه «+ سفارش جدید» اولین درخواست نصب را ثبت کنید.</Text>
-          ) : null}
-        </View>
+      {scope === "product" ? (
+        /* ── بیلد ۰۲۲ — سفارش‌های محصول ── */
+        <>
+          <SegmentedTabs
+            options={[
+              { id: "active" as OrdersListTab, label: "فعال" },
+              { id: "history" as OrdersListTab, label: "تاریخی" },
+            ]}
+            value={tab}
+            onChange={setTab}
+            accentColor={COLORS.navy}
+          />
+          {loading ? (
+            <SkeletonList rows={3} />
+          ) : error ? (
+            <ConnectionBanner message={error} onRetry={() => void load()} busy={loading} />
+          ) : productRows.length === 0 ? (
+            <View style={styles.emptyBox}>
+              <Ionicons name={tab === "active" ? "cube-outline" : "archive-outline"} size={22} color={COLORS.textMuted} />
+              <Text style={styles.emptyText}>
+                {tab === "active" ? "سفارش محصول فعالی ندارید" : "سفارش محصول تاریخی وجود ندارد"}
+              </Text>
+              <Text style={styles.emptyHint}>از تب «🔍 کشف» یا ویترین فروشگاه‌ها محصول اضافه کنید.</Text>
+            </View>
+          ) : (
+            <View style={styles.cardList}>
+              {productRows.map((order) => (
+                <ProductOrderCard
+                  key={order.id}
+                  order={order}
+                  payBusy={payingBusy}
+                  onOpen={() => onOpenProductDetail(order.id)}
+                  onPay={() => void startEscrowPayment(order)}
+                />
+              ))}
+            </View>
+          )}
+        </>
       ) : (
-        <View style={styles.cardList}>
-          {rows.map((order) => (
-            <CustomerOrderCard
-              key={order.id}
-              order={order}
-              payBusy={payingBusy}
-              onOpen={() => onOpenDetail(order.id)}
-              onPay={() => void startEscrowPayment(order)}
-            />
-          ))}
-        </View>
+        /* ── سفارش‌های خدمت (بیلد ۰۱۵ — بدون تغییر) ── */
+        <>
+          <SegmentedTabs
+            options={[
+              { id: "active" as OrdersListTab, label: "فعال" },
+              { id: "history" as OrdersListTab, label: "تاریخی" },
+            ]}
+            value={tab}
+            onChange={setTab}
+            accentColor={COLORS.navy}
+          />
+
+          {loading ? (
+            <SkeletonList rows={3} />
+          ) : error ? (
+            <ConnectionBanner message={error} onRetry={() => void load()} busy={loading} />
+          ) : rows.length === 0 ? (
+            <View style={styles.emptyBox}>
+              <Ionicons name={tab === "active" ? "clipboard-outline" : "archive-outline"} size={22} color={COLORS.textMuted} />
+              <Text style={styles.emptyText}>
+                {tab === "active" ? "هنوز سفارش فعالی ثبت نشده است" : "سفارش تاریخی وجود ندارد"}
+              </Text>
+              {tab === "active" ? (
+                <Text style={styles.emptyHint}>با دکمه «+ سفارش جدید» اولین درخواست نصب را ثبت کنید.</Text>
+              ) : null}
+            </View>
+          ) : (
+            <View style={styles.cardList}>
+              {rows.map((order) => (
+                <CustomerOrderCard
+                  key={order.id}
+                  order={order}
+                  payBusy={payingBusy}
+                  onOpen={() => onOpenDetail(order.id)}
+                  onPay={() => void startEscrowPayment(order)}
+                />
+              ))}
+            </View>
+          )}
+        </>
       )}
 
       {/* ── بیلد 017 — درگاه پرداخت شبیه‌سازی بومی ── */}
@@ -341,6 +458,422 @@ function CustomerOrderCard({
         </View>
       </View>
     </Pressable>
+  );
+}
+
+/* ─────────── ۲الف) سفارش‌های محصول — کارت + جزئیات (بیلد ۰۲۲) ─────────── */
+
+/** رنگ بِج وضعیت سفارش محصول — بدون آبی/ایندگو (قانون طراحی) */
+const PRODUCT_ORDER_STATUS_COLORS: Record<string, { bg: string; color: string; border: string }> = {
+  PENDING_PAYMENT: { bg: "#fffbeb", color: "#b45309", border: "#fcd34d" },
+  PAID: { bg: "#ecfdf5", color: "#047857", border: "#a7f3d0" },
+  PREPARING: { bg: "#f5f3ff", color: "#6d28d9", border: "#ddd6fe" },
+  SHIPPED: { bg: COLORS.tealLight, color: COLORS.tealDark, border: "#99f6e4" },
+  DELIVERED: { bg: COLORS.tealLight, color: COLORS.tealDark, border: "#99f6e4" },
+  AWAITING_CUSTOMER_APPROVAL: { bg: "#fefce8", color: "#854d0e", border: "#fde047" },
+  COMPLETED: { bg: "#ecfdf5", color: "#047857", border: "#a7f3d0" },
+  CANCELLED: { bg: "#fef2f2", color: "#b91c1c", border: "#fecaca" },
+};
+
+function ProductOrderStatusChip({ status, statusLabel }: { status: string; statusLabel?: string }) {
+  const colors = PRODUCT_ORDER_STATUS_COLORS[status] ?? PRODUCT_ORDER_STATUS_COLORS.PENDING_PAYMENT;
+  return (
+    <View style={[styles.productStatusChip, { backgroundColor: colors.bg, borderColor: colors.border }]}>
+      <Text style={[styles.productStatusChipText, { color: colors.color }]}>
+        {statusLabel ?? PRODUCT_ORDER_STATUS_FA[status as keyof typeof PRODUCT_ORDER_STATUS_FA] ?? status}
+      </Text>
+    </View>
+  );
+}
+
+/** کارت سفارش محصول کارتابل مشتری — هم‌ساخت وب (بیلد ۰۲۲) */
+function ProductOrderCard({
+  order,
+  onOpen,
+  onPay,
+  payBusy,
+}: {
+  order: ProductOrderCardData;
+  onOpen: () => void;
+  onPay: () => void;
+  payBusy: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`جزئیات سفارش محصول ${order.orderNumber}`}
+      onPress={onOpen}
+      style={({ pressed }) => [styles.orderCard, pressed && { opacity: 0.9 }]}
+    >
+      <View style={styles.orderCardTopRow}>
+        <OrderNumberText value={order.orderNumber} />
+        <ProductOrderStatusChip status={order.status} statusLabel={order.statusLabel} />
+      </View>
+      <View style={styles.orderCardChipRow}>
+        <View style={styles.shopChip}>
+          <Text style={styles.shopChipText}>🏪 {order.shopName}</Text>
+        </View>
+        <EscrowStatusChip status={order.escrowStatus} />
+        {order.bnplRequested ? <OrderBnplChip /> : null}
+      </View>
+      {order.itemPreviews.map((item, index) => (
+        <Text key={`${order.id}-${index}`} style={styles.orderCardTrade} numberOfLines={1}>
+          🧺 {item.productTitle} × {toPersianDigits(item.quantity)} — {formatToman(item.lineTotal)}
+        </Text>
+      ))}
+      {order.trackingNumber ? (
+        <Text style={styles.orderCardInstaller}>
+          🚚 شماره پیگیری: <Text style={styles.ltrInline}>{order.trackingNumber}</Text>
+        </Text>
+      ) : null}
+      <Text style={styles.orderCardAmount}>{formatToman(order.productTotal)}</Text>
+      {order.status === "PENDING_PAYMENT" ? (
+        <PrimaryButton
+          label={payBusy ? "در حال آماده‌سازی پرداخت..." : "💰 پرداخت امانی"}
+          color={COLORS.teal}
+          onPress={onPay}
+          disabled={payBusy}
+          style={styles.payButton}
+        />
+      ) : null}
+      <View style={styles.orderCardFooter}>
+        <Text style={styles.orderCardDate}>{formatJalaliDateTime(order.createdAt)}</Text>
+        <View style={styles.detailLink}>
+          <Text style={styles.detailLinkText}>مشاهده جزئیات</Text>
+          <Ionicons name="chevron-back" size={14} color={COLORS.tealDark} />
+        </View>
+      </View>
+    </Pressable>
+  );
+}
+
+/* ── جزئیات سفارش محصول — GET /api/customer/orders/[id] (شکل orderType=PRODUCT) ── */
+
+interface ProductOrderDetailData {
+  ok: boolean;
+  order: {
+    id: string;
+    orderNumber: string;
+    status: string;
+    statusLabel: string;
+    escrowStatus: string;
+    shopName: string;
+    productSubtotal: number;
+    productShipping: number;
+    productDiscount: number;
+    productTotal: number;
+    shippingAddress: string;
+    shippingPhone: string;
+    shippingNotes: string | null;
+    trackingNumber: string | null;
+    bnplRequested: boolean;
+    customerApprovalDeadline: string | null;
+    createdAt: string;
+    shippedAt: string | null;
+    deliveredAt: string | null;
+    completedAt: string | null;
+    items: {
+      id: string;
+      productTitle: string;
+      productPhoto: string | null;
+      unitPrice: number;
+      unitPriceAfterDiscount: number;
+      quantity: number;
+      lineTotal: number;
+    }[];
+    payments: { id: string; amount: number; kind: string; status: string; refId: string | null; createdAt: string }[];
+    escrowHold: { id: string; amountCaptured: number; status: string; platformShareAmount: number; shopShareAmount: number; orderType: string } | null;
+    timeline: {
+      id: string;
+      eventType: string;
+      fromStatus: string | null;
+      toStatus: string;
+      toStatusLabel: string;
+      actorName: string;
+      note: string;
+      createdAt: string;
+    }[];
+    objections: { id: string; reason: string; status: string; objectionType: string; createdAt: string }[];
+  };
+  actions: { canConfirmReceipt: boolean; canRequestReturn: boolean; allowedTransitions: string[]; returnWindowHours: number };
+  escrowBanner: string;
+}
+
+function CustomerProductOrderDetail({
+  orderId,
+  onBack,
+  onChanged,
+}: {
+  orderId: string;
+  onBack: () => void;
+  onChanged: () => void;
+}) {
+  const [detail, setDetail] = useState<ProductOrderDetailData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [objectOpen, setObjectOpen] = useState(false);
+  const [objectReason, setObjectReason] = useState("");
+  const [objectBusy, setObjectBusy] = useState(false);
+  const [objectError, setObjectError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await apiGet<ProductOrderDetailData>(`/api/customer/orders/${encodeURIComponent(orderId)}`);
+      setDetail(data);
+    } catch (err) {
+      setError(connectionErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [orderId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  /* تأیید دریافت محصول → آزادسازی امانی (POST /api/orders/[id]/approve) */
+  async function confirmReceipt() {
+    setBusy(true);
+    setActionError(null);
+    setActionMessage(null);
+    try {
+      await apiPost(`/api/orders/${encodeURIComponent(orderId)}/approve`);
+      setActionMessage("✅ دریافت محصول تأیید شد — مبلغ امانی برای فروشگاه آزاد می‌شود. سپاس از اعتماد شما.");
+      await load();
+      onChanged();
+    } catch (err) {
+      setActionError(connectionErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /* مرجوعی با دلیل (POST /api/orders/[id]/object) */
+  async function requestReturn() {
+    if (objectReason.trim().length < 10) {
+      setObjectError("دلیل اعتراض باید حداقل ۱۰ کاراکتر باشد.");
+      return;
+    }
+    setBusy(true);
+    setObjectError(null);
+    try {
+      await apiPost(`/api/orders/${encodeURIComponent(orderId)}/object`, { reason: objectReason.trim() });
+      setObjectOpen(false);
+      setObjectReason("");
+      setActionMessage("⚠️ درخواست مرجوعی ثبت شد — تسویه امانی تا داوری ادمین نگه داشته می‌شود.");
+      await load();
+      onChanged();
+    } catch (err) {
+      setObjectError(connectionErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loading) return <SkeletonList rows={3} />;
+  if (error) {
+    return (
+      <View style={styles.sectionCard}>
+        <ConnectionBanner message={error} onRetry={() => void load()} busy={loading} />
+        <PrimaryButton label="← بازگشت" color={COLORS.textMuted} onPress={onBack} />
+      </View>
+    );
+  }
+  if (!detail) return null;
+
+  const order = detail.order;
+
+  return (
+    <View style={styles.sectionCard}>
+      <View style={styles.headerRow}>
+        <Pressable accessibilityRole="button" onPress={onBack} hitSlop={10} style={styles.detailBackButton}>
+          <Ionicons name="arrow-forward" size={18} color={COLORS.navy} />
+        </Pressable>
+        <Text style={styles.sectionTitle}>سفارش محصول {order.orderNumber}</Text>
+        <ProductOrderStatusChip status={order.status} statusLabel={order.statusLabel} />
+      </View>
+
+      {/* بنر امانی سرور — عیناً */}
+      <View style={styles.productEscrowBanner}>
+        <Text style={styles.productEscrowBannerText}>{detail.escrowBanner}</Text>
+      </View>
+
+      {/* شمارش معکوس تأیید خودکار */}
+      {order.customerApprovalDeadline && (order.escrowStatus === "HELD") ? (
+        <ApprovalCountdown deadline={order.customerApprovalDeadline} />
+      ) : null}
+
+      <View style={styles.orderCardChipRow}>
+        <View style={styles.shopChip}>
+          <Text style={styles.shopChipText}>🏪 {order.shopName}</Text>
+        </View>
+        <EscrowStatusChip status={order.escrowStatus} />
+        {order.bnplRequested ? <OrderBnplChip /> : null}
+      </View>
+
+      {/* اقلام */}
+      <Text style={styles.productBlockTitle}>🧺 اقلام سفارش</Text>
+      {order.items.map((item) => (
+        <View key={item.id} style={styles.productItemRow}>
+          <View style={styles.productItemThumb}>
+            {item.productPhoto ? <Image source={{ uri: item.productPhoto }} style={styles.productItemThumbImage} /> : null}
+          </View>
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text style={styles.productItemTitle} numberOfLines={2}>{item.productTitle}</Text>
+            <Text style={styles.productItemMeta}>
+              {toPersianDigits(item.quantity)} × {formatToman(item.unitPriceAfterDiscount)}
+            </Text>
+          </View>
+          <Text style={styles.productItemLineTotal}>{formatToman(item.lineTotal)}</Text>
+        </View>
+      ))}
+
+      {/* جمع‌ها */}
+      <View style={styles.productTotalsBox}>
+        <View style={styles.productTotalRow}>
+          <Text style={styles.productTotalLabel}>جمع اقلام</Text>
+          <Text style={styles.productTotalValue}>{formatToman(order.productSubtotal)}</Text>
+        </View>
+        {order.productDiscount > 0 ? (
+          <View style={styles.productTotalRow}>
+            <Text style={styles.productTotalLabel}>تخفیف</Text>
+            <Text style={[styles.productTotalValue, { color: "#047857" }]}>− {formatToman(order.productDiscount)}</Text>
+          </View>
+        ) : null}
+        <View style={styles.productTotalRow}>
+          <Text style={styles.productTotalLabel}>هزینه ارسال</Text>
+          <Text style={styles.productTotalValue}>{formatToman(order.productShipping)}</Text>
+        </View>
+        <View style={[styles.productTotalRow, styles.productTotalFinalRow]}>
+          <Text style={styles.productTotalFinalLabel}>مبلغ کل</Text>
+          <Text style={styles.productTotalFinalValue}>{formatToman(order.productTotal)}</Text>
+        </View>
+      </View>
+
+      {/* ارسال */}
+      <Text style={styles.productBlockTitle}>🚚 ارسال</Text>
+      <View style={styles.productShippingBox}>
+        <Text style={styles.productShippingText}>آدرس گیرنده: {order.shippingAddress}</Text>
+        <Text style={styles.productShippingText}>تماس گیرنده: {order.shippingPhone}</Text>
+        {order.shippingNotes ? <Text style={styles.productShippingText}>یادداشت: {order.shippingNotes}</Text> : null}
+        {order.trackingNumber ? (
+          <Text style={styles.productShippingText}>
+            شماره پیگیری: <Text style={styles.ltrInline}>{order.trackingNumber}</Text>
+          </Text>
+        ) : null}
+        {order.shippedAt ? <Text style={styles.productShippingMeta}>زمان ارسال: {formatJalaliDateTime(order.shippedAt)}</Text> : null}
+        {order.deliveredAt ? <Text style={styles.productShippingMeta}>تحویل: {formatJalaliDateTime(order.deliveredAt)}</Text> : null}
+      </View>
+
+      {/* حساب امانی */}
+      {order.escrowHold ? (
+        <View style={styles.productEscrowBox}>
+          <Text style={styles.productEscrowBoxTitle}>🔒 حساب امانی — {order.escrowHold.status}</Text>
+          <Text style={styles.productEscrowBoxText}>مبلغ نگهداری‌شده: {formatToman(order.escrowHold.amountCaptured)}</Text>
+        </View>
+      ) : null}
+
+      {/* مرجوعی باز */}
+      {order.objections.length > 0 ? (
+        <View style={styles.productObjectionBox}>
+          <Text style={styles.productEscrowBoxTitle}>⚠️ درخواست مرجوعی شما</Text>
+          {order.objections.map((objection) => (
+            <Text key={objection.id} style={styles.productEscrowBoxText}>
+              {objection.reason} — {objection.status === "OPEN" ? "در انتظار داوری" : "رسیدگی‌شده"}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+
+      {/* اقدامات مشتری */}
+      {detail.actions.canConfirmReceipt || detail.actions.canRequestReturn ? (
+        <>
+          <Text style={styles.productBlockTitle}>⚡ اقدامات شما</Text>
+          {detail.actions.canConfirmReceipt ? (
+            <PrimaryButton
+              label="✅ محصول را دریافت کردم"
+              color="#047857"
+              onPress={() => void confirmReceipt()}
+              disabled={busy}
+            />
+          ) : null}
+          {detail.actions.canRequestReturn ? (
+            <PrimaryButton
+              label="⚠️ درخواست مرجوعی"
+              color={COLORS.coral}
+              onPress={() => setObjectOpen(true)}
+              disabled={busy}
+            />
+          ) : null}
+          <Text style={styles.productReturnWindowHint}>
+            مهلت مرجوعی: {toPersianDigits(detail.actions.returnWindowHours)} ساعت پس از تحویل.
+          </Text>
+        </>
+      ) : null}
+
+      {actionMessage ? <Text style={styles.actionMessageText}>{actionMessage}</Text> : null}
+      {actionError ? <Text style={styles.actionErrorText}>{actionError}</Text> : null}
+
+      {/* تایم‌لاین بازار */}
+      <Text style={styles.productBlockTitle}>🕓 تایم‌لاین سفارش</Text>
+      <View style={styles.productTimelineWrap}>
+        {order.timeline.map((event) => (
+          <View key={event.id} style={styles.productTimelineRow}>
+            <View style={styles.productTimelineDot} />
+            <View style={styles.productTimelineBody}>
+              <Text style={styles.productTimelineTitle}>{event.toStatusLabel}</Text>
+              <Text style={styles.productTimelineMeta}>
+                {event.actorName} — {formatJalaliDateTime(event.createdAt)}
+              </Text>
+              {event.note ? <Text style={styles.productTimelineNote}>{event.note}</Text> : null}
+            </View>
+          </View>
+        ))}
+      </View>
+
+      {/* مودال مرجوعی */}
+      {objectOpen ? (
+        <Modal visible animationType="slide" transparent onRequestClose={() => (!objectBusy ? setObjectOpen(false) : undefined)}>
+          <View style={escrowStyles.modalBackdrop}>
+            <View style={escrowStyles.modalCard}>
+              <Text style={styles.sheetFormTitle}>⚠️ درخواست مرجوعی محصول</Text>
+              <Text style={styles.sheetFormHint}>
+                پس از ثبت مرجوعی، تسویه امانی تا داوری ادمین متوقف می‌ماند. دلیل باید حداقل ۱۰ کاراکتر باشد.
+              </Text>
+              <AppTextField
+                label="دلیل مرجوعی"
+                placeholder="مثلاً: رنگ کالا با عکس ویترین تفاوت دارد"
+                value={objectReason}
+                onChangeText={setObjectReason}
+                multiline
+                style={styles.multiline}
+              />
+              {objectError ? <Text style={styles.actionErrorText}>{objectError}</Text> : null}
+              <PrimaryButton
+                label={objectBusy ? "در حال ثبت..." : "ثبت درخواست مرجوعی"}
+                color={COLORS.coral}
+                onPress={() => void requestReturn()}
+                disabled={objectBusy || objectReason.trim().length < 10}
+              />
+              <PrimaryButton
+                label="انصراف"
+                color={COLORS.textMuted}
+                onPress={() => {
+                  setObjectOpen(false);
+                  setObjectError(null);
+                }}
+                disabled={objectBusy}
+              />
+            </View>
+          </View>
+        </Modal>
+      ) : null}
+    </View>
   );
 }
 
@@ -2371,4 +2904,81 @@ const styles = StyleSheet.create({
     padding: SPACING.lg,
   },
   emptyProposalsText: { fontSize: 11.5, lineHeight: 19, color: COLORS.textSecondary, textAlign: "center" },
+
+  /* ── بیلد ۰۲۲ — سفارش‌های محصول (بازار باسلامی) ── */
+  shopChip: { backgroundColor: COLORS.tealLight, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  shopChipText: { fontSize: 10, fontWeight: "900", color: COLORS.tealDark },
+  productStatusChip: { borderRadius: 999, borderWidth: 1, paddingHorizontal: 9, paddingVertical: 4 },
+  productStatusChipText: { fontSize: 10, fontWeight: "900" },
+  ltrInline: { writingDirection: "ltr", fontVariant: ["tabular-nums"] },
+  detailBackButton: { padding: 4 },
+  productEscrowBanner: {
+    borderWidth: 1,
+    borderColor: COLORS.amberBorder,
+    backgroundColor: COLORS.amberBg,
+    borderRadius: RADII.md,
+    padding: SPACING.md,
+  },
+  productEscrowBannerText: { fontSize: 11.5, fontWeight: "800", lineHeight: 19, color: COLORS.amberText, textAlign: "right" },
+  productBlockTitle: { fontSize: 12.5, fontWeight: "900", color: COLORS.navy, marginTop: 4, textAlign: "right" },
+  productItemRow: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    gap: SPACING.sm,
+    paddingVertical: 7,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  productItemThumb: { width: 42, height: 42, borderRadius: 10, backgroundColor: COLORS.slateLight, overflow: "hidden" },
+  productItemThumbImage: { width: 42, height: 42 },
+  productItemTitle: { fontSize: 11.5, fontWeight: "800", color: COLORS.navy, lineHeight: 17 },
+  productItemMeta: { fontSize: 10, color: COLORS.textSecondary, fontVariant: ["tabular-nums"] },
+  productItemLineTotal: { fontSize: 11.5, fontWeight: "900", color: COLORS.tealDark, fontVariant: ["tabular-nums"] },
+  productTotalsBox: { backgroundColor: COLORS.slateLight, borderRadius: RADII.md, padding: SPACING.md, gap: 4 },
+  productTotalRow: { flexDirection: "row-reverse", justifyContent: "space-between", alignItems: "center" },
+  productTotalLabel: { fontSize: 11, color: COLORS.textSecondary, fontWeight: "700" },
+  productTotalValue: { fontSize: 11.5, fontWeight: "900", color: COLORS.navy, fontVariant: ["tabular-nums"] },
+  productTotalFinalRow: { borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: 6, marginTop: 2 },
+  productTotalFinalLabel: { fontSize: 12, fontWeight: "900", color: COLORS.navy },
+  productTotalFinalValue: { fontSize: 13, fontWeight: "900", color: COLORS.tealDark, fontVariant: ["tabular-nums"] },
+  productShippingBox: { backgroundColor: COLORS.slateLight, borderRadius: RADII.md, padding: SPACING.md, gap: 3 },
+  productShippingText: { fontSize: 11, lineHeight: 18, color: COLORS.text, textAlign: "right" },
+  productShippingMeta: { fontSize: 10, lineHeight: 16, color: COLORS.textMuted, textAlign: "right", fontVariant: ["tabular-nums"] },
+  productEscrowBox: { backgroundColor: COLORS.tealLight, borderRadius: RADII.md, padding: SPACING.md, gap: 3 },
+  productEscrowBoxTitle: { fontSize: 11.5, fontWeight: "900", color: COLORS.tealDark },
+  productEscrowBoxText: { fontSize: 10.5, color: COLORS.tealDark, fontVariant: ["tabular-nums"], lineHeight: 17 },
+  productObjectionBox: {
+    borderWidth: 1,
+    borderColor: "#fecaca",
+    backgroundColor: "#fef2f2",
+    borderRadius: RADII.md,
+    padding: SPACING.md,
+    gap: 3,
+  },
+  productReturnWindowHint: { fontSize: 10, color: COLORS.textMuted, textAlign: "right", lineHeight: 16 },
+  actionMessageText: {
+    fontSize: 11.5,
+    fontWeight: "800",
+    color: COLORS.tealDark,
+    backgroundColor: COLORS.tealLight,
+    borderRadius: RADII.md,
+    padding: SPACING.md,
+    lineHeight: 18,
+  },
+  actionErrorText: { fontSize: 11.5, fontWeight: "800", color: COLORS.danger, lineHeight: 18, textAlign: "right" },
+  productTimelineWrap: { gap: 8 },
+  productTimelineRow: { flexDirection: "row-reverse", gap: SPACING.sm },
+  productTimelineDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: COLORS.teal, marginTop: 6 },
+  productTimelineBody: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+    paddingBottom: 6,
+    borderRightWidth: 2,
+    borderRightColor: COLORS.border,
+    paddingRight: 10,
+  },
+  productTimelineTitle: { fontSize: 11.5, fontWeight: "900", color: COLORS.navy, textAlign: "right" },
+  productTimelineMeta: { fontSize: 10, color: COLORS.textMuted, textAlign: "right", fontVariant: ["tabular-nums"] },
+  productTimelineNote: { fontSize: 10.5, lineHeight: 16, color: COLORS.textSecondary, textAlign: "right" },
 });

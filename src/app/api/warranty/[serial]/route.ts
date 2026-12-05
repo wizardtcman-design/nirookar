@@ -43,7 +43,7 @@ export async function GET(_request: Request, context: { params: Promise<{ serial
       installerName: order.installer?.installerProfile?.fullName ?? order.installer?.displayName ?? "—",
       affiliatedShopName: order.installer?.installerProfile?.affiliatedShopName ?? null,
       tradeCode: order.tradeCode,
-      tradeLabel: getTradeLabel(order.tradeCode),
+      tradeLabel: getTradeLabel(order.tradeCode ?? ""),
       orderNumber: order.orderNumber,
       completedAt: order.completedAt?.toISOString() ?? null,
       footerMessage: "این گواهی صادر شده توسط نیروکار است و در صورت بروز مشکل، از پنل خود پیگیری کنید.",

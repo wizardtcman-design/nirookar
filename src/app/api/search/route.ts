@@ -6,6 +6,7 @@ import {
 } from "@shared/search-indexer";
 import { isAvailableTradeKey } from "@shared/trades";
 import { getShopCategoryLabel } from "@shared/shop-categories";
+import { PRODUCT_STOCK_STATUS_FA } from "@shared/shop-products";
 import {
   buildPostAgeLabel,
   buildPostExcerpt,
@@ -51,7 +52,7 @@ const MAX_FTS_CANDIDATES = 200;
 const COMBINED_GROUP_LIMIT = 10;
 
 export type SearchSortId = "relevance" | "rating" | "completedJobs" | "newest" | "collateral" | "budgetHigh";
-export type SearchTypeId = "all" | "installers" | "shops" | "posts" | "blended";
+export type SearchTypeId = "all" | "installers" | "shops" | "posts" | "products" | "blended";
 
 export interface SearchInstallerCard {
   id: string;
@@ -81,6 +82,25 @@ export interface SearchShopCard {
 }
 
 /** کارت آگهی مشتری در نتایج سرچ — دقیقاً طبق دستور مالک بخش ۳.۱ */
+/** کارت محصول در نتایج سرچ — بیلد 022 (بازار باسلامی) */
+export interface SearchProductCard {
+  id: string;
+  title: string;
+  price: number;
+  comparePrice: number | null;
+  /** درصد تخفیف نمایشی (از comparePrice یا تخفیف فعال محاسبه می‌شود — اینجا فقط comparePrice) */
+  photoCover: string | null;
+  stock: number;
+  stockLabel: string;
+  salesCount: number;
+  /** شناسه فروشگاه = userId مالک — برای لینک ویترین */
+  shopId: string;
+  shopName: string;
+  categoryCode: string;
+  categoryTitle: string;
+  isFeatured: boolean;
+}
+
 export interface SearchPostCard {
   id: string;
   title: string;
@@ -103,9 +123,12 @@ export interface SearchApiResponse {
   installers: SearchInstallerCard[];
   shops: SearchShopCard[];
   posts: SearchPostCard[];
+  /** بیلد 022 — محصولات (بازار باسلامی) */
+  products: SearchProductCard[];
   totalInstallers: number;
   totalShops: number;
   totalPosts: number;
+  totalProducts: number;
   page: number;
   pageSize: number;
   cityLabel: string;
@@ -128,7 +151,7 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const q = (searchParams.get("q") ?? "").trim();
   const typeParam = (searchParams.get("type") ?? "all").trim();
-  const type = (["all", "installers", "shops", "posts", "blended"] as const).includes(typeParam as SearchTypeId)
+  const type = (["all", "installers", "shops", "posts", "products", "blended"] as const).includes(typeParam as SearchTypeId)
     ? (typeParam as SearchTypeId)
     : "all";
   const includePost = (searchParams.get("includePost") ?? "true").trim() !== "false";
@@ -157,8 +180,9 @@ export async function GET(request: Request) {
 
   const effectiveType: SearchTypeId = type === "posts" && !includePost ? "all" : type;
   const wantsPosts = effectiveType === "posts" || effectiveType === "blended" || (includePost && effectiveType === "all");
-  const wantsInstallers = effectiveType !== "posts" && effectiveType !== "shops";
-  const wantsShops = effectiveType !== "posts" && effectiveType !== "installers";
+  const wantsProducts = effectiveType === "products" || effectiveType === "blended" || effectiveType === "all";
+  const wantsInstallers = !["posts", "shops", "products"].includes(effectiveType);
+  const wantsShops = !["posts", "installers", "products"].includes(effectiveType);
   const isCombined = effectiveType === "all" || effectiveType === "blended";
   /** سقف هر گروه — ترکیبی ۱۰، فیلترشده pageSize کامل */
   const groupLimit = isCombined ? Math.min(COMBINED_GROUP_LIMIT, pageSize) : pageSize;
@@ -190,7 +214,7 @@ export async function GET(request: Request) {
       ? await db.shopProfile.findMany({
           where: { status: "ACTIVE", ...(categoryCode && categoryCode !== "all" ? { categoryCode } : {}) },
           orderBy: { createdAt: "desc" },
-          include: { user: { select: { createdAt: true } } },
+          include: { user: { select: { id: true, createdAt: true } } },
         })
       : [];
     const totalShops = shopProfiles.length;
@@ -207,6 +231,16 @@ export async function GET(request: Request) {
         })
       : 0;
 
+    /* بیلد 022 — محصولات برگزیده: ویژه‌ها + پرفروش‌ها (بدون کوئری) */
+    const featuredProducts = wantsProducts
+      ? await loadFeaturedProducts(categoryCode, featuredCount)
+      : [];
+    const totalProducts = wantsProducts
+      ? await db.product.count({
+          where: productVisibilityWhere(categoryCode),
+        })
+      : 0;
+
     const response: SearchApiResponse = {
       ok: true,
       mode: "featured",
@@ -214,9 +248,11 @@ export async function GET(request: Request) {
       installers: featuredInstallers,
       shops: featuredShops,
       posts: postRows.map((row) => buildPostCard(row)),
+      products: featuredProducts,
       totalInstallers,
       totalShops,
       totalPosts,
+      totalProducts,
       page: 1,
       pageSize: featuredCount,
       cityLabel: settings.cities[0] ?? "شهر شما",
@@ -234,11 +270,13 @@ export async function GET(request: Request) {
   let installers: SearchInstallerCard[] = [];
   let shops: SearchShopCard[] = [];
   let posts: SearchPostCard[] = [];
+  let products: SearchProductCard[] = [];
   let suggestion: string | undefined;
   let fuzzyFallback = false;
   let installerRankMap = new Map<string, number>();
   let shopRankMap = new Map<string, number>();
   let postRankMap = new Map<string, number>();
+  let productRankMap = new Map<string, number>();
 
   if (matchStrict) {
     if (wantsInstallers) {
@@ -277,7 +315,7 @@ export async function GET(request: Request) {
       if (ids.length > 0) {
         const profiles = await db.shopProfile.findMany({
           where: { id: { in: ids }, status: "ACTIVE" },
-          include: { user: { select: { createdAt: true } } },
+          include: { user: { select: { id: true, createdAt: true } } },
         });
         const cards = await Promise.all(profiles.map(buildShopCard));
         shops = sortShopCards(
@@ -299,10 +337,22 @@ export async function GET(request: Request) {
         posts = await loadPostCardsByIds(ids, postRankMap, categoryCode, sort === "budgetHigh" ? "budgetHigh" : "relevance", groupLimit);
       }
     }
+
+    if (wantsProducts) {
+      const matches = (await db.$queryRawUnsafe<Array<{ productId: string; rank: number }>>(
+        `SELECT productId, bm25(product_search) AS rank FROM product_search WHERE product_search MATCH ? ORDER BY rank LIMIT ${MAX_FTS_CANDIDATES}`,
+        matchStrict,
+      )) ?? [];
+      productRankMap = new Map(matches.map((row) => [row.productId, row.rank]));
+      const ids = matches.map((row) => row.productId);
+      if (ids.length > 0) {
+        products = await loadProductCardsByIds(ids, productRankMap, categoryCode, groupLimit);
+      }
+    }
   }
 
   // ── تطابق نرم برای پیشنهاد «شاید منظورتان این بود؟» (دستور مالک، بخش ۳.۲)
-  if (installers.length === 0 && shops.length === 0 && posts.length === 0 && settings.search.emptyQuerySuggestion) {
+  if (installers.length === 0 && shops.length === 0 && posts.length === 0 && products.length === 0 && settings.search.emptyQuerySuggestion) {
     const fuzzy = buildFuzzyMatchQuery(q);
     if (fuzzy && fuzzy !== matchStrict) {
       fuzzyFallback = true;
@@ -360,7 +410,7 @@ export async function GET(request: Request) {
         if (shopIds.length > 0) {
           const profiles = await db.shopProfile.findMany({
             where: { id: { in: shopIds.map((row) => row.shopId) }, status: "ACTIVE" },
-            include: { user: { select: { createdAt: true } } },
+            include: { user: { select: { id: true, createdAt: true } } },
           });
           shopRankMap = new Map(shopIds.map((row) => [row.shopId, row.rank]));
           const cards = await Promise.all(profiles.map(buildShopCard));
@@ -394,6 +444,28 @@ export async function GET(request: Request) {
           }
         }
       }
+      if (wantsProducts) {
+        const productIds = (await db.$queryRawUnsafe<Array<{ productId: string; rank: number }>>(
+          `SELECT productId, bm25(product_search) AS rank FROM product_search WHERE product_search MATCH ? ORDER BY rank LIMIT ${MAX_FTS_CANDIDATES}`,
+          fuzzy,
+        )) ?? [];
+        if (productIds.length > 0) {
+          productRankMap = new Map(productIds.map((row) => [row.productId, row.rank]));
+          products = await loadProductCardsByIds(
+            productIds.map((row) => row.productId),
+            productRankMap,
+            categoryCode,
+            groupLimit,
+          );
+          const productTextRows = (await db.$queryRawUnsafe<Array<{ title: string; description: string }>>(
+            `SELECT title, description FROM product_search WHERE product_search MATCH ? ORDER BY bm25(product_search) LIMIT 12`,
+            fuzzy,
+          )) ?? [];
+          for (const row of productTextRows) {
+            matchedTexts.push(row.title, row.description);
+          }
+        }
+      }
       suggestion = buildEmptyQuerySuggestion(q, matchedTexts) ?? undefined;
     }
   }
@@ -404,14 +476,16 @@ export async function GET(request: Request) {
     applyBlendedOrder(installers, installerRankMap, weights.installers);
     applyBlendedOrder(shops, shopRankMap, weights.shops);
     applyBlendedOrder(posts, postRankMap, weights.posts);
+    applyBlendedOrder(products, productRankMap, weights.products);
   }
 
   // صفحه‌بندی در سمت سرور — در حالت ترکیبی سقف هر گروه از قبل اعمال شده
   const pagedInstallers = installers.slice((page - 1) * groupLimit, (page - 1) * groupLimit + groupLimit);
   const pagedShops = shops.slice((page - 1) * groupLimit, (page - 1) * groupLimit + groupLimit);
   const pagedPosts = posts.slice((page - 1) * groupLimit, (page - 1) * groupLimit + groupLimit);
+  const pagedProducts = products.slice((page - 1) * groupLimit, (page - 1) * groupLimit + groupLimit);
 
-  const totalResults = installers.length + shops.length + posts.length;
+  const totalResults = installers.length + shops.length + posts.length + products.length;
 
   // ثبت در لاگ جستجو — فقط برای کوئری واقعی (نه featured)
   void logSearchQuery({
@@ -429,9 +503,11 @@ export async function GET(request: Request) {
     installers: pagedInstallers,
     shops: pagedShops,
     posts: pagedPosts,
+    products: pagedProducts,
     totalInstallers: installers.length,
     totalShops: shops.length,
     totalPosts: posts.length,
+    totalProducts: products.length,
     page,
     pageSize: groupLimit,
     cityLabel: settings.cities[0] ?? "شهر شما",
@@ -469,6 +545,94 @@ function buildPostCard(row: PostRowWithCustomer): SearchPostCard {
     photoCover: photos[0] ?? null,
     customerInitial: customerInitialFromName(row.customer?.displayName),
     ageLabel: buildPostAgeLabel(row.createdAt),
+  };
+}
+
+/* ─────────── محصولات — بیلد 022 (بازار باسلامی) ─────────── */
+
+/** شرط دیده‌شدن محصول در ویترین عمومی — فعال + بدون حذف + فروشگاه ACTIVE */
+function productVisibilityWhere(categoryCode: string) {
+  return {
+    isActive: true,
+    deletedAt: null,
+    shop: { role: "shop", deletedAt: null, shopProfile: { status: "ACTIVE" } },
+    ...(categoryCode && categoryCode !== "all" ? { categoryCode } : {}),
+  } as const;
+}
+
+/** محصولات برگزیده حالت بدون کوئری — ویژه‌ها اول سپس پرفروش‌ها */
+async function loadFeaturedProducts(categoryCode: string, limit: number): Promise<SearchProductCard[]> {
+  const rows = await db.product.findMany({
+    where: productVisibilityWhere(categoryCode),
+    orderBy: [{ isFeatured: "desc" }, { salesCount: "desc" }, { createdAt: "desc" }],
+    take: Math.min(Math.max(limit, 10), 20),
+    include: {
+      shop: {
+        select: { id: true, shopProfile: { select: { shopName: true } } },
+      },
+    },
+  });
+  return rows.map((row) => buildProductCard(row));
+}
+
+/** ساخت کارت محصول از شناسه‌های رتبه‌دار FTS */
+async function loadProductCardsByIds(
+  ids: string[],
+  rankMap: Map<string, number>,
+  categoryCode: string,
+  limit: number,
+): Promise<SearchProductCard[]> {
+  const rows = await db.product.findMany({
+    where: { id: { in: ids }, ...productVisibilityWhere(categoryCode) },
+    include: {
+      shop: {
+        select: { id: true, shopProfile: { select: { shopName: true } } },
+      },
+    },
+  });
+  const cards = rows.map((row) => buildProductCard(row));
+  cards.sort((a, b) => (rankMap.get(a.id) ?? 0) - (rankMap.get(b.id) ?? 0));
+  return cards.slice(0, limit);
+}
+
+type ProductRowWithShop = {
+  id: string;
+  title: string;
+  price: number;
+  comparePrice: number | null;
+  photos: string;
+  stock: number;
+  salesCount: number;
+  categoryCode: string;
+  isFeatured: boolean;
+  shop: {
+    id: string;
+    shopProfile: { shopName: string } | null;
+  } | null;
+};
+
+function buildProductCard(row: ProductRowWithShop): SearchProductCard {
+  let photos: string[] = [];
+  try {
+    const parsed = JSON.parse(row.photos) as unknown;
+    if (Array.isArray(parsed)) photos = parsed.map(String).filter(Boolean);
+  } catch {
+    photos = [];
+  }
+  return {
+    id: row.id,
+    title: row.title,
+    price: row.price,
+    comparePrice: row.comparePrice,
+    photoCover: photos[0] ?? null,
+    stock: row.stock,
+    stockLabel: row.stock > 0 ? PRODUCT_STOCK_STATUS_FA["in-stock"] : PRODUCT_STOCK_STATUS_FA["out-of-stock"],
+    salesCount: row.salesCount,
+    shopId: row.shop?.id ?? "",
+    shopName: row.shop?.shopProfile?.shopName ?? "فروشگاه نیروکار",
+    categoryCode: row.categoryCode,
+    categoryTitle: getShopCategoryLabel(row.categoryCode),
+    isFeatured: row.isFeatured,
   };
 }
 
@@ -585,7 +749,7 @@ type ShopProfileWithRelations = {
   categoryCode: string;
   bio: string | null;
   logoUrl: string | null;
-  user: { createdAt: Date };
+  user: { id?: string; createdAt: Date };
 };
 
 async function buildShopCard(profile: ShopProfileWithRelations): Promise<SearchShopCard> {
@@ -593,6 +757,10 @@ async function buildShopCard(profile: ShopProfileWithRelations): Promise<SearchS
   const affiliatedInstallersCount = await db.installerProfile.count({
     where: { affiliatedShopName: profile.shopName, status: "ACTIVE" },
   });
+
+  const productCount = await db.product.count({
+    where: { shopId: profile.user.id ?? "", isActive: true, deletedAt: null },
+  }).catch(() => 0);
 
   return {
     id: profile.id,
@@ -603,7 +771,7 @@ async function buildShopCard(profile: ShopProfileWithRelations): Promise<SearchS
     logoUrl: profile.logoUrl,
     membershipDays: membershipFromCreatedAt(profile.user.createdAt).totalDays,
     affiliatedInstallersCount,
-    productCount: 0, // بیلد ۰۲۰ — ویترین محصولات؛ این بیلد صادقانه صفر
+    productCount,
   };
 }
 

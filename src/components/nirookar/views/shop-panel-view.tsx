@@ -13,6 +13,7 @@ import {
   MapPin,
   MessagesSquare,
   Package,
+  Percent,
   Pencil,
   ScrollText,
   ShieldCheck,
@@ -55,6 +56,10 @@ import {
 import { ChatThreadsTab } from "@/components/nirookar/chat/chat-threads-tab";
 import { ShopCategoryCard } from "@/components/nirookar/chat/shop-category-card";
 import { ShopBioCard } from "@/components/nirookar/shop/shop-bio-card";
+import { DashboardTab, type MarketTabKey } from "@/components/nirookar/shop/market/dashboard-tab";
+import { DiscountsTab } from "@/components/nirookar/shop/market/discounts-tab";
+import { ProductsTab } from "@/components/nirookar/shop/market/products-tab";
+import { ShopOrdersTab } from "@/components/nirookar/shop/market/shop-orders-tab";
 import { cn } from "@/lib/utils";
 
 /**
@@ -74,24 +79,58 @@ interface FormErrors {
   [key: string]: string | undefined;
 }
 
-type ShopPanelTab = "profile" | "installers" | "requests" | "showcase" | "products" | "chat" | "wallet";
+/**
+ * تب‌های پنل فروشگاه — بیلد 022: بازار محصولات (خانه، محصولات، تخفیف‌ها،
+ * سفارش‌های فروشگاه) + تب‌های قبلی پنل.
+ */
+type ShopPanelTab =
+  | "dashboard"
+  | "products"
+  | "discounts"
+  | "orders"
+  | "profile"
+  | "installers"
+  | "requests"
+  | "showcase"
+  | "chat"
+  | "wallet";
 
 const PANEL_TABS: readonly { key: ShopPanelTab; label: string; icon: LucideIcon }[] = [
+  { key: "dashboard", label: "خانه فروشگاه", icon: House },
+  { key: "products", label: "محصولات من", icon: Package },
+  { key: "discounts", label: "تخفیف‌ها", icon: Percent },
+  { key: "orders", label: "سفارش‌های فروشگاه", icon: ClipboardList },
   { key: "profile", label: "پروفایل فروشگاه", icon: Store },
   { key: "installers", label: "نصاب‌های وابسته من", icon: Users },
-  { key: "requests", label: "درخواست‌های اتصال", icon: ClipboardList },
+  { key: "requests", label: "درخواست‌های اتصال", icon: FileCheck2 },
   { key: "showcase", label: "ویترین فروشگاه", icon: Eye },
-  { key: "products", label: "محصولات فروشگاه", icon: Package },
   { key: "chat", label: "گفتگوهای من", icon: MessagesSquare },
   { key: "wallet", label: "کیف پول و تسویه", icon: ScrollText },
 ];
 
 export function ShopPanelView() {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState<ShopPanelTab>("profile");
+  const [activeTab, setActiveTab] = useState<ShopPanelTab>("dashboard");
   const [overview, setOverview] = useState<ShopOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  /** بیلد 022 — محصولی که از تب محصولات با «تخفیف این محصول» انتخاب شده */
+  const [discountPreselect, setDiscountPreselect] = useState<string | null>(null);
+
+  const handleManageDiscounts = useCallback(
+    (productId?: string) => {
+      setDiscountPreselect(productId ?? null);
+      setActiveTab("discounts");
+    },
+    [],
+  );
+
+  const handleDashboardNavigate = useCallback(
+    (tab: MarketTabKey) => {
+      setActiveTab(tab);
+    },
+    [],
+  );
 
   const loadProfile = useCallback(async () => {
     setLoading(true);
@@ -173,12 +212,15 @@ export function ShopPanelView() {
       {activeTab === "installers" ? <AffiliatedTab shopName={profile?.shopName ?? ""} /> : null}
       {activeTab === "requests" ? <RequestsTab /> : null}
       {activeTab === "showcase" ? <ShowcasePreviewTab overview={overview} /> : null}
+      {activeTab === "dashboard" ? <DashboardTab onNavigate={handleDashboardNavigate} /> : null}
       {activeTab === "products" ? (
-        <HonestNotice
-          title="محصولات فروشگاه"
-          body="🏪 در بیلد ۰۲۰: ویترین محصولات با سبد خرید، تخفیف، و مدیریت موجودی — مدیریت کامل کسب‌وکار فروشگاه مشابه باسلام — طبق نقشه راه، هیچ دکمه جعلی‌ای در این بخش قرار نمی‌گیرد."
+        <ProductsTab
+          onManageDiscounts={handleManageDiscounts}
+          defaultCategoryCode={profile?.categoryCode ?? "general_tools"}
         />
       ) : null}
+      {activeTab === "discounts" ? <DiscountsTab preselectedProductId={discountPreselect} /> : null}
+      {activeTab === "orders" ? <ShopOrdersTab /> : null}
       {activeTab === "chat" ? (
         <div className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
           <ChatThreadsTab roleLabel="فروشگاه" />

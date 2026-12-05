@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { AppShell, ConnectionBanner, PrimaryButton, SkeletonList } from "../src/ui";
 import { StartChatButton } from "../src/chat";
+import { ShopProductsSection } from "../src/market-product";
 import { COLORS, RADII, SPACING } from "../src/theme";
 import { apiGet, connectionErrorMessage } from "../src/lib/api-client";
 import { toPersianDigits } from "@shared/installer-catalog";
@@ -18,7 +19,8 @@ import { getTradeLabel } from "@shared/trades";
  * هم‌ساخت کامل وب:
  *  - هدر گرادیان سرمه‌ای: لوگو، نام، chip دسته، «⏳ X روز در نیروکار»
  *  - «🏪 نصاب‌های وابسته»: مینی‌کارت‌های افقی از نصاب‌های APPROVED
- *  - «🛍️ محصولات فروشگاه»: بنر صادقانه بیلد ۰۲۰ (هیچ محصول جعلی نیست)
+ *  - «🛍️ محصولات فروشگاه» — بیلد ۰۲۲: ویترین واقعی GET /api/shops/{id}/products
+ *    (اسکرول ویژه‌ها + گرید دوستونی + چیپ دسته + کلیک → جزئیات محصول)
  *  - «🏬 فروشگاه‌های مرتبط»: از نگاشت مکمل هسته مشترک
  *  - باکس قفل تماس + دکمه «💬 شروع گفتگو» متصل به چت امن بیلد ۰۱۸
  *
@@ -178,16 +180,10 @@ export default function ShopProfileScreen() {
         )}
       </View>
 
-      {/* ── محصولات فروشگاه — بنر صادقانه بیلد ۰۲۰ ── */}
-      <View style={styles.productsBanner}>
-        <Text style={styles.productsEmoji}>🛍️</Text>
-        <View style={styles.productsTextWrap}>
-          <Text style={styles.productsTitle}>بزرگ‌ترین انبار دکوراسیون شهر — محصولات در بیلد ۰۲۰</Text>
-          <Text style={styles.productsHint}>
-            🚧 ویترین محصولات با سبد خرید، تخفیف و مدیریت موجودی (مشابه باسلام) در بیلد ۰۲۰ فعال می‌شود — همین حالا می‌توانید از نصاب‌های وابسته یا چت امن استفاده کنید.
-          </Text>
-        </View>
-      </View>
+      {/* ── بیلد ۰۲۲ — محصولات فروشگاه: ویترین واقعی GET /api/shops/{id}/products ── */}
+      <ShopProductsSection shopUserId={profile.userId ?? profile.id} />
+
+      {/* بیلد ۰۲۲ — برداشتن بنر «به‌زودی» بیلد ۰۱۹؛ ویترین محصولات فعال شد */}
 
       {/* ── فروشگاه‌های مرتبط ── */}
       <View style={styles.sectionCard}>
@@ -313,7 +309,6 @@ const styles = StyleSheet.create({
   productsTextWrap: { flex: 1, minWidth: 0, gap: 3 },
   productsTitle: { fontSize: 13, fontWeight: "900", color: "#5b21b6", textAlign: "right" },
   productsHint: { fontSize: 11.5, lineHeight: 20, color: "#6d28d9", textAlign: "right" },
-
   relatedShopCard: {
     flexDirection: "row-reverse",
     alignItems: "center",

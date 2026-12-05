@@ -44,6 +44,7 @@ import { NotificationsBell } from "../src/notifications-bell";
 import { AdminAnalytics } from "../src/admin-analytics";
 import { AdminUsers } from "../src/admin-users";
 import { AdminBroadcasts } from "../src/admin-broadcasts";
+import { MarketCartSection } from "../src/market-cart";
 import * as ImagePicker from "expo-image-picker";
 
 /**
@@ -146,21 +147,33 @@ function CustomerPaymentStatusChip({ status }: { status: string }) {
   );
 }
 
-/* ─────────── داشبورد کامل مشتری — بیلد 020: خانه Rich + آگهی‌ها ─────────── */
+/* ─────────── داشبورد کامل مشتری — بیلد 020 + بیلد ۰۲۲: سبد بازار باسلامی ─────────── */
 
-/** تب‌های پنل مشتری — هم‌تراز با نسخه وب (بیلد 020 — دستور مالک، بخش ۴ و ۸) */
-type CustomerPanelTab = "home" | "discover" | "posts" | "showcase" | "favorites" | "chat" | "orders" | "profile";
+/**
+ * تب‌های پنل مشتری — بیلد ۰۲۲ (دستور مالک): پنج تب اصلی نوار بالا
+ *   خانه / 🔍 کشف / 🛒 سبد / 💬 گفتگوها / 👤 پروفایل
+ * تب‌های قبلی «آگهی‌ها / ویترین / منتخب‌ها / سفارش‌ها» حذف نشده‌اند — از تب
+ * «پروفایل» به‌عنوان بخش‌های دوم در دسترس‌اند (الگوی پنل فروشگاه).
+ */
+type CustomerPanelTab = "home" | "discover" | "cart" | "chat" | "profile" | "posts" | "showcase" | "favorites" | "orders";
 type IoniconName = ComponentProps<typeof Ionicons>["name"];
 
 const CUSTOMER_TABS: readonly { key: CustomerPanelTab; label: string; icon: IoniconName }[] = [
   { key: "home", label: "🏠 خانه", icon: "home-outline" },
-  { key: "discover", label: "🔍 کشف و جستجو", icon: "compass-outline" },
-  { key: "posts", label: "📢 آگهی‌ها", icon: "megaphone-outline" },
+  { key: "discover", label: "🔍 کشف", icon: "compass-outline" },
+  { key: "cart", label: "🛒 سبد", icon: "cart-outline" },
+  { key: "chat", label: "💬 گفتگوها", icon: "chatbubbles-outline" },
+  { key: "profile", label: "👤 پروفایل", icon: "person-outline" },
+] as const;
+
+/** تب‌های قدیمی — در نوار بالا نیستند ولی همه از پروفایل باز می‌شوند */
+const PROFILE_SUB_TABS: readonly CustomerPanelTab[] = ["orders", "posts", "showcase", "favorites"];
+
+const PROFILE_SUB_BUTTONS: readonly { key: CustomerPanelTab; label: string; icon: IoniconName }[] = [
+  { key: "orders", label: "📦 سفارش‌ها و کیف پول", icon: "receipt-outline" },
+  { key: "posts", label: "📢 آگهی‌های من", icon: "megaphone-outline" },
   { key: "showcase", label: "ویترین نصاب‌ها", icon: "grid-outline" },
-  { key: "favorites", label: "منتخب‌های من", icon: "star" },
-  { key: "chat", label: "گفتگوهای من", icon: "chatbubbles-outline" },
-  { key: "orders", label: "سفارش‌ها و کیف پول", icon: "receipt-outline" },
-  { key: "profile", label: "پروفایل من", icon: "person-outline" },
+  { key: "favorites", label: "⭐ نصاب‌های منتخب من", icon: "star" },
 ] as const;
 
 /** داده کیف پول واقعی از GET /api/customer/wallet — بیلد 017: + تاریخچه پرداخت‌ها */
@@ -188,7 +201,7 @@ interface WalletData {
 
 function CustomerDashboard({ user, initialTab, initialQuery, initialCategory, onTabChange }: { user: RegisteredUser; initialTab?: CustomerPanelTab; initialQuery?: string; initialCategory?: string; onTabChange?: (tab: CustomerPanelTab) => void }) {
   const { installers, loading, errorMessage, reload, favoriteList, toggleFavorite, favoritesLoading } = useShowcase();
-  // بیلد ۰۲۰ — تب اول «🏠 خانه» است؛ از نوار پایین/خانه با پارامتر باز می‌شود
+  // بیلد ۰۲۲ — تب اول «🏠 خانه»؛ پنج تب اصلی + بخش‌های دوم پروفایل
   const [activeTab, setActiveTab] = useState<CustomerPanelTab>(initialTab ?? "home");
   useEffect(() => {
     onTabChange?.(activeTab);
@@ -198,6 +211,21 @@ function CustomerDashboard({ user, initialTab, initialQuery, initialCategory, on
   const [walletLoading, setWalletLoading] = useState(true);
   const [walletError, setWalletError] = useState<string | null>(null);
   const [busyFavoriteId, setBusyFavoriteId] = useState<string | null>(null);
+
+  /* بیلد ۰۲۲ — بِج سبد خرید: GET /api/cart/count سبک */
+  const [cartCount, setCartCount] = useState(0);
+  const loadCartCount = useCallback(async () => {
+    try {
+      const data = await apiGet<{ ok: boolean; count: number; lines: number }>("/api/cart/count");
+      setCartCount(data.count ?? 0);
+    } catch {
+      /* مهمان یا خطا — بدون بِج */
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCartCount();
+  }, [loadCartCount, activeTab]);
 
   const loadWallet = useCallback(async () => {
     setWalletLoading(true);
@@ -225,14 +253,14 @@ function CustomerDashboard({ user, initialTab, initialQuery, initialCategory, on
     <>
       <SessionConnectionBanner />
 
-      {/* نوار تب‌های پنل مشتری */}
+      {/* نوار تب‌های پنل مشتری — بیلد ۰۲۲: پنج تب اصلی */}
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.customerTabBar}
       >
         {CUSTOMER_TABS.map((tab) => {
-          const active = activeTab === tab.key;
+          const active = activeTab === tab.key || (tab.key === "profile" && PROFILE_SUB_TABS.includes(activeTab));
           return (
             <Pressable
               key={tab.key}
@@ -252,15 +280,33 @@ function CustomerDashboard({ user, initialTab, initialQuery, initialCategory, on
                   <Text style={styles.customerTabBadgeText}>{chatUnread}</Text>
                 </View>
               ) : null}
+              {tab.key === "cart" && cartCount > 0 ? (
+                <View style={styles.customerTabBadge}>
+                  <Text style={styles.customerTabBadgeText}>{cartCount > 9 ? "۹+" : toPersianDigits(cartCount)}</Text>
+                </View>
+              ) : null}
             </Pressable>
           );
         })}
       </ScrollView>
 
+      {/* بیلد ۰۲۲ — نوار بازگشت برای بخش‌های دوم پروفایل (تب‌های قدیمی) */}
+      {PROFILE_SUB_TABS.includes(activeTab) ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="بازگشت به پروفایل"
+          onPress={() => setActiveTab("profile")}
+          style={({ pressed }) => [styles.subTabBackBar, pressed && { opacity: 0.85 }]}
+        >
+          <Ionicons name="arrow-forward" size={14} color={COLORS.navy} />
+          <Text style={styles.subTabBackText}>بازگشت به پروفایل — بخش دوم</Text>
+        </Pressable>
+      ) : null}
+
       {/* ── تب ۱: 🏠 خانه Rich — بیلد ۰۲۰ (هم‌ساخت وب) ── */}
       {activeTab === "home" ? <CustomerHomeSection /> : null}
 
-      {/* ── تب ۲: کشف و جستجو — بیلد ۰۲۰ سرچ یکپارچه سه‌ستونی ── */}
+      {/* ── تب ۲: کشف و جستجو — بیلد ۰۲۰ سرچ یکپارچه سه‌ستونی؛ بیلد ۰۲۲: + محصولات ── */}
       {activeTab === "discover" ? (
         <DiscoverSection
           initialQuery={initialQuery}
@@ -268,6 +314,9 @@ function CustomerDashboard({ user, initialTab, initialQuery, initialCategory, on
           onOpenVanetbar={() => setActiveTab("orders")}
         />
       ) : null}
+
+      {/* ── تب ۲: 🛒 سبد خرید بازار — بیلد ۰۲۲ (گروه‌بندی فروشگاهی + چک‌اوت امانی) ── */}
+      {activeTab === "cart" ? <MarketCartSection onCountChange={setCartCount} /> : null}
 
       {/* ── تب ۳: 📢 آگهی‌های مشتریان — بیلد ۰۲۰ (هم‌ساخت وب) ── */}
       {activeTab === "posts" ? <CustomerPostsSection role="customer" /> : null}
@@ -495,13 +544,31 @@ function CustomerDashboard({ user, initialTab, initialQuery, initialCategory, on
         </>
       ) : null}
 
-      {/* ── تب ۴: پروفایل من — داده واقعی نشست ── */}
+      {/* ── تب پروفایل من — داده واقعی نشست + بخش‌های دوم (بیلد ۰۲۲) ── */}
       {activeTab === "profile" ? (
         <View style={styles.sectionCard}>
           <View style={styles.sectionHeaderRow}>
             <Ionicons name="person-outline" size={16} color={COLORS.navy} />
             <Text style={styles.sectionCardTitle}>پروفایل مشتری</Text>
           </View>
+
+          {/* بخش‌های دوم — همه مقصدهای قبلی نوار تب‌ها اینجا در دسترس‌اند */}
+          <View style={styles.profileSubGrid}>
+            {PROFILE_SUB_BUTTONS.map((button) => (
+              <Pressable
+                key={button.key}
+                accessibilityRole="button"
+                accessibilityLabel={button.label}
+                onPress={() => setActiveTab(button.key)}
+                style={({ pressed }) => [styles.profileSubButton, pressed && { opacity: 0.85 }]}
+              >
+                <Ionicons name={button.icon} size={16} color={COLORS.navy} />
+                <Text style={styles.profileSubButtonText}>{button.label}</Text>
+                <Ionicons name="chevron-back" size={13} color={COLORS.textMuted} />
+              </Pressable>
+            ))}
+          </View>
+
           <View style={styles.customerInfoList}>
             <View style={styles.customerInfoRow}>
               <Text style={styles.customerInfoLabel}>نام و نام خانوادگی</Text>
@@ -887,13 +954,18 @@ export default function PanelScreen() {
 
   const docStatus = (isInstaller || isShop ? (profileStatus ?? "INCOMPLETE") : undefined) as ProfileStatus | undefined;
 
-  // بیلد ۰۱۹ — پارامتر تب نوار پایین برای فروشگاه (نصاب‌ها / درخواست‌ها / پروفایل)
+  // بیلد ۰۲۲ — پارامتر تب نوار پایین برای فروشگاه (محصولات / سفارش‌ها / نصاب‌ها / درخواست‌ها / پروفایل)
   const shopInitialTab =
-    routeParams.tab === "installers" || routeParams.tab === "requests" || routeParams.tab === "profile"
-      ? (routeParams.tab as "installers" | "requests" | "profile")
+    routeParams.tab === "installers" ||
+    routeParams.tab === "requests" ||
+    routeParams.tab === "profile" ||
+    routeParams.tab === "home" ||
+    routeParams.tab === "products" ||
+    routeParams.tab === "orders"
+      ? (routeParams.tab as "installers" | "requests" | "profile" | "home" | "products" | "orders")
       : undefined;
 
-  /* هایلایت نوار پایین نقش‌محور — از تب جاری پنل نگاشت می‌شود (بیلد ۰۲۰) */
+  /* هایلایت نوار پایین نقش‌محور — از تب جاری پنل نگاشت می‌شود (بیلد ۰۲۲: + سبد/محصولات) */
   const [navTab, setNavTab] = useState<MainTabId>(() =>
     routeParams.tab === "posts"
       ? "panel-posts"
@@ -905,15 +977,19 @@ export default function PanelScreen() {
             ? "panel-profile"
             : routeParams.tab === "orders"
               ? "panel-orders"
-              : routeParams.tab === "calendar"
-                ? "panel-calendar"
-                : routeParams.tab === "installers"
-                  ? "panel-installers"
-                  : routeParams.tab === "requests"
-                    ? "panel-requests"
-                    : user?.role === "installer" || user?.role === "shop"
-                      ? "panel-profile"
-                      : "home",
+              : routeParams.tab === "cart"
+                ? "panel-cart"
+                : routeParams.tab === "products"
+                  ? "panel-products"
+                  : routeParams.tab === "calendar"
+                    ? "panel-calendar"
+                    : routeParams.tab === "installers"
+                      ? "panel-installers"
+                      : routeParams.tab === "requests"
+                        ? "panel-requests"
+                        : user?.role === "installer" || user?.role === "shop"
+                          ? "panel-profile"
+                          : "home",
   );
   const handlePanelTabChange = useCallback((tab: string) => {
     const mapped: Record<string, MainTabId> = {
@@ -923,6 +999,8 @@ export default function PanelScreen() {
       chat: "panel-chat",
       profile: "panel-profile",
       orders: "panel-orders",
+      cart: "panel-cart",
+      products: "panel-products",
       calendar: "panel-calendar",
       installers: "panel-installers",
       requests: "panel-requests",
@@ -968,6 +1046,7 @@ export default function PanelScreen() {
           initialTab={
             routeParams.tab === "home" ||
             routeParams.tab === "discover" ||
+            routeParams.tab === "cart" ||
             routeParams.tab === "posts" ||
             routeParams.tab === "showcase" ||
             routeParams.tab === "favorites" ||
@@ -1155,6 +1234,31 @@ const styles = StyleSheet.create({
   customerTabBadge: { backgroundColor: "#f97316", borderRadius: 999, minWidth: 16, paddingHorizontal: 5, paddingVertical: 1, alignItems: "center" },
   customerTabBadgeText: { color: "#ffffff", fontSize: 10, fontWeight: "800" },
   customerTabTextActive: { color: "#ffffff" },
+
+  /* بیلد ۰۲۲ — بازگشت بخش‌های دوم پروفایل + دکمه‌های بخش دوم */
+  subTabBackBar: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: COLORS.tealLight,
+    borderWidth: 1,
+    borderColor: "#99f6e4",
+    borderRadius: RADII.md,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 10,
+  },
+  subTabBackText: { fontSize: 11.5, fontWeight: "900", color: COLORS.tealDark },
+  profileSubGrid: { gap: 6 },
+  profileSubButton: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: COLORS.slateLight,
+    borderRadius: RADII.md,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 11,
+  },
+  profileSubButtonText: { flex: 1, fontSize: 12, fontWeight: "900", color: COLORS.navy },
 
   /* ویترین */
   promoBanner: {

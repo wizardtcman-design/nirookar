@@ -120,6 +120,10 @@ export async function GET(request: Request) {
     customersWithOrders,
     // ── درآمد (سندباکس) ──
     walletLedgerSum,
+    // ── بیلد 022 — بازار محصولات ──
+    activeProducts,
+    shopsWithProductsRows,
+    productOrders24h,
     // ── جداول لیست ──
     recentEvents,
   ] = await Promise.all([
@@ -173,6 +177,11 @@ export async function GET(request: Request) {
 
     // درآمد پلتفرم (سندباکس) — ردیف‌های «platform» دفتر کیف پول (userId = null)
     db.walletLedger.aggregate({ where: { userId: null }, _sum: { amount: true } }),
+
+    // ── بیلد 022 — بازار محصولات: محصول فعال / فروشگاه دارای محصول / سفارش محصول ۲۴ ساعت ──
+    db.product.count({ where: { deletedAt: null, isActive: true } }),
+    db.product.groupBy({ by: ["shopId"], where: { deletedAt: null, isActive: true } }),
+    db.order.count({ where: { orderType: "PRODUCT", createdAt: { gte: since24h } } }),
 
     db.appEvent.findMany({
       orderBy: { createdAt: "desc" },
@@ -256,6 +265,12 @@ export async function GET(request: Request) {
         registerToOrderRate,
         orderCompletionRate,
       },
+    },
+    /* ── بیلد 022 — بازار محصولات (کارت‌های داشبورد) ── */
+    market: {
+      activeProducts,
+      productOrders24h,
+      shopsWithProducts: shopsWithProductsRows.length,
     },
     recentEvents: recentEvents.map((event) => ({
       id: event.id,

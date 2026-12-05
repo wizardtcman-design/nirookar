@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   LogOut,
   Megaphone,
+  Package,
   Settings,
   ShieldAlert,
   Store,
@@ -29,6 +30,7 @@ import { BroadcastsSection } from "@/components/admin/sections/broadcasts";
 import { ShopsSection } from "@/components/admin/sections/shops";
 import { InstallersSection } from "@/components/admin/sections/installers";
 import { OrdersSection } from "@/components/admin/sections/orders";
+import { ProductsSection } from "@/components/admin/sections/products";
 import { FinanceSection } from "@/components/admin/sections/finance";
 import { ViolationsSection } from "@/components/admin/sections/violations";
 import { ReportsSection } from "@/components/admin/sections/reports";
@@ -51,6 +53,7 @@ const ADMIN_NAV: readonly AdminNavItem[] = [
   { id: "installers", label: "نصاب‌ها", icon: HardHat, permission: "installers.view" },
   { id: "affiliations", label: "اتصال نصاب‌ها", icon: Handshake, permission: "installers.view" },
   { id: "orders", label: "سفارش‌ها", icon: ClipboardList, permission: "orders.view" },
+  { id: "products", label: "محصولات", icon: Package, permission: "products.view" },
   { id: "finance", label: "مالی", icon: Wallet, permission: "finance.view" },
   { id: "violations", label: "شکایات و تخلفات", icon: ShieldAlert, permission: "violations.view" },
   { id: "reports", label: "گزارش‌ها", icon: BarChart3, permission: "reports.view" },
@@ -71,6 +74,7 @@ const SECTIONS: Record<string, (props: SectionProps) => React.ReactNode> = {
   installers: () => <InstallersSection />,
   affiliations: () => <AffiliationsSection />,
   orders: () => <OrdersSection />,
+  products: ({ role }: SectionProps) => <ProductsSection role={role} />,
   finance: () => <FinanceSection />,
   violations: () => <ViolationsSection />,
   reports: () => <ReportsSection />,

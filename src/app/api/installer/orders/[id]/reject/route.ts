@@ -46,7 +46,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const myTrades = installerTrades(profile.mainTrade, profile.secondaryTrades);
   const eligible =
     order.status === "AWAITING_INSTALLER" &&
-    (order.installerId === session.id || (order.installerId === null && myTrades.includes(order.tradeCode)));
+    (order.installerId === session.id || (order.installerId === null && order.tradeCode !== null && myTrades.includes(order.tradeCode)));
   if (!eligible) {
     return NextResponse.json({ ok: false, error: "این سفارش دیگر در کارتابل شما قابل رد نیست." }, { status: 400 });
   }
