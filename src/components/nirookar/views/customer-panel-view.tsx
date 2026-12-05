@@ -7,10 +7,12 @@ import {
   Loader2,
   MapPin,
   Medal,
+  MessagesSquare,
   PackageOpen,
   RefreshCw,
   Smartphone,
   Trash2,
+  Truck,
   UserRound,
   Wallet,
   type LucideIcon,
@@ -38,6 +40,7 @@ import { InstallerCard } from "@/components/nirookar/showcase/installer-card";
 import { PromoBanner } from "@/components/nirookar/showcase/promo-banner";
 import { CustomerOrdersTab } from "@/components/nirookar/orders/customer-orders-tab";
 import { OrderWizardModal, type OrderWizardPreset } from "@/components/nirookar/orders/order-wizard-modal";
+import { ChatThreadsTab } from "@/components/nirookar/chat/chat-threads-tab";
 import { formatJalaliDateTime } from "@/components/nirookar/orders/order-bits";
 import { PAYMENT_KIND_FA, type PaymentIntentKind } from "@shared/order-core";
 import { toPersianDigits } from "@shared/installer-catalog";
@@ -61,7 +64,7 @@ import type { CustomerWalletData, ShowcaseInstallerCard } from "@/types/showcase
  * منتخب‌ها و کیف پول متصل به API واقعی هستند؛ هیچ داده جعلی نمایش داده نمی‌شود.
  */
 
-type CustomerPanelTab = "showcase" | "favorites" | "orders-wallet" | "profile";
+type CustomerPanelTab = "showcase" | "favorites" | "chat" | "orders-wallet" | "profile";
 
 interface PanelTabItem {
   key: CustomerPanelTab;
@@ -72,6 +75,7 @@ interface PanelTabItem {
 const PANEL_TABS: readonly PanelTabItem[] = [
   { key: "showcase", label: "ویترین نصاب‌ها", icon: LayoutGrid },
   { key: "favorites", label: "منتخب‌های من", icon: Bookmark },
+  { key: "chat", label: "گفتگوهای من", icon: MessagesSquare },
   { key: "orders-wallet", label: "سفارش‌ها و کیف پول", icon: Wallet },
   { key: "profile", label: "پروفایل من", icon: UserRound },
 ] as const;
@@ -103,6 +107,8 @@ export function CustomerPanelView() {
   // بیلد 015 — ویزارد ثبت سفارش (سه روش قیمت‌گذاری) + سیگنال تازه‌سازی لیست سفارش‌ها
   const [wizardOpen, setWizardOpen] = useState(false);
   const [wizardPreset, setWizardPreset] = useState<OrderWizardPreset | null>(null);
+  // بیلد ۰۱۸ — پیش‌انتخاب شغل (کارت ویژه وانت بار)
+  const [wizardPresetTrade, setWizardPresetTrade] = useState<string | null>(null);
   const [ordersRefresh, setOrdersRefresh] = useState(0);
 
   const loadProfile = useCallback(async () => {
@@ -237,6 +243,40 @@ export function CustomerPanelView() {
       {activeTab === "showcase" ? (
         <section aria-label="ویترین و انتخاب نصاب" className="space-y-4">
           <PromoBanner />
+
+          {/* بیلد ۰۱۸ — کارت ویژه خدمت «وانت بار» — بخش سرویس‌ها (دستور مالک) */}
+          <button
+            type="button"
+            onClick={() => {
+              setWizardPreset(null);
+              setWizardPresetTrade("pickup_truck_driver");
+              setWizardOpen(true);
+            }}
+            className="flex w-full items-center gap-3 rounded-3xl border border-orange-200 bg-gradient-to-l from-orange-50 via-white to-white p-4 text-right shadow-sm transition-all hover:-translate-y-0.5 hover:border-orange-300 hover:shadow-md"
+            aria-label="ثبت سفارش حمل بار با وانت بار"
+          >
+            <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-orange-100 text-2xl" aria-hidden="true">
+              🚚
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-2 text-[14.5px] font-black text-brand-navy">
+                وانت بار دارم
+                <Truck className="size-4 text-orange-500" aria-hidden="true" />
+              </span>
+              <span className="mt-0.5 block text-[11.5px] leading-5 text-slate-500">
+                حمل بار دکوراسیون و ساختمان — قیمت پایه + هر کیلومتر، با همان سه روش قیمت‌گذاری نیروکار
+              </span>
+            </span>
+            <span className="shrink-0 rounded-full bg-orange-500 px-3 py-1.5 text-[11px] font-black text-white">
+              سفارش حمل
+            </span>
+          </button>
+
+          {/* بیلد ۰۱۸ — فراخوانی صادقانه بیلد ۰۱۹ (دستور مالک، بخش ۴) */}
+          <div className="flex items-start gap-2.5 rounded-2xl border border-violet-200 bg-violet-50 px-4 py-3 text-[12px] font-bold leading-6 text-violet-700">
+            <span aria-hidden="true" className="text-base">🔍</span>
+            در بیلد ۰۱۹: جستجوی هوشمند همه نصاب‌ها و فروشگاه‌ها، دسته‌بندی خدمات دکوراسیون و ساختمان، و فیلتر ترکیبی
+          </div>
 
           <div className="space-y-3 rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -376,7 +416,14 @@ export function CustomerPanelView() {
         </section>
       ) : null}
 
-      {/* ── تب ۳: سفارش‌های من و کیف پول / اعتبار اقساطی ── */}
+      {/* ── تب ۳: گفتگوهای من — بیلد ۰۱۸ ── */}
+      {activeTab === "chat" ? (
+        <section className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
+          <ChatThreadsTab roleLabel="مشتری" />
+        </section>
+      ) : null}
+
+      {/* ── تب ۴: سفارش‌های من و کیف پول / اعتبار اقساطی ── */}
       {activeTab === "orders-wallet" ? (
         <section aria-label="سفارش‌ها و کیف پول" className="space-y-4">
           <div className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
@@ -577,8 +624,12 @@ export function CustomerPanelView() {
       {/* بیلد 015 — ویزارد ثبت سفارش (از تب سفارش‌ها یا پروفایل عمومی نصاب) */}
       <OrderWizardModal
         open={wizardOpen}
-        onClose={() => setWizardOpen(false)}
+        onClose={() => {
+          setWizardOpen(false);
+          setWizardPresetTrade(null);
+        }}
         presetInstaller={wizardPreset}
+        presetTrade={wizardPresetTrade}
         onCreated={() => {
           setOrdersRefresh((previous) => previous + 1);
           setActiveTab("orders-wallet");

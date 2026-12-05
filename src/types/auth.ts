@@ -83,6 +83,8 @@ export interface ShopRegistration {
   nationalId: string;
   city: string;
   shopName: string;
+  /** بیلد ۰۱۸ — دسته فروشگاه (فروشگاه مکمل هر شغل) — الزامی؛ از SHOP_CATEGORIES_REGISTRY */
+  categoryCode: string;
   /** بیلد 011 — حالت آزمایشی (توضیح در CustomerRegistration.isTest) */
   isTest?: boolean;
 }
@@ -149,6 +151,12 @@ export interface InstallerOwnProfile {
   sheba: string | null;
   photoUrl: string | null;
   nationalCardUrl: string | null;
+  /** بیلد ۰۱۸ — فیلدهای تخصصی خدمت وانت بار (فقط وقتی شغل وانت بار فعال است) */
+  vanetbar: {
+    vehicleType: string | null;
+    loadCapacityKg: number | null;
+    hasHelper: boolean | null;
+  };
 }
 
 export interface ShopOwnProfile {

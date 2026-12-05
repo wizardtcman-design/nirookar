@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState, type ComponentProps } from "react";
 
 import { HonestNotice, PrimaryButton, SkeletonList, StatusChip, type ProfileStatus } from "./ui";
 import { COLORS, RADII, SPACING } from "./theme";
+import { ChatThreadsSection, useChatUnreadCount } from "./chat";
+import { ShopCategoryCardMobile } from "./shop-category-card";
 import { apiGet, apiPost, connectionErrorMessage } from "./lib/api-client";
 import { toPersianDigits } from "@shared/installer-catalog";
 import { getTradeLabel } from "@shared/trades";
@@ -24,7 +26,7 @@ import type { RegisteredUser } from "./session";
 
 type IoniconName = ComponentProps<typeof Ionicons>["name"];
 
-type ShopPanelTab = "profile" | "installers" | "requests" | "showcase" | "products" | "wallet";
+type ShopPanelTab = "profile" | "installers" | "requests" | "showcase" | "products" | "chat" | "wallet";
 
 const SHOP_TABS: readonly { key: ShopPanelTab; label: string; icon: IoniconName }[] = [
   { key: "profile", label: "پروفایل فروشگاه", icon: "storefront-outline" },
@@ -32,6 +34,7 @@ const SHOP_TABS: readonly { key: ShopPanelTab; label: string; icon: IoniconName 
   { key: "requests", label: "درخواست‌های اتصال", icon: "clipboard-outline" },
   { key: "showcase", label: "ویترین فروشگاه", icon: "eye-outline" },
   { key: "products", label: "محصولات", icon: "cube-outline" },
+  { key: "chat", label: "گفتگوهای من", icon: "chatbubbles-outline" },
   { key: "wallet", label: "کیف پول", icon: "wallet-outline" },
 ] as const;
 
@@ -48,6 +51,8 @@ interface ShopProfileData {
   logoUrl: string | null;
   nationalCardUrl: string | null;
   status: string;
+  /** بیلد ۰۱۸ — دسته فروشگاه (فروشگاه مکمل هر شغل) */
+  categoryCode?: string;
   contractSignedAt: string | null;
   verifiedByName: string | null;
 }
@@ -85,6 +90,7 @@ interface AffiliationRequestData {
 
 export function ShopDashboard({ user }: { user: RegisteredUser }) {
   const [activeTab, setActiveTab] = useState<ShopPanelTab>("profile");
+  const chatUnread = useChatUnreadCount(20);
 
   return (
     <>
@@ -105,6 +111,11 @@ export function ShopDashboard({ user }: { user: RegisteredUser }) {
             >
               <Ionicons name={tab.icon} size={13} color={active ? "#ffffff" : COLORS.textSecondary} />
               <Text style={[styles.tabText, active && styles.tabTextActive]}>{tab.label}</Text>
+              {tab.key === "chat" && chatUnread > 0 ? (
+                <View style={styles.tabBadge}>
+                  <Text style={styles.tabBadgeText}>{chatUnread}</Text>
+                </View>
+              ) : null}
             </Pressable>
           );
         })}
@@ -117,13 +128,19 @@ export function ShopDashboard({ user }: { user: RegisteredUser }) {
       {activeTab === "products" ? (
         <HonestNotice
           title="محصولات فروشگاه"
-          body="🚧 در گام ۹ (غرفه محصولات + لینک معرف ۳۰ روزه) فعال می‌شود — طبق نقشه راه، هیچ دکمه جعلی‌ای در این بخش قرار نمی‌گیرد."
+          body="🏪 در بیلد ۰۲۰: ویترین محصولات با سبد خرید، تخفیف، و مدیریت موجودی — مدیریت کامل کسب‌وکار فروشگاه مشابه باسلام — طبق نقشه راه، هیچ دکمه جعلی‌ای در این بخش قرار نمی‌گیرد."
         />
+      ) : null}
+      {/* بیلد ۰۱۸ — تب گفتگوهای من (چت امن) */}
+      {activeTab === "chat" ? (
+        <View style={styles.sectionCard}>
+          <ChatThreadsSection roleLabel="فروشگاه" />
+        </View>
       ) : null}
       {activeTab === "wallet" ? (
         <HonestNotice
           title="کیف پول و تسویه فروشگاه"
-          body="🚧 در گام ۹ (کیف پول دفتری) فعال می‌شود — تسویه فروش‌ها با شماره شبای ثبت‌شده در پرونده شما انجام خواهد شد."
+          body="💰 در بیلد ۰۲۱: کیف پول یکپارچه هر ۳ نقش (مشتری، نصاب، فروشگاه) + تسویه شبا + لینک معرف ۳۰ روزه — تسویه فروش‌ها با شماره شبای ثبت‌شده در پرونده شما انجام خواهد شد."
         />
       ) : null}
     </>
@@ -204,6 +221,9 @@ function ProfileTab({ user }: { user: RegisteredUser }) {
           </Text>
         </View>
       )}
+
+      {/* بیلد ۰۱۸ — دسته‌بندی فروشگاه + پیشنهاد «فروشگاه‌های مکمل کسب‌وکار شما» */}
+      <ShopCategoryCardMobile initialCategoryCode={null} />
     </View>
   );
 }
@@ -527,6 +547,8 @@ const styles = StyleSheet.create({
   },
   tabPillActive: { backgroundColor: "#b45309", borderColor: "#b45309" },
   tabText: { fontSize: 11.5, fontWeight: "800", color: COLORS.textSecondary },
+  tabBadge: { backgroundColor: "#f97316", borderRadius: 999, minWidth: 16, paddingHorizontal: 5, paddingVertical: 1, alignItems: "center" },
+  tabBadgeText: { color: "#ffffff", fontSize: 10, fontWeight: "800" },
   tabTextActive: { color: "#ffffff" },
 
   sectionCard: {

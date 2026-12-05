@@ -2,12 +2,16 @@
 
 import { DemoBadge, SectionBanner, StatusChip } from "@/components/admin/parts";
 import { DEMO_VIOLATIONS } from "@/lib/admin-demo-data";
+import { CensoredMessagesCard } from "@/components/admin/sections/censored-messages";
 
 /** شکایات و تخلفات — نمونه طراحی جریان رسیدگی (کاملاً نمایشی) */
 export function ViolationsSection() {
   return (
     <div className="space-y-5">
       <SectionBanner extra="سیستم عملیاتی رسیدگی به شکایت و جبران خسارت، بدون بررسی و تأیید مالک ساخته نمی‌شود." />
+
+      {/* بیلد ۰۱۸ — پایش واقعی تخلف چت (پیام‌های سانسورشده) */}
+      <CensoredMessagesCard />
 
       <div className="grid gap-4 lg:grid-cols-2">
         {DEMO_VIOLATIONS.map((violation) => (

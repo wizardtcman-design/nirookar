@@ -13,6 +13,7 @@ import { AVAILABLE_TRADES, getTradeEmoji, getTradeLabel } from "@shared/trades";
 
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { OrderWizardModal, type OrderWizardPreset } from "@/components/nirookar/orders/order-wizard-modal";
+import { StartChatButton } from "@/components/nirookar/chat/chat-conversation";
 import { useAuth } from "@/hooks/use-auth";
 import { showcaseApi } from "@/services/showcase-api";
 import type { ShowcaseInstallerProfile } from "@/types/showcase";
@@ -319,6 +320,14 @@ export function InstallerProfileModal({
                 <Target className="size-5" aria-hidden="true" />
                 🎯 انتخاب این نصاب / درخواست نصب
               </button>
+              {/* بیلد ۰۱۸ — شروع گفتگو: همیشه موجود (نه فقط قبل از سفارش) */}
+              {profile ? (
+                <StartChatButton
+                  peerRole="INSTALLER"
+                  peerId={profile.userId ?? profile.id}
+                  peerName={profile.fullName}
+                />
+              ) : null}
               <button
                 type="button"
                 onClick={() => void handleToggleFavorite()}

@@ -26,13 +26,15 @@ export interface TradeDefinition {
   note?: string;
 }
 
-/** شغل‌های فعال فاز جاری — بیلد 013 (دستور مالک): ۴ شغل شروع */
+/** شغل‌های فعال فاز جاری — بیلد 013 + بیلد 018: فعال‌سازی وانت بار (دستور مالک) */
 export const TRADES_REGISTRY: readonly TradeDefinition[] = [
   // ── فعال (available: true) ──
   { key: "knauf_worker", label: "کناف‌کار", emoji: "🧱", available: true, note: "سقف کناف، تیغه خشک و تایل" },
   { key: "wallpaper_worker", label: "کاغذ دیواری‌کار", emoji: "🖼️", available: true, note: "کاغذدیواری و پنل سه‌بعدی" },
   { key: "curtain_installer", label: "نصاب پرده", emoji: "🪟", available: true, note: "پرده پانچ، رومانی و ریل سقفی" },
   { key: "tv_wall_installer", label: "نصاب دیوار تی‌وی", emoji: "📺", available: true, note: "پانل دیوار تی‌وی، آینه و نور خطی" },
+  // ── بیلد 018 — خدمت حمل دکوراسیون؛ ماشین‌حساب با قیمت پایه + هر کیلومتر ──
+  { key: "pickup_truck_driver", label: "وانت بار", emoji: "🚚", available: true, note: "حمل بار دکوراسیون و ساختمان — قیمت پایه + هر کیلومتر" },
 
   // ── به‌زودی (available: false — برچسب «🔒 به‌زودی») ──
   { key: "painter", label: "نقاش", emoji: "🎨", available: false },
@@ -60,7 +62,6 @@ export const TRADES_REGISTRY: readonly TradeDefinition[] = [
   { key: "bms_smart_home", label: "هوشمندسازی ساختمان", emoji: "🏠", available: false },
   { key: "electric_curtain_installer", label: "نصاب پرده برقی", emoji: "⚡", available: false },
   { key: "post_construction_cleaner", label: "نظافت پس از ساخت", emoji: "🧹", available: false },
-  { key: "pickup_truck_driver", label: "وانت‌بار", emoji: "🚚", available: false },
 ] as const;
 
 /** پسوند صادقانه شغل‌های هنوز غیرفعال */

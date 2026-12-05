@@ -70,6 +70,8 @@ interface OrderWizardModalProps {
   onClose: () => void;
   /** اگر از پروفایل عمومی نصاب باز شده باشد، نصاب از قبل انتخاب است */
   presetInstaller?: OrderWizardPreset | null;
+  /** بیلد ۰۱۸ — پیش‌انتخاب شغل (مثلاً وانت بار از کارت ویژه خانه) */
+  presetTrade?: string | null;
   /** پس از ثبت موفق سفارش (برای تازه‌سازی لیست سفارش‌ها) */
   onCreated?: (orderNumber: string) => void;
 }
@@ -105,7 +107,7 @@ function readVideoDuration(src: string): Promise<number> {
   });
 }
 
-export function OrderWizardModal({ open, onClose, presetInstaller, onCreated }: OrderWizardModalProps) {
+export function OrderWizardModal({ open, onClose, presetInstaller, presetTrade, onCreated }: OrderWizardModalProps) {
   const [step, setStep] = useState<WizardStep>("method");
   const [config, setConfig] = useState<OrdersPublicConfig | null>(null);
   const [configError, setConfigError] = useState<string | null>(null);
@@ -142,8 +144,11 @@ export function OrderWizardModal({ open, onClose, presetInstaller, onCreated }: 
     if (presetInstaller) {
       return AVAILABLE_TRADES.filter((trade) => presetInstaller.trades.includes(trade.key));
     }
+    if (presetTrade) {
+      return AVAILABLE_TRADES.filter((trade) => trade.key === presetTrade);
+    }
     return AVAILABLE_TRADES;
-  }, [presetInstaller]);
+  }, [presetInstaller, presetTrade]);
 
   /* پیکربندی عمومی — هر بار باز شدن از سرور تازه خوانده می‌شود */
   useEffect(() => {
@@ -181,8 +186,11 @@ export function OrderWizardModal({ open, onClose, presetInstaller, onCreated }: 
       setBnpl(false);
       setSubmitting(false);
       setCreated(null);
+    } else if (presetTrade) {
+      /* بیلد ۰۱۸ — کارت ویژه وانت بار: شغل از قبل انتخاب است؛ مشتری فقط روش قیمت‌گذاری را انتخاب می‌کند */
+      setTradeCode(presetTrade);
     }
-  }, [open]);
+  }, [open, presetTrade]);
 
   const tradeConfig = config && tradeCode ? (config.pricing.calculator[tradeCode] ?? null) : null;
 
@@ -430,7 +438,7 @@ export function OrderWizardModal({ open, onClose, presetInstaller, onCreated }: 
                   </select>
                 </div>
 
-                {/* روش ۱: ماشین‌حساب هوشمند */}
+                {/* روش ۱: ماشین‌حساب هوشمند — بیلد ۰۱۸: حالت perKm برای وانت بار */}
                 {method === "CALCULATOR" ? (
                   tradeConfig ? (
                     <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
@@ -445,13 +453,15 @@ export function OrderWizardModal({ open, onClose, presetInstaller, onCreated }: 
                           inputMode="numeric"
                           value={quantityText}
                           onChange={(event) => setQuantityText(event.target.value)}
-                          placeholder={`مثلاً ${tradeConfig.unitType === "count" ? "۲" : "۲۰"}`}
+                          placeholder={`مثلاً ${tradeConfig.unitType === "count" ? "۲" : tradeConfig.unitType === "km" ? "۱۲" : "۲۰"}`}
                           className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-[14px] outline-none focus:border-brand-teal"
                         />
                       </div>
                       {tradeConfig.extras.length > 0 ? (
                         <div className="space-y-2">
-                          <p className="text-[12.5px] font-black text-brand-navy">گزینه‌های اضافه (به‌ازای هر واحد)</p>
+                          <p className="text-[12.5px] font-black text-brand-navy">
+                            گزینه‌های اضافه {tradeConfig.perKmPrice ? "(مبلغ ثابت)" : "(به‌ازای هر واحد)"}
+                          </p>
                           {tradeConfig.extras.map((extra) => (
                             <label
                               key={extra.label}
@@ -480,22 +490,36 @@ export function OrderWizardModal({ open, onClose, presetInstaller, onCreated }: 
                         </div>
                       ) : null}
 
-                      {/* گرید قیمت لحظه‌ای */}
+                      {/* گرید قیمت لحظه‌ای — وانت بار: پایه شروع + هر کیلومتر */}
                       {estimate ? (
                         <div className="space-y-1.5 rounded-2xl bg-brand-teal-light/50 p-3.5 text-[12.5px]" aria-live="polite">
                           <div className="flex items-center justify-between">
-                            <span className="font-bold text-slate-600">قیمت پایه هر واحد</span>
+                            <span className="font-bold text-slate-600">
+                              {tradeConfig.perKmPrice ? "قیمت پایه شروع (سرویس)" : "قیمت پایه هر واحد"}
+                            </span>
                             <span className="font-extrabold text-brand-navy">{formatToman(tradeConfig.basePrice)}</span>
                           </div>
-                          <div className="flex items-center justify-between">
-                            <span className="font-bold text-slate-600">extras انتخابی (هر واحد)</span>
-                            <span className="font-extrabold text-brand-navy">
-                              {formatToman(estimate.extras.reduce((sum, extra) => sum + extra.priceDelta, 0))}
-                            </span>
-                          </div>
+                          {tradeConfig.perKmPrice ? (
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-slate-600">هر کیلومتر مسافت</span>
+                              <span className="font-extrabold text-brand-navy">
+                                {formatToman(tradeConfig.perKmPrice)} × {toPersianDigits(estimate.quantity)} کیلومتر
+                              </span>
+                            </div>
+                          ) : null}
+                          {estimate.extras.length > 0 ? (
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-slate-600">
+                                گزینه‌های انتخابی {tradeConfig.perKmPrice ? "" : "(هر واحد)"}
+                              </span>
+                              <span className="font-extrabold text-brand-navy">
+                                {formatToman(estimate.extras.reduce((sum, extra) => sum + extra.priceDelta, 0))}
+                              </span>
+                            </div>
+                          ) : null}
                           <div className="flex items-center justify-between border-t border-brand-teal/20 pt-1.5">
                             <span className="font-black text-brand-navy">
-                              تخمین کل ({toPersianDigits(estimate.quantity)} ×)
+                              تخمین کل {tradeConfig.perKmPrice ? "" : `(${toPersianDigits(estimate.quantity)} ×)`}
                             </span>
                             <span className="font-black text-brand-teal-dark">{formatToman(estimate.total)}</span>
                           </div>

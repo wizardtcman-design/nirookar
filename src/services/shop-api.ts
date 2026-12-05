@@ -31,6 +31,8 @@ export interface ShopOwnData {
   logoUrl: string | null;
   nationalCardUrl: string | null;
   status: string;
+  /** بیلد ۰۱۸ — دسته فروشگاه (فروشگاه مکمل هر شغل) از SHOP_CATEGORIES_REGISTRY */
+  categoryCode: string;
   contractSignedAt: string | null;
   verifiedByName: string | null;
 }

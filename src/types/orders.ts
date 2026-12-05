@@ -145,7 +145,8 @@ export interface OrdersPublicConfig {
   /** روشن/خاموش سه روش قیمت‌گذاری — پویا از تنظیمات ادمین */
   pricingMethodsEnabled: Record<"SMART_CALCULATOR" | "PHOTO_VIDEO_VISIT" | "ON_SITE_DEPOSIT", boolean>;
   pricing: {
-    calculator: Record<string, { unitType: "m2" | "meter" | "count"; basePrice: number; extras: { label: string; priceDelta: number }[] }>;
+    /** بیلد ۰۱۸ — perKmPrice برای وانت بار (حالت حمل: قیمت پایه + هر کیلومتر) */
+    calculator: Record<string, { unitType: "m2" | "meter" | "count" | "km"; basePrice: number; perKmPrice?: number; extras: { label: string; priceDelta: number }[] }>;
     photoVisit: { enabled: boolean; maxPhotos: number; maxVideoSeconds: number };
     inPersonVisit: { enabled: boolean; depositMin: number; depositMax: number; depositDefault: number; depositSplitOnForfeit: { platform: number; installer: number } };
   };

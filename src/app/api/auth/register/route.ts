@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { SPECIALTY_KEYS } from "@shared/specialties";
 import { validateInstallerTrades } from "@shared/trades";
+import { isValidShopCategoryCode } from "@shared/shop-categories";
 import {
   isValidIranianNationalId,
   isValidMobile,
@@ -386,6 +387,14 @@ export async function POST(request: Request) {
   const shopName = typeof body.shopName === "string" ? body.shopName.trim() : "";
   const shopNameCheck = validateRequiredText(shopName, 3);
   if (!shopNameCheck.ok) return bad(`نام فروشگاه: ${shopNameCheck.message}`);
+  /**
+   * بیلد ۰۱۸ — دسته فروشگاه (فروشگاه مکمل هر شغل): اجباری در ثبت‌نام؛
+   * کلید از SHOP_CATEGORIES_REGISTRY — از Dropdown پویا انتخاب می‌شود.
+   */
+  const categoryCode = typeof body.categoryCode === "string" ? body.categoryCode.trim() : "";
+  if (!isValidShopCategoryCode(categoryCode)) {
+    return bad("انتخاب دسته‌بندی فروشگاه الزامی است — از فهرست دسته‌ها یکی را انتخاب کنید.");
+  }
   const ownerName = `${firstName} ${lastName}`.trim();
 
   let user;
@@ -404,6 +413,7 @@ export async function POST(request: Request) {
             ownerName,
             nationalId,
             contactPhone: phone,
+            categoryCode,
             status: "INCOMPLETE",
           },
         },
@@ -428,6 +438,7 @@ export async function POST(request: Request) {
       role: "shop",
       shopName,
       ownerName,
+      categoryCode,
       method: authMethod,
       isTest,
       note: "ثبت‌نام اولیه — مدارک هنوز از پنل شخصی ارسال نشده (INCOMPLETE)",

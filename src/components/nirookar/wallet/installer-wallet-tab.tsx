@@ -106,6 +106,12 @@ export function InstallerWalletTab() {
         ) : null}
       </div>
 
+      {/* بیلد ۰۱۸ — فراخوانی صادقانه کیف پول یکپارچه (دستور مالک، بخش ۴) */}
+      <div className="flex items-start gap-2.5 rounded-2xl border border-violet-200 bg-violet-50 px-4 py-3 text-[12px] font-bold leading-6 text-violet-700">
+        <span aria-hidden="true" className="text-base">💰</span>
+        در بیلد ۰۲۱: کیف پول یکپارچه هر ۳ نقش (مشتری، نصاب، فروشگاه) + تسویه شبا + لینک معرف ۳۰ روزه
+      </div>
+
       {/* دفتر تراکنش — Append-Only */}
       <section className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5" aria-label="دفتر تراکنش">
         <div className="mb-3 flex items-center justify-between gap-2">

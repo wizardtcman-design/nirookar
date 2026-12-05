@@ -13,6 +13,7 @@ import {
   ImageUp,
   Loader2,
   MapPin,
+  MessagesSquare,
   Pencil,
   ScrollText,
   ShieldCheck,
@@ -51,6 +52,7 @@ import { navigateToView } from "@/lib/navigation";
 import { installerApi, type PortfolioItemData } from "@/services/installer-api";
 import { InstallerOrdersTab } from "@/components/nirookar/orders/installer-orders-tab";
 import { InstallerCalendarTab } from "@/components/nirookar/orders/installer-calendar-tab";
+import { ChatThreadsTab } from "@/components/nirookar/chat/chat-threads-tab";
 import { authRepository } from "@/services";
 import type { InstallerOwnProfile } from "@/types/auth";
 import { cn } from "@/lib/utils";
@@ -73,7 +75,7 @@ interface FormErrors {
   [key: string]: string | undefined;
 }
 
-type InstallerPanelTab = "profile" | "portfolio" | "shop" | "calendar" | "orders" | "wallet";
+type InstallerPanelTab = "profile" | "portfolio" | "shop" | "calendar" | "orders" | "chat" | "wallet";
 
 const PANEL_TABS: readonly { key: InstallerPanelTab; label: string; icon: LucideIcon }[] = [
   { key: "profile", label: "پروفایل من", icon: HardHat },
@@ -81,6 +83,7 @@ const PANEL_TABS: readonly { key: InstallerPanelTab; label: string; icon: Lucide
   { key: "shop", label: "فروشگاه وابسته", icon: Store },
   { key: "calendar", label: "تقویم ظرفیت", icon: CalendarDays },
   { key: "orders", label: "درخواست‌های مشتری", icon: ClipboardList },
+  { key: "chat", label: "گفتگوهای من", icon: MessagesSquare },
   { key: "wallet", label: "کیف پول و تسویه", icon: ScrollText },
 ];
 
@@ -173,6 +176,13 @@ export function InstallerPanelView() {
       {activeTab === "orders" ? (
         <div className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
           <InstallerOrdersTab />
+        </div>
+      ) : null}
+
+      {/* ── بیلد ۰۱۸ — تب گفتگوهای من (چت امن) ── */}
+      {activeTab === "chat" ? (
+        <div className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
+          <ChatThreadsTab roleLabel="نصاب" />
         </div>
       ) : null}
 
@@ -279,6 +289,7 @@ function ProfileTab({
 
           {/* بیلد 013 — انتخاب شغل اصلی و شغل‌های فرعی از رجیستری مشاغل */}
           <TradesCard profile={profile} onSaved={onReload} />
+          {hasVanetbarTrade(profile) ? <VanetbarCard profile={profile} onSaved={onReload} /> : null}
 
           {/* بیلد 013 — شاخص‌های اعتبار و ستاره موتور رتبه‌بندی */}
           <TrustCard profile={profile} />
@@ -454,6 +465,146 @@ function TradesCard({ profile, onSaved }: { profile: InstallerOwnProfile; onSave
           <span className="flex items-center gap-2">
             <ShieldCheck className="size-5" aria-hidden="true" />
             {saving ? "در حال ذخیره..." : "ذخیره شغل‌ها"}
+          </span>
+        </PrimaryButton>
+      </div>
+    </section>
+  );
+}
+
+/* ── بیلد ۰۱۸ — کارت تخصصی وانت بار (فقط وقتی شغل وانت بار فعال است) ── */
+
+const VANETBAR_TRADE_KEY_LOCAL = "pickup_truck_driver";
+const VANETBAR_VEHICLE_TYPES = ["وانت", "کامیونت", "نیسان"] as const;
+
+function hasVanetbarTrade(profile: InstallerOwnProfile): boolean {
+  return profile.mainTrade === VANETBAR_TRADE_KEY_LOCAL || profile.secondaryTrades.includes(VANETBAR_TRADE_KEY_LOCAL);
+}
+
+function VanetbarCard({ profile, onSaved }: { profile: InstallerOwnProfile; onSaved: () => Promise<void> }) {
+  const [vehicleType, setVehicleType] = useState(profile.vanetbar.vehicleType ?? "");
+  const [loadCapacityKg, setLoadCapacityKg] = useState(profile.vanetbar.loadCapacityKg ? String(profile.vanetbar.loadCapacityKg) : "");
+  const [hasHelper, setHasHelper] = useState(profile.vanetbar.hasHelper ?? false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const dirty =
+    vehicleType !== (profile.vanetbar.vehicleType ?? "") ||
+    loadCapacityKg !== (profile.vanetbar.loadCapacityKg ? String(profile.vanetbar.loadCapacityKg) : "") ||
+    hasHelper !== (profile.vanetbar.hasHelper ?? false);
+
+  async function handleSave() {
+    const capacity = Number(normalizeDigits(loadCapacityKg).replace(/\D/g, ""));
+    if (!VANETBAR_VEHICLE_TYPES.includes(vehicleType as (typeof VANETBAR_VEHICLE_TYPES)[number])) {
+      setError("نوع خودرو را انتخاب کنید");
+      return;
+    }
+    if (!capacity || capacity < 100 || capacity > 50000) {
+      setError("ظرفیت بار باید بین ۱۰۰ تا ۵۰٬۰۰۰ کیلوگرم باشد");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          vanetbarVehicleType: vehicleType,
+          vanetbarLoadCapacityKg: capacity,
+          vanetbarHasHelper: hasHelper,
+        }),
+      });
+      const data = (await response.json()) as { ok?: boolean; error?: string } | null;
+      if (!response.ok || !data?.ok) {
+        throw new Error(data?.error ?? "خطا در ذخیره اطلاعات وانت بار");
+      }
+      toast.success("اطلاعات وانت بار شما ذخیره شد و در ویترین حمل بار نمایش داده می‌شود");
+      await onSaved();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "خطا در ذخیره اطلاعات وانت بار");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="rounded-3xl border border-orange-200 bg-orange-50/40 p-5 shadow-sm" aria-label="اطلاعات وانت بار">
+      <h2 className="text-sm font-black text-brand-navy">🚚 اطلاعات تخصصی وانت بار</h2>
+      <p className="mt-1 text-[12px] leading-6 text-slate-500">
+        این مشخصات در سفارش‌های حمل بار نمایش داده می‌شود؛ قیمت‌گذاری (پایه + هر کیلومتر + extras) از تنظیمات پلتفرم خوانده می‌شود و شعاع پوشش هم از همان‌جا تعیین می‌گردد.
+      </p>
+      <div className="mt-4 grid gap-4 sm:grid-cols-3">
+        <div>
+          <label htmlFor="vb-type" className="mb-1.5 block text-[12.5px] font-bold text-brand-navy">
+            نوع خودرو <span className="text-rose-500">*</span>
+          </label>
+          <select
+            id="vb-type"
+            value={vehicleType}
+            onChange={(event) => {
+              setVehicleType(event.target.value);
+              setError(null);
+            }}
+            className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-[13px] outline-none focus:border-brand-teal"
+          >
+            <option value="">— انتخاب کنید —</option>
+            {VANETBAR_VEHICLE_TYPES.map((type) => (
+              <option key={type} value={type}>
+                {type}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="vb-capacity" className="mb-1.5 block text-[12.5px] font-bold text-brand-navy">
+            ظرفیت بار (کیلوگرم) <span className="text-rose-500">*</span>
+          </label>
+          <input
+            id="vb-capacity"
+            type="number"
+            min={100}
+            max={50000}
+            inputMode="numeric"
+            value={loadCapacityKg}
+            onChange={(event) => {
+              setLoadCapacityKg(event.target.value);
+              setError(null);
+            }}
+            placeholder="مثلاً ۱۲۰۰"
+            className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-[13px] outline-none focus:border-brand-teal"
+          />
+        </div>
+        <div>
+          <span className="mb-1.5 block text-[12.5px] font-bold text-brand-navy">کمک‌کار دارید؟</span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={hasHelper}
+            onClick={() => setHasHelper((previous) => !previous)}
+            className={cn(
+              "flex min-h-[44px] w-full items-center justify-between rounded-xl border px-3.5 text-[12.5px] font-extrabold transition-colors",
+              hasHelper ? "border-brand-teal bg-brand-teal-light/60 text-brand-teal-dark" : "border-slate-200 bg-white text-slate-500",
+            )}
+          >
+            {hasHelper ? "بله — حمل با کمک‌کار" : "خیر — تک‌نفره"}
+            <span aria-hidden="true">{hasHelper ? "✓" : "—"}</span>
+          </button>
+        </div>
+      </div>
+
+      {error ? (
+        <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-800">
+          {error}
+        </p>
+      ) : null}
+
+      <div className="mt-4">
+        <PrimaryButton type="button" disabled={saving || !dirty} onClick={() => void handleSave()}>
+          <span className="flex items-center gap-2">
+            <ShieldCheck className="size-5" aria-hidden="true" />
+            {saving ? "در حال ذخیره..." : "ذخیره اطلاعات وانت بار"}
           </span>
         </PrimaryButton>
       </div>

@@ -4,6 +4,7 @@ import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useCallback, useEffect, useState } from "react";
 
 import { AppShell, ConnectionBanner, HonestNotice, PrimaryButton, SkeletonList } from "../src/ui";
+import { StartChatButton } from "../src/chat";
 import { COLORS, RADII, SPACING } from "../src/theme";
 import { useSession } from "../src/session";
 import { apiGet, connectionErrorMessage } from "../src/lib/api-client";
@@ -32,6 +33,8 @@ import { TRUST_SCORE_FA, type TrustScoreKey } from "@shared/rating";
 
 /** پروفایل عمومی کامل از سرور — هم‌ساخت ShowcaseInstallerProfile وب */
 interface InstallerProfileData extends ApiShowcaseInstaller {
+  /** بیلد ۰۱۸ — userId برای شروع گفتگوی چت امن */
+  userId: string;
   workHistory: string;
   portfolio: { id: string; title: string; description: string; tradeId: string | null; imageUrl: string | null; imageKb: number | null }[];
   reviews: { id: string; authorName: string; rating: number; text: string }[];
@@ -299,6 +302,8 @@ export default function InstallerScreen() {
         onPress={handleOrderPress}
         style={styles.orderButton}
       />
+      {/* بیلد ۰۱۸ — شروع گفتگو: همیشه موجود (نه فقط قبل از سفارش) */}
+      {profile ? <StartChatButton peerRole="INSTALLER" peerId={profile.userId ?? profile.id} peerName={profile.fullName} /> : null}
       <PrimaryButton
         label={favorite ? "✓ در منتخب‌های من" : "⭐ افزودن به نصاب‌های منتخب من"}
         color={favorite ? COLORS.tealDark : COLORS.textSecondary}

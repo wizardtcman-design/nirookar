@@ -172,10 +172,23 @@ export interface OrderEstimateResult {
   total: number;
 }
 
+/** کلید شغل وانت بار — بیلد 018 (فعال‌سازی خدمت حمل دکوراسیون) */
+export const VANETBAR_TRADE_KEY = "pickup_truck_driver";
+
+/** آیا این شغل، وانت بار است؟ (برای مسیرهای ویژه حمل) */
+export function isVanetbarTrade(tradeCode: string): boolean {
+  return tradeCode === VANETBAR_TRADE_KEY;
+}
+
 /**
  * محاسبه تخمین سفارش با پیکربندی شغل از تنظیمات ادمین.
  * مدل محاسبه (سند مادر): هر extra «به‌ازای هر واحد» اضافه می‌شود؛
  * total = تعداد × (قیمت پایه + مجموع extras انتخاب‌شده).
+ *
+ * بیلد 018 — وانت بار (حالت perKmPrice):
+ *   total = قیمت پایه شروع + perKmPrice × کیلومتر + مجموع extras انتخاب‌شده (ثابت)
+ * extras در این حالت مبلغ ثابت‌اند (طبقه/پله، کمک‌کار، زمان شب، بار حجیم) و
+ * در کیلومتر ضرب نمی‌شوند. هیچ عددی اینجا هاردکد نیست؛ همه از تنظیمات می‌آید.
  */
 export function calculateOrderEstimate(
   config: CalculatorTradePricing,
@@ -185,6 +198,19 @@ export function calculateOrderEstimate(
   const safeQuantity = Math.max(0, Math.floor(quantity));
   const selected = config.extras.filter((extra) => selectedExtraLabels.includes(extra.label));
   const extrasDelta = selected.reduce((sum, extra) => sum + extra.priceDelta, 0);
+
+  if (config.perKmPrice != null && config.perKmPrice > 0) {
+    /* وانت بار — قیمت پایه شروع + هر کیلومتر + extras ثابت */
+    const total = Math.max(0, Math.round(config.basePrice + config.perKmPrice * safeQuantity + extrasDelta));
+    return {
+      quantity: safeQuantity,
+      unitType: config.unitType,
+      basePrice: config.basePrice,
+      extras: selected.map((extra) => ({ label: extra.label, priceDelta: extra.priceDelta })),
+      total,
+    };
+  }
+
   const unitPrice = config.basePrice + extrasDelta;
   const total = Math.max(0, Math.round(safeQuantity * unitPrice));
   return {
@@ -196,11 +222,12 @@ export function calculateOrderEstimate(
   };
 }
 
-/** برچسب فارسی واحد قیمت‌گذاری هر شغل */
+/** برچسب فارسی واحد قیمت‌گذاری هر شغل — بیلد 018: km برای وانت بار */
 export const CALCULATOR_UNIT_FA: Record<CalculatorUnitType, string> = {
   m2: "متر مربع",
   meter: "متر طول",
   count: "عدد",
+  km: "کیلومتر مسافت",
 };
 
 /* ─────────── خرید اقساطی (BNPL) ─────────── */
@@ -580,7 +607,7 @@ export const WALLET_LEDGER_KIND_FA: Record<WalletLedgerKind, string> = {
   ADJUSTMENT: "اصلاح حساب",
 };
 
-/** انواع اعلان درون‌برنامه‌ای — بیلد 017 */
+/** انواع اعلان درون‌برنامه‌ای — بیلد 017 + بیلد 018: CHAT_MESSAGE */
 export const NOTIFICATION_TYPES = [
   "ESCROW_HELD",
   "PHOTOS_BEFORE_UPLOADED",
@@ -594,6 +621,7 @@ export const NOTIFICATION_TYPES = [
   "WARRANTY_ISSUED",
   "CANCELLED_BY_INSTALLER",
   "ESCROW_REFUNDED",
+  "CHAT_MESSAGE",
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -610,6 +638,7 @@ export const NOTIFICATION_TYPE_FA: Record<NotificationType, { emoji: string; tit
   WARRANTY_ISSUED: { emoji: "🛡️", title: "گواهی گارانتی صادر شد" },
   CANCELLED_BY_INSTALLER: { emoji: "🚫", title: "لغو سفارش توسط نصاب" },
   ESCROW_REFUNDED: { emoji: "↩️", title: "بازگشت مبلغ امانی" },
+  CHAT_MESSAGE: { emoji: "💬", title: "پیام جدید در گفتگو" },
 };
 
 /**

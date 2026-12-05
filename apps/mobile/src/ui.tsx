@@ -392,13 +392,16 @@ interface SegmentedTabsProps<T extends string> {
   onChange: (id: T) => void;
   /** رنگ فعال‌سازی — پیش‌فرض سرمه‌ای برند */
   accentColor?: string;
+  /** بیلد ۰۱۸ — Badge خوانده‌نشده (مثلاً روی تب «گفتگوهای من») */
+  badges?: Partial<Record<T, number>>;
 }
 
-export function SegmentedTabs<T extends string>({ options, value, onChange, accentColor = COLORS.navy }: SegmentedTabsProps<T>) {
+export function SegmentedTabs<T extends string>({ options, value, onChange, accentColor = COLORS.navy, badges }: SegmentedTabsProps<T>) {
   return (
     <View style={styles.segmentWrap}>
       {options.map((option) => {
         const isActive = option.id === value;
+        const badgeCount = badges?.[option.id] ?? 0;
         return (
           <Pressable
             key={option.id}
@@ -414,6 +417,11 @@ export function SegmentedTabs<T extends string>({ options, value, onChange, acce
             <Text style={[styles.segmentLabel, isActive && styles.segmentLabelActive]} numberOfLines={1}>
               {option.label}
             </Text>
+            {badgeCount > 0 ? (
+              <View style={styles.segmentBadge}>
+                <Text style={styles.segmentBadgeText}>{badgeCount}</Text>
+              </View>
+            ) : null}
           </Pressable>
         );
       })}
@@ -653,6 +661,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
   },
   segmentLabel: { fontSize: 13, fontWeight: "700", color: COLORS.textSecondary },
+  segmentBadge: { backgroundColor: "#f97316", borderRadius: 999, minWidth: 16, paddingHorizontal: 5, paddingVertical: 1, alignItems: "center", marginLeft: 4 },
+  segmentBadgeText: { color: "#ffffff", fontSize: 10, fontWeight: "800" },
   segmentLabelActive: { color: COLORS.white, fontWeight: "800" },
 
   /* چیپ وضعیت */

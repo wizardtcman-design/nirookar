@@ -56,6 +56,8 @@ export async function GET() {
       logoUrl: profile.logoUrl,
       nationalCardUrl: profile.nationalCardUrl,
       status: profile.status,
+      /** بیلد ۰۱۸ — دسته فروشگاه (فروشگاه مکمل هر شغل) */
+      categoryCode: profile.categoryCode,
       contractSignedAt: profile.contractSignedAt ? profile.contractSignedAt.toISOString() : null,
       verifiedByName: profile.verifiedByName,
     },

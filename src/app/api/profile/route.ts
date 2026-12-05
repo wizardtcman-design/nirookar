@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { validateInstallerTrades } from "@shared/trades";
+import { validateInstallerTrades, isAvailableTradeKey } from "@shared/trades";
+import { VANETBAR_TRADE_KEY } from "@shared/order-core";
 import { db } from "@/lib/db";
 import { getSessionUser } from "@/server/session";
 import { loadPlatformSettings, membershipFromCreatedAt, parseSecondaryTrades, parseSpecialties, ratingForProfile } from "@/server/installer-view";
@@ -72,6 +73,12 @@ export async function GET() {
         sheba: p.sheba,
         photoUrl: p.photoUrl,
         nationalCardUrl: p.nationalCardUrl,
+        /** بیلد ۰۱۸ — فیلدهای تخصصی وانت بار */
+        vanetbar: {
+          vehicleType: p.vanetbarVehicleType,
+          loadCapacityKg: p.vanetbarLoadCapacityKg,
+          hasHelper: p.vanetbarHasHelper,
+        },
       },
       verifiedByName: p.verifiedByName,
     });
@@ -173,6 +180,59 @@ export async function PATCH(request: Request) {
         details: { mainTrade: tradesCheck.mainTrade, secondaryTrades: tradesCheck.secondaryTrades },
       });
       return NextResponse.json({ ok: true, mainTrade: tradesCheck.mainTrade, secondaryTrades: tradesCheck.secondaryTrades });
+    }
+
+    /* ── بیلد ۰۱۸ — فیلدهای تخصصی وانت بار (فقط برای شغل وانت بار) ── */
+    const hasVanetbar =
+      typeof body.vanetbarVehicleType === "string" ||
+      body.vanetbarLoadCapacityKg !== undefined ||
+      body.vanetbarHasHelper !== undefined;
+    if (hasVanetbar) {
+      const profile = await db.installerProfile.findUnique({ where: { userId: session.id } });
+      if (!profile) {
+        return NextResponse.json({ ok: false, error: "پروفایل نصاب یافت نشد." }, { status: 404 });
+      }
+      /* شغل وانت بار باید فعال باشد؛ در غیر این‌صورت فیلدها پاک می‌شوند */
+      if (!isAvailableTradeKey(VANETBAR_TRADE_KEY)) {
+        return NextResponse.json({ ok: false, error: "خدمت وانت بار در حال حاضر فعال نیست." }, { status: 409 });
+      }
+      const vehicleTypes = ["وانت", "کامیونت", "نیسان"] as const;
+      const vehicleTypeRaw = typeof body.vanetbarVehicleType === "string" ? body.vanetbarVehicleType.trim() : "";
+      if (!vehicleTypes.includes(vehicleTypeRaw as (typeof vehicleTypes)[number])) {
+        return NextResponse.json({ ok: false, error: "نوع خودرو باید یکی از وانت، کامیونت یا نیسان باشد." }, { status: 400 });
+      }
+      const loadCapacityKg = Math.round(Number(body.vanetbarLoadCapacityKg ?? 0));
+      if (!Number.isFinite(loadCapacityKg) || loadCapacityKg < 100 || loadCapacityKg > 50_000) {
+        return NextResponse.json({ ok: false, error: "ظرفیت بار باید بین ۱۰۰ تا ۵۰٬۰۰۰ کیلوگرم باشد." }, { status: 400 });
+      }
+      const hasHelper = Boolean(body.vanetbarHasHelper);
+      const vanetbarMain = profile.mainTrade === VANETBAR_TRADE_KEY || parseSecondaryTrades(profile.secondaryTrades).includes(VANETBAR_TRADE_KEY);
+      if (!vanetbarMain) {
+        return NextResponse.json(
+          { ok: false, error: "برای ثبت اطلاعات وانت بار، ابتدا شغل «وانت بار» را در شغل اصلی یا فرعی خود فعال کنید." },
+          { status: 409 },
+        );
+      }
+      await db.installerProfile.update({
+        where: { id: profile.id },
+        data: {
+          vanetbarVehicleType: vehicleTypeRaw,
+          vanetbarLoadCapacityKg: loadCapacityKg,
+          vanetbarHasHelper: hasHelper,
+        },
+      });
+      await writeAudit({
+        actorId: session.id,
+        actorRole: "installer",
+        action: "INSTALLER_VANETBAR_PROFILE_UPDATED",
+        entityType: "InstallerProfile",
+        entityId: profile.id,
+        details: { vanetbarVehicleType: vehicleTypeRaw, vanetbarLoadCapacityKg: loadCapacityKg, vanetbarHasHelper: hasHelper },
+      });
+      return NextResponse.json({
+        ok: true,
+        vanetbar: { vehicleType: vehicleTypeRaw, loadCapacityKg, hasHelper },
+      });
     }
   }
 

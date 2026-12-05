@@ -61,6 +61,14 @@ export function SettingsSection({ role }: { role: AdminRole }) {
     setSettings((prev) => (prev ? { ...prev, ...update } : prev));
   }
 
+  /* بیلد ۰۱۸ — patch تودرتوی چت امن و وانت بار */
+  function patchChat(update: Partial<PlatformSettings["chat"]>) {
+    setSettings((prev) => (prev ? { ...prev, chat: { ...prev.chat, ...update } } : prev));
+  }
+  function patchVanetbar(update: Partial<PlatformSettings["vanetbar"]>) {
+    setSettings((prev) => (prev ? { ...prev, vanetbar: { ...prev.vanetbar, ...update } } : prev));
+  }
+
   async function handleSave() {
     if (!settings) return;
     setSaving(true);
@@ -452,15 +460,74 @@ export function SettingsSection({ role }: { role: AdminRole }) {
       {/* ── بیلد 015 — مدل قیمت‌گذاری و BNPL (موتور سفارش) ── */}
       <PricingEngineCard settings={settings} patch={patch} canManage={canManage} />
 
-      {/* ── پلیس خودکار چت ── */}
-      <SettingsCard title="پلیس خودکار چت" live>
-        <ToggleRow
-          id="chat-police"
-          label="سانسور شماره موبایل و آیدی شبکه‌های اجتماعی در چت تا قبل از پرداخت امانی"
-          checked={settings.chatPoliceEnabled}
-          disabled={!canManage}
-          onCheckedChange={(checked) => patch({ chatPoliceEnabled: checked })}
-        />
+      {/* ── بیلد ۰۱۸ — چت امن با پلیس سانسور ── */}
+      <SettingsCard title="چت امن — پلیس سانسور (بیلد ۰۱۸)" live>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <ToggleRow
+            id="chat-enabled"
+            label="چت پلتفرم فعال باشد (خاموش کردن = بستن همه گفتگوها)"
+            checked={settings.chat.chatEnabled}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchChat({ chatEnabled: checked })}
+          />
+          <ToggleRow
+            id="censor-enabled"
+            label="پلیس سانسور: حذف شماره موبایل و آیدی شبکه‌های اجتماعی در پیام‌ها"
+            checked={settings.chat.censorEnabled}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchChat({ censorEnabled: checked })}
+          />
+          <ToggleRow
+            id="unlock-on-escrow"
+            label="با پرداخت امانی، سانسور گفتگو برداشته شود (چت آزاد)"
+            checked={settings.chat.unlockOnEscrow}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchChat({ unlockOnEscrow: checked })}
+          />
+          <NumberField
+            id="censor-warning-threshold"
+            label="آستانه هشدار به کاربر (تعداد پیام سانسورشده)"
+            value={settings.chat.censorWarningThreshold}
+            range={PLATFORM_SETTINGS_LIMITS.censorWarningThreshold}
+            disabled={!canManage}
+            onChange={(value) => patchChat({ censorWarningThreshold: value })}
+          />
+          <NumberField
+            id="chat-max-length"
+            label="حداکثر طول هر پیام (کاراکتر)"
+            value={settings.chat.maxMessageLength}
+            range={PLATFORM_SETTINGS_LIMITS.chatMaxMessageLength}
+            disabled={!canManage}
+            onChange={(value) => patchChat({ maxMessageLength: value })}
+          />
+          <NumberField
+            id="chat-max-attachment"
+            label="حداکثر حجم پیوست عکس (کیلوبایت — فشرده‌ساز ۲۰۰KB)"
+            value={settings.chat.maxAttachmentKb}
+            range={PLATFORM_SETTINGS_LIMITS.chatMaxAttachmentKb}
+            disabled={!canManage}
+            onChange={(value) => patchChat({ maxAttachmentKb: value })}
+          />
+          <NumberField
+            id="chat-poll-seconds"
+            label="فاصله به‌روزرسانی زنده گفتگو (ثانیه)"
+            value={settings.chat.pollIntervalSeconds}
+            range={PLATFORM_SETTINGS_LIMITS.chatPollIntervalSeconds}
+            disabled={!canManage}
+            onChange={(value) => patchChat({ pollIntervalSeconds: value })}
+          />
+          <NumberField
+            id="vanetbar-radius"
+            label="شعاع پوشش خدمت وانت بار (کیلومتر)"
+            value={settings.vanetbar.coverageRadiusKm}
+            range={PLATFORM_SETTINGS_LIMITS.vanetbarCoverageRadiusKm}
+            disabled={!canManage}
+            onChange={(value) => patchVanetbar({ coverageRadiusKm: value })}
+          />
+        </div>
+        <p className="mt-2 text-[11px] leading-5 text-slate-400">
+          متن پس از سانسور ذخیره می‌شود — متن اصلی هرگز برای طرف مقابل قابل‌خواندن نیست؛ فقط پیش‌نمایش محدود در بخش «شکایات و تخلفات → پیام‌های سانسور شده» برای پایش تخلف می‌آید.
+        </p>
       </SettingsCard>
 
       {/* ── بیلد 016 — قانون ۲ ساعته اولویت فروشگاه ── */}
@@ -927,11 +994,12 @@ function EscrowWarrantyCard({
   );
 }
 
-/** واحد قیمت‌گذاری — برچسب فارسی */
+/** واحد قیمت‌گذاری — برچسب فارسی — بیلد ۰۱۸: km برای وانت بار */
 const CALCULATOR_UNIT_FA_ADMIN: Record<CalculatorUnitType, string> = {
   m2: "متر مربع (m2)",
   meter: "متر طول",
   count: "عدد",
+  km: "کیلومتر مسافت (وانت بار)",
 };
 
 /**

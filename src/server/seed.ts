@@ -208,10 +208,29 @@ async function seedShowcaseShowshops(seedPasswordHash: string): Promise<void> {
           status: "ACTIVE",
           contractSignedAt: new Date(),
           verifiedByName: "مدیریت نیروکار",
+          /* بیلد ۰۱۸ — دسته فروشگاه از رجیستری «فروشگاه مکمل هر شغل» */
+          categoryCode: shopCategoryForSeed(shop.shopName),
         },
+      });
+    } else if (!existingProfile.categoryCode || existingProfile.categoryCode === "general_tools") {
+      /* فروشگاه‌های Seed قدیمی — پر کردن دسته (فروشگاه‌های واقعی دست نمی‌خورند) */
+      await db.shopProfile.update({
+        where: { id: existingProfile.id },
+        data: { categoryCode: shopCategoryForSeed(shop.shopName) },
       });
     }
   }
+}
+
+/**
+ * بیلد ۰۱۸ — نگاشت دسته فروشگاه‌های Seed از رجیستری SHOP_CATEGORIES_REGISTRY.
+ * دسته‌های تخصصی بر اساس شرح هر فروشگاه نمونه؛ پیش‌فرض general_tools.
+ */
+function shopCategoryForSeed(shopName: string): string {
+  if (shopName.includes("انبار مرکزی دکوراسیون")) return "marble_sheet_supplier";
+  if (shopName.includes("پرده")) return "curtain_fabric";
+  if (shopName.includes("آریا دکور")) return "wood_shop";
+  return "general_tools";
 }
 
 async function seedShowcaseInstallers(seedPasswordHash: string): Promise<void> {

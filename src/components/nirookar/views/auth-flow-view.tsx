@@ -17,6 +17,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { getTradeOptions, MAX_SECONDARY_TRADES } from "@shared/trades";
+import { getShopCategoryOptions } from "@shared/shop-categories";
 import { toPersianDigits } from "@shared/installer-catalog";
 import {
   normalizeDigits,
@@ -1227,6 +1228,8 @@ function ShopRegisterForm({
   const [confirmPassword, setConfirmPassword] = useState("");
   const [city, setCity] = useState(cities[0] ?? "");
   const [shopName, setShopName] = useState("");
+  // بیلد ۰۱۸ — دسته فروشگاه (فروشگاه مکمل هر شغل) — الزامی در ثبت‌نام
+  const [categoryCode, setCategoryCode] = useState("");
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitting, setSubmitting] = useState(false);
   // بیلد 011 — حالت آزمایشی: پیش‌فرض روشن در محیط تست
@@ -1245,6 +1248,7 @@ function ShopRegisterForm({
         passwordMode && confirmPassword !== password ? "تکرار رمز عبور با رمز عبور یکسان نیست" : undefined,
       city: city ? undefined : "شهر را انتخاب کنید",
       shopName: check(validateRequiredText(shopName, 3)),
+      categoryCode: categoryCode ? undefined : "انتخاب دسته‌بندی فروشگاه الزامی است",
     };
     setErrors(nextErrors);
     if (Object.values(nextErrors).some(Boolean)) return;
@@ -1260,6 +1264,7 @@ function ShopRegisterForm({
         nationalId: normalizeDigits(nationalId).replace(/\D/g, ""),
         city,
         shopName: shopName.trim(),
+        categoryCode,
         isTest: testMode,
       });
       onDone(user);
@@ -1282,6 +1287,30 @@ function ShopRegisterForm({
       <PhoneField value={phoneField} onChange={(v) => { setPhoneField(v); setErrors((p) => ({ ...p, phone: undefined })); }} error={errors.phone} />
 
       <AppTextField id="s-name" name="shopName" label="نام فروشگاه" placeholder="مثلاً گالری دکوراسیون مهر" value={shopName} onChange={(v) => setShopName(v)} error={errors.shopName} />
+      {/* بیلد ۰۱۸ — دسته‌بندی فروشگاه از رجیستری «فروشگاه مکمل هر شغل» — Dropdown پویا */}
+      <div>
+        <label htmlFor="s-category" className="mb-1.5 block text-[12.5px] font-black text-brand-navy">
+          دسته‌بندی فروشگاه (الزامی)
+        </label>
+        <select
+          id="s-category"
+          value={categoryCode}
+          onChange={(event) => {
+            setCategoryCode(event.target.value);
+            setErrors((p) => ({ ...p, categoryCode: undefined }));
+          }}
+          aria-invalid={Boolean(errors.categoryCode)}
+          className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-[14px] outline-none focus:border-brand-teal"
+        >
+          <option value="">انتخاب کنید…</option>
+          {getShopCategoryOptions().map((category) => (
+            <option key={category.code} value={category.code}>
+              {category.label}
+            </option>
+          ))}
+        </select>
+        {errors.categoryCode ? <p className="mt-1 text-[11px] font-bold text-rose-600">{errors.categoryCode}</p> : null}
+      </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <AppTextField id="s-first" name="firstName" label="نام مالک" placeholder="مثلاً حاج قربان" value={firstName} onChange={(v) => setFirstName(v)} error={errors.firstName} autoComplete="given-name" />
         <AppTextField id="s-last" name="lastName" label="نام خانوادگی مالک" placeholder="مثلاً رضایی" value={lastName} onChange={(v) => setLastName(v)} error={errors.lastName} autoComplete="family-name" />

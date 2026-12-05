@@ -57,6 +57,8 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
 
   const body: ShowcaseInstallerProfile = {
     id: profile.id,
+    /** بیلد ۰۱۸ — userId برای شروع گفتگو (peerId چت امن) */
+    userId: profile.userId,
     fullName: profile.fullName,
     specialties,
     mainTrade: profile.mainTrade,

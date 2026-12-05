@@ -96,6 +96,12 @@ model User {
   objections             Objection[]            @relation("ObjectionCustomer")
   notifications          Notification[]
 
+  // ── بیلد 018 — چت امن ──
+  /** گفتگوهایی که این کاربر مشتری آن است */
+  chatThreadsAsCustomer  ChatThread[]           @relation("ChatThreadCustomer")
+  /** گفتگوهایی که این کاربر نصابِ طرف مقابل آن است */
+  chatThreadsAsInstallerPeer ChatThread[]       @relation("ChatThreadInstallerPeer")
+
   @@unique([phone, role])
   @@unique([nationalId, role])
   @@index([phone])
@@ -219,6 +225,16 @@ model InstallerProfile {
   favoritedBy         FavoriteInstaller[]
   affiliationRequests AffiliationRequest[]
 
+  /**
+   * ── بیلد 018 — فیلدهای تخصصی خدمت وانت بار (فقط برای شغل pickup_truck_driver) ──
+   */
+  /** نوع خودرو: وانت / کامیونت / نیسان — خالی یعنی پر نشده */
+  vanetbarVehicleType   String?
+  /** ظرفیت بار به کیلوگرم */
+  vanetbarLoadCapacityKg Int?
+  /** آیا کمک‌کار دارد؟ */
+  vanetbarHasHelper     Boolean?
+
   @@index([status])
   @@index([isShowcase, status])
 }
@@ -247,6 +263,13 @@ model ShopProfile {
   contractSignedAt DateTime?
   verifiedByUserId String?
   verifiedByName   String?
+  /**
+   * ── بیلد 018 — دسته فروشگاه (فروشگاه مکمل هر شغل) ──
+   * کلید از SHOP_CATEGORIES_REGISTRY (packages/shared/src/shop-categories.ts)؛
+   * اجباری در فرم ثبت‌نام جدید و قابل ویرایش در پنل فروشگاه.
+   * فروشگاه‌های قدیمی Seed با building_materials یا general_tools پر شده‌اند.
+   */
+  categoryCode     String    @default("general_tools")
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
   user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -912,4 +935,75 @@ model Notification {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, isRead, createdAt])
+}
+
+/**
+ * رشته گفتگوی چت امن — بیلد 018 (دستور مالک، بخش ۱.۱).
+ * بین مشتری و یک طرف مقابل (نصاب یا فروشگاه)؛ orderId اختیاری برای چت قبل از
+ * سفارش. یککاه فعال بین هر دو طرف با unique(customerId, peerRole, peerId).
+ * unlockedAt = لحظه برداشته‌شدن سانسور (پرداخت امانی HELD/RELEASED)؛
+ * اگر settings.chat.unlockOnEscrow=false باشد هرگز ست نمی‌شود و سانسور
+ * همیشه فعال می‌ماند.
+ */
+model ChatThread {
+  id                  String   @id @default(cuid())
+  /** سفارش مرتبط — اختیاری (چت قبل از سفارش) */
+  orderId             String?
+  customerId          String
+  /** طرف مقابل: INSTALLER | SHOP */
+  peerRole            String
+  /** userId طرف مقابل */
+  peerId              String
+  /** OPEN | ARCHIVED | BLOCKED */
+  status              String   @default("OPEN")
+  /** لحظه برداشته‌شدن سانسور — با CAPTURED شدن امانی سفارش مرتبط */
+  unlockedAt          DateTime?
+  lastMessageAt       DateTime?
+  /** تعداد پیام خوانده‌نشده مشتری (پیام‌های طرف مقابل که مشتری ندیده) */
+  customerUnreadCount Int      @default(0)
+  /** تعداد پیام خوانده‌نشده طرف مقابل */
+  peerUnreadCount     Int      @default(0)
+  createdAt           DateTime @default(now())
+
+  customer  User          @relation("ChatThreadCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  installer User?         @relation("ChatThreadInstallerPeer", fields: [peerId], references: [id], onDelete: Cascade)
+  messages  ChatMessage[]
+
+  @@unique([customerId, peerRole, peerId])
+  @@index([customerId])
+  @@index([peerRole, peerId])
+  @@index([orderId])
+}
+
+/**
+ * پیام چت — Append-Only؛ هیچ ویرایش/حذف ندارد (دستور مالک).
+ * قانون سخت سانسور: body پس از سانسور ذخیره می‌شود — متن اصلی هرگز به شکل
+ * قابل‌خواندن برای طرف مقابل در DB نمی‌ماند؛ فقط پیش‌نمایش محدود در censorMeta
+ * برای پایش ادمین (پیام‌های سانسورشده) می‌ماند.
+ */
+model ChatMessage {
+  id               String    @id @default(cuid())
+  threadId         String
+  /** userId فرستنده — SYSTEM پیام سیستمی است */
+  senderId         String
+  /** CUSTOMER | INSTALLER | SHOP | SYSTEM */
+  senderRole       String
+  /** متن پس از سانسور — حداکثر settings.chat.maxMessageLength (پیش‌فرض ۲۰۰۰) */
+  body             String?
+  /** پیوست عکس (dataURL فشرده‌ساز ۲۰۰KB مشترک) */
+  attachmentUrl    String?
+  /** حجم پیوست به کیلوبایت — زیر settings.chat.maxAttachmentKb */
+  attachmentSizeKb Int?
+  /** CLEAN | CENSORED_NUMBER | CENSORED_SOCIAL | BLOCKED */
+  censorStatus     String    @default("CLEAN")
+  /** JSON { originalPreview, matchedPatterns[] } — فقط ادمین می‌بیند */
+  censorMetaJson   String?
+  readAt           DateTime?
+  createdAt        DateTime  @default(now())
+
+  thread ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+  @@index([senderId, censorStatus])
+  @@index([censorStatus])
 }

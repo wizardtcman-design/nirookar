@@ -11,6 +11,7 @@ import {
   ImageUp,
   Loader2,
   MapPin,
+  MessagesSquare,
   Package,
   Pencil,
   ScrollText,
@@ -51,6 +52,8 @@ import {
   type ShopAffiliationRequest,
   type ShopOverview,
 } from "@/services/shop-api";
+import { ChatThreadsTab } from "@/components/nirookar/chat/chat-threads-tab";
+import { ShopCategoryCard } from "@/components/nirookar/chat/shop-category-card";
 import { cn } from "@/lib/utils";
 
 /**
@@ -70,7 +73,7 @@ interface FormErrors {
   [key: string]: string | undefined;
 }
 
-type ShopPanelTab = "profile" | "installers" | "requests" | "showcase" | "products" | "wallet";
+type ShopPanelTab = "profile" | "installers" | "requests" | "showcase" | "products" | "chat" | "wallet";
 
 const PANEL_TABS: readonly { key: ShopPanelTab; label: string; icon: LucideIcon }[] = [
   { key: "profile", label: "پروفایل فروشگاه", icon: Store },
@@ -78,6 +81,7 @@ const PANEL_TABS: readonly { key: ShopPanelTab; label: string; icon: LucideIcon 
   { key: "requests", label: "درخواست‌های اتصال", icon: ClipboardList },
   { key: "showcase", label: "ویترین فروشگاه", icon: Eye },
   { key: "products", label: "محصولات فروشگاه", icon: Package },
+  { key: "chat", label: "گفتگوهای من", icon: MessagesSquare },
   { key: "wallet", label: "کیف پول و تسویه", icon: ScrollText },
 ];
 
@@ -171,14 +175,21 @@ export function ShopPanelView() {
       {activeTab === "products" ? (
         <HonestNotice
           title="محصولات فروشگاه"
-          body="🚧 در گام ۹ (غرفه محصولات + لینک معرف ۳۰ روزه) فعال می‌شود — طبق نقشه راه، هیچ دکمه جعلی‌ای در این بخش قرار نمی‌گیرد."
+          body="🏪 در بیلد ۰۲۰: ویترین محصولات با سبد خرید، تخفیف، و مدیریت موجودی — مدیریت کامل کسب‌وکار فروشگاه مشابه باسلام — طبق نقشه راه، هیچ دکمه جعلی‌ای در این بخش قرار نمی‌گیرد."
         />
       ) : null}
+      {activeTab === "chat" ? (
+        <div className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
+          <ChatThreadsTab roleLabel="فروشگاه" />
+        </div>
+      ) : null}
       {activeTab === "wallet" ? (
-        <HonestNotice
-          title="کیف پول و تسویه فروشگاه"
-          body="🚧 در گام ۹ (کیف پول دفتری) فعال می‌شود — تسویه فروش‌ها و کمیسیون با شماره شبای ثبت‌شده در پرونده شما انجام خواهد شد."
-        />
+        <div className="space-y-3">
+          <HonestNotice
+            title="کیف پول و تسویه فروشگاه"
+            body="💰 در بیلد ۰۲۱: کیف پول یکپارچه هر ۳ نقش (مشتری، نصاب، فروشگاه) + تسویه شبا + لینک معرف ۳۰ روزه — تسویه فروش‌ها و کمیسیون با شماره شبای ثبت‌شده در پرونده شما انجام خواهد شد."
+          />
+        </div>
       ) : null}
 
       {/* بیلد 011 — حذف حساب من و ثبت‌نام مجدد (محیط آزمایشی مالک) */}
@@ -311,6 +322,9 @@ function ProfileTab({
           </div>
         </dl>
       </section>
+
+      {/* بیلد ۰۱۸ — دسته‌بندی فروشگاه + پیشنهاد «فروشگاه‌های مکمل کسب‌وکار شما» */}
+      <ShopCategoryCard initialCategoryCode={profile?.categoryCode ?? null} onChanged={onReload} />
     </>
   );
 }

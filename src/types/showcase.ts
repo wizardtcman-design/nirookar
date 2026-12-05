@@ -69,6 +69,8 @@ export interface ShowcaseReviewData {
 /** پروفایل عمومی کامل نصاب (مودال/صفحه پروفایل) */
 export interface ShowcaseInstallerProfile {
   id: string;
+  /** بیلد ۰۱۸ — userId کاربر برای شروع گفتگوی چت امن (peerId) */
+  userId: string;
   fullName: string;
   specialties: string[];
   mainTrade: string | null;

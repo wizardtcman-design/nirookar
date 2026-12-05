@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState, type ComponentProps, type Re
 import { AppTextField, ConnectionBanner, HonestNotice, PrimaryButton, SegmentedTabs, SkeletonList, StatusChip, type ProfileStatus } from "./ui";
 import { InstallerOrdersInbox } from "./orders-inbox";
 import { AvailabilityCalendarTab } from "./availability-calendar";
+import { ChatThreadsSection, useChatUnreadCount } from "./chat";
 import { COLORS, RADII, SPACING } from "./theme";
 import { tradeLabels } from "./use-auth-form";
 import { compressImageTo200KB } from "./image-compressor";
@@ -38,7 +39,7 @@ import { TRUST_SCORE_FA, type TrustScoreKey } from "@shared/rating";
 
 type IoniconName = ComponentProps<typeof Ionicons>["name"];
 
-type InstallerPanelTab = "profile" | "portfolio" | "shop" | "calendar" | "orders" | "wallet";
+type InstallerPanelTab = "profile" | "portfolio" | "shop" | "calendar" | "orders" | "chat" | "wallet";
 
 const INSTALLER_TABS: readonly { key: InstallerPanelTab; label: string; icon: IoniconName }[] = [
   { key: "profile", label: "پروفایل من", icon: "person-outline" },
@@ -46,6 +47,7 @@ const INSTALLER_TABS: readonly { key: InstallerPanelTab; label: string; icon: Io
   { key: "shop", label: "فروشگاه وابسته", icon: "storefront-outline" },
   { key: "calendar", label: "تقویم ظرفیت", icon: "calendar-outline" },
   { key: "orders", label: "درخواست‌های مشتری", icon: "receipt-outline" },
+  { key: "chat", label: "گفتگوهای من", icon: "chatbubbles-outline" },
   { key: "wallet", label: "کیف پول و تسویه", icon: "wallet-outline" },
 ] as const;
 
@@ -58,12 +60,14 @@ export interface InstallerDashboardProps {
 
 export function InstallerDashboard({ user, docStatus, documentsCard }: InstallerDashboardProps) {
   const [activeTab, setActiveTab] = useState<InstallerPanelTab>("profile");
+  const chatUnread = useChatUnreadCount(20);
 
   return (
     <>
       <SegmentedTabs
         options={INSTALLER_TABS.map(({ key, label }) => ({ id: key, label }))}
         value={activeTab}
+        badges={{ chat: chatUnread }}
         onChange={setActiveTab}
         accentColor={COLORS.tealDark}
       />
@@ -73,6 +77,12 @@ export function InstallerDashboard({ user, docStatus, documentsCard }: Installer
       {activeTab === "shop" ? <ShopTab /> : null}
       {activeTab === "calendar" ? <AvailabilityCalendarTab /> : null}
       {activeTab === "orders" ? <InstallerOrdersInbox /> : null}
+      {/* بیلد ۰۱۸ — تب گفتگوهای من (چت امن) */}
+      {activeTab === "chat" ? (
+        <View style={styles.sectionCard}>
+          <ChatThreadsSection roleLabel="نصاب" />
+        </View>
+      ) : null}
       {activeTab === "wallet" ? <WalletTab /> : null}
     </>
   );
@@ -176,6 +186,13 @@ function WalletTab() {
           />
           {payoutLockedNotice ? <Text style={walletStyles.lockedNotice}>{payoutLockedNotice}</Text> : null}
           {currencyNote ? <Text style={walletStyles.currencyNote}>{currencyNote}</Text> : null}
+
+          {/* بیلد ۰۱۸ — فراخوانی صادقانه کیف پول یکپارچه (دستور مالک، بخش ۴) */}
+          <View style={styles.nextBuildBanner}>
+            <Text style={styles.nextBuildBannerText}>
+              💰 در بیلد ۰۲۱: کیف پول یکپارچه هر ۳ نقش (مشتری، نصاب، فروشگاه) + تسویه شبا + لینک معرف ۳۰ روزه
+            </Text>
+          </View>
 
           {/* دفتر تراکنش‌ها */}
           <View style={walletStyles.ledgerHeader}>
@@ -285,6 +302,151 @@ const walletStyles = StyleSheet.create({
   },
 });
 
+/* ─────────── بیلد ۰۱۸ — کارت تخصصی وانت بار (موبایل) ─────────── */
+
+const VANETBAR_TRADE_KEY = "pickup_truck_driver";
+const VANETBAR_VEHICLE_TYPES = ["وانت", "کامیونت", "نیسان"] as const;
+
+interface VanetbarProfile {
+  vehicleType: string | null;
+  loadCapacityKg: number | null;
+  hasHelper: boolean | null;
+}
+
+function VanetbarProfileCard({ initial, onSaved }: { initial: VanetbarProfile | null; onSaved: () => void }) {
+  const [vehicleType, setVehicleType] = useState(initial?.vehicleType ?? "");
+  const [capacityText, setCapacityText] = useState(initial?.loadCapacityKg ? String(initial.loadCapacityKg) : "");
+  const [hasHelper, setHasHelper] = useState(initial?.hasHelper ?? false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    const capacity = Number(capacityText.replace(/[^\d]/g, ""));
+    if (!VANETBAR_VEHICLE_TYPES.includes(vehicleType as (typeof VANETBAR_VEHICLE_TYPES)[number])) {
+      setError("نوع خودرو را انتخاب کنید");
+      return;
+    }
+    if (!capacity || capacity < 100 || capacity > 50000) {
+      setError("ظرفیت بار باید بین ۱۰۰ تا ۵۰٬۰۰۰ کیلوگرم باشد");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await apiPatch("/api/profile", {
+        vanetbarVehicleType: vehicleType,
+        vanetbarLoadCapacityKg: capacity,
+        vanetbarHasHelper: hasHelper,
+      });
+      onSaved();
+    } catch (err) {
+      setError(connectionErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <View style={vanetbarStyles.card}>
+      <View style={styles.sectionHeaderRow}>
+        <Ionicons name="car-sport-outline" size={16} color="#f97316" />
+        <Text style={styles.sectionCardTitle}>🚚 اطلاعات تخصصی وانت بار</Text>
+      </View>
+      <Text style={styles.fieldHint}>
+        مشخصات حمل شما در سفارش‌های وانت بار نمایش داده می‌شود؛ قیمت‌گذاری (پایه + هر کیلومتر) و شعاع پوشش از تنظیمات پلتفرم خوانده می‌شود.
+      </Text>
+
+      <Text style={styles.fieldHint}>نوع خودرو *</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={vanetbarStyles.typeRow}>
+        {VANETBAR_VEHICLE_TYPES.map((type) => {
+          const active = vehicleType === type;
+          return (
+            <Pressable
+              key={type}
+              accessibilityRole="button"
+              onPress={() => {
+                setVehicleType(type);
+                setError(null);
+              }}
+              style={[vanetbarStyles.typePill, active && vanetbarStyles.typePillActive]}
+            >
+              <Text style={[vanetbarStyles.typeText, active && vanetbarStyles.typeTextActive]}>{type}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      <AppTextField
+        label="ظرفیت بار (کیلوگرم) *"
+        placeholder="مثلاً ۱۲۰۰"
+        keyboardType="number-pad"
+        value={capacityText}
+        onChangeText={(value) => {
+          setCapacityText(value);
+          setError(null);
+        }}
+      />
+
+      <Pressable
+        accessibilityRole="switch"
+        accessibilityState={{ checked: hasHelper }}
+        onPress={() => setHasHelper((previous) => !previous)}
+        style={[vanetbarStyles.helperToggle, hasHelper && vanetbarStyles.helperToggleActive]}
+      >
+        <Text style={[vanetbarStyles.helperText, hasHelper && vanetbarStyles.helperTextActive]}>
+          {hasHelper ? "بله — حمل با کمک‌کار" : "خیر — تک‌نفره"}
+        </Text>
+        <Ionicons name={hasHelper ? "checkmark-circle" : "ellipse-outline"} size={18} color={hasHelper ? COLORS.teal : COLORS.textMuted} />
+      </Pressable>
+
+      {error ? <Text style={styles.fieldInlineError}>{error}</Text> : null}
+      <PrimaryButton
+        label={saving ? "در حال ذخیره..." : "ذخیره اطلاعات وانت بار"}
+        color="#f97316"
+        onPress={() => void save()}
+        disabled={saving}
+      />
+    </View>
+  );
+}
+
+const vanetbarStyles = StyleSheet.create({
+  card: {
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "#fdba74",
+    backgroundColor: "#fff7ed",
+    padding: SPACING.lg,
+    gap: SPACING.sm,
+  },
+  typeRow: { gap: SPACING.sm, paddingVertical: 4 },
+  typePill: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.white,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  typePillActive: { backgroundColor: COLORS.teal, borderColor: COLORS.teal },
+  typeText: { fontSize: 12.5, fontWeight: "800", color: COLORS.textSecondary },
+  typeTextActive: { color: "#ffffff" },
+  helperToggle: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    justifyContent: "space-between",
+    minHeight: 44,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.white,
+    paddingHorizontal: 14,
+  },
+  helperToggleActive: { borderColor: COLORS.teal, backgroundColor: COLORS.tealLight },
+  helperText: { fontSize: 12.5, fontWeight: "800", color: COLORS.textSecondary },
+  helperTextActive: { color: COLORS.tealDark },
+});
+
 /* ─────────── تب ۱: پروفایل من — داده واقعی از سرور ─────────── */
 
 /** داده واقعی GET /api/profile (نقش نصاب) — بیلد 014 */
@@ -303,6 +465,8 @@ interface InstallerProfileData {
   qualityScore: number | null;
   memberSince: { jalaliDate: string; durationText: string; totalDays: number };
   portfolioCount: number;
+  /** بیلد ۰۱۸ — فیلدهای تخصصی وانت بار */
+  vanetbar?: { vehicleType: string | null; loadCapacityKg: number | null; hasHelper: boolean | null };
 }
 
 function ProfileTab({
@@ -502,6 +666,18 @@ function ProfileTab({
           disabled={!mainTrade || savingTrades}
         />
       </View>
+
+      {/* بیلد ۰۱۸ — کارت تخصصی وانت بار (فقط وقتی شغل وانت بار فعال است) */}
+      {(() => {
+        const hasVanetbar = mainTrade === VANETBAR_TRADE_KEY || secondaryTrades.includes(VANETBAR_TRADE_KEY);
+        if (!hasVanetbar) return null;
+        return (
+          <VanetbarProfileCard
+            initial={profile?.vanetbar ?? null}
+            onSaved={() => void loadProfile()}
+          />
+        );
+      })()}
 
       {/* شاخص‌های اعتبار و ستاره — داده واقعی موتور رتبه‌بندی سرور (بیلد 014) */}
       <View style={styles.sectionCard}>
@@ -942,6 +1118,18 @@ function ShopTab() {
 }
 
 const styles = StyleSheet.create({
+  /* بیلد ۰۱۸ — بنر فراخوانی بیلدهای بعد */
+  nextBuildBanner: {
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#c4b5fd",
+    backgroundColor: "#f5f3ff",
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 10,
+    marginTop: SPACING.sm,
+  },
+  nextBuildBannerText: { fontSize: 12, fontWeight: "700", lineHeight: 20, color: "#6d28d9" },
+
   sectionCard: {
     backgroundColor: COLORS.white,
     borderRadius: RADII.xl,

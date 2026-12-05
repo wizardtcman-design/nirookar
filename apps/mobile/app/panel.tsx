@@ -19,6 +19,7 @@ import { COLORS, RADII, SPACING } from "../src/theme";
 import { getRoleTitle, isAdminRole, useSession, type RegisteredUser } from "../src/session";
 import { InstallerDashboard } from "../src/installer-panel";
 import { ShopDashboard } from "../src/shop-panel";
+import { ChatThreadsSection, useChatUnreadCount } from "../src/chat";
 import { CustomerOrdersSection } from "../src/orders-customer";
 import {
   InstallerCard,
@@ -140,12 +141,13 @@ function CustomerPaymentStatusChip({ status }: { status: string }) {
 /* ─────────── داشبورد کامل مشتری — بیلد 014: همه داده‌ها واقعی ─────────── */
 
 /** تب‌های پنل مشتری — هم‌تراز با نسخه وب */
-type CustomerPanelTab = "showcase" | "favorites" | "orders" | "profile";
+type CustomerPanelTab = "showcase" | "favorites" | "chat" | "orders" | "profile";
 type IoniconName = ComponentProps<typeof Ionicons>["name"];
 
 const CUSTOMER_TABS: readonly { key: CustomerPanelTab; label: string; icon: IoniconName }[] = [
   { key: "showcase", label: "ویترین نصاب‌ها", icon: "grid-outline" },
   { key: "favorites", label: "منتخب‌های من", icon: "star" },
+  { key: "chat", label: "گفتگوهای من", icon: "chatbubbles-outline" },
   { key: "orders", label: "سفارش‌ها و کیف پول", icon: "receipt-outline" },
   { key: "profile", label: "پروفایل من", icon: "person-outline" },
 ] as const;
@@ -176,6 +178,7 @@ interface WalletData {
 function CustomerDashboard({ user }: { user: RegisteredUser }) {
   const { installers, loading, errorMessage, reload, favoriteList, toggleFavorite, favoritesLoading } = useShowcase();
   const [activeTab, setActiveTab] = useState<CustomerPanelTab>("showcase");
+  const chatUnread = useChatUnreadCount(20);
   const [wallet, setWallet] = useState<WalletData | null>(null);
   const [walletLoading, setWalletLoading] = useState(true);
   const [walletError, setWalletError] = useState<string | null>(null);
@@ -229,6 +232,11 @@ function CustomerDashboard({ user }: { user: RegisteredUser }) {
             >
               <Ionicons name={tab.icon} size={14} color={active ? "#ffffff" : COLORS.textSecondary} />
               <Text style={[styles.customerTabText, active && styles.customerTabTextActive]}>{tab.label}</Text>
+              {tab.key === "chat" && chatUnread > 0 ? (
+                <View style={styles.customerTabBadge}>
+                  <Text style={styles.customerTabBadgeText}>{chatUnread}</Text>
+                </View>
+              ) : null}
             </Pressable>
           );
         })}
@@ -237,6 +245,37 @@ function CustomerDashboard({ user }: { user: RegisteredUser }) {
       {/* ── تب ۱: ویترین نصاب‌ها — داده واقعی سرور (بیلد 014) ── */}
       {activeTab === "showcase" ? (
         <>
+          {/* بیلد ۰۱۸ — کارت ویژه خدمت «وانت بار» — بخش سرویس‌ها (دستور مالک) */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="ثبت سفارش حمل بار با وانت بار"
+            onPress={() => {
+              /* کارت ویژه → ویزارد سفارش روی تب سفارش‌ها با شغل وانت بار */
+              setActiveTab("orders");
+            }}
+            style={({ pressed }) => [styles.vanetbarCard, pressed && { opacity: 0.95 }]}
+          >
+            <View style={styles.vanetbarIconWrap}>
+              <Text style={styles.vanetbarIconEmoji}>🚚</Text>
+            </View>
+            <View style={styles.vanetbarTextWrap}>
+              <Text style={styles.vanetbarTitle}>وانت بار دارم</Text>
+              <Text style={styles.vanetbarSubtitle}>
+                حمل بار دکوراسیون و ساختمان — قیمت پایه + هر کیلومتر، با همان سه روش قیمت‌گذاری نیروکار (از تب سفارش‌ها)
+              </Text>
+            </View>
+            <View style={styles.vanetbarBadge}>
+              <Text style={styles.vanetbarBadgeText}>سفارش حمل</Text>
+            </View>
+          </Pressable>
+
+          {/* بیلد ۰۱۸ — فراخوانی صادقانه بیلد ۰۱۹ (دستور مالک، بخش ۴) */}
+          <View style={styles.nextBuildBanner}>
+            <Text style={styles.nextBuildBannerText}>
+              🔍 در بیلد ۰۱۹: جستجوی هوشمند همه نصاب‌ها و فروشگاه‌ها، دسته‌بندی خدمات دکوراسیون و ساختمان، و فیلتر ترکیبی
+            </Text>
+          </View>
+
           <View style={styles.showcaseCard}>
             <Text style={styles.showcaseTitle}>جدول رقابت ستاره‌ای نصاب‌های {CITY_FALLBACK_LABEL}</Text>
             <Text style={styles.showcaseSubtitle}>
@@ -328,7 +367,14 @@ function CustomerDashboard({ user }: { user: RegisteredUser }) {
         </View>
       ) : null}
 
-      {/* ── تب ۳: سفارش‌ها و کیف پول — موتور سفارش واقعی (بیلد 015) ── */}
+      {/* ── تب ۳: گفتگوهای من — بیلد ۰۱۸ (چت امن) ── */}
+      {activeTab === "chat" ? (
+        <View style={styles.sectionCard}>
+          <ChatThreadsSection roleLabel="مشتری" />
+        </View>
+      ) : null}
+
+      {/* ── تب ۴: سفارش‌ها و کیف پول — موتور سفارش واقعی (بیلد 015) ── */}
       {activeTab === "orders" ? (
         <>
           <CustomerOrdersSection />
@@ -357,6 +403,13 @@ function CustomerDashboard({ user }: { user: RegisteredUser }) {
                 ) : (
                   <Text style={styles.walletBnplText}>اعتبار اقساطی غیرفعال</Text>
                 )}
+
+                {/* بیلد ۰۱۸ — فراخوانی صادقانه کیف پول یکپارچه (دستور مالک، بخش ۴) */}
+                <View style={styles.nextBuildBanner}>
+                  <Text style={styles.nextBuildBannerText}>
+                    💰 در بیلد ۰۲۱: کیف پول یکپارچه هر ۳ نقش (مشتری، نصاب، فروشگاه) + تسویه شبا + لینک معرف ۳۰ روزه
+                  </Text>
+                </View>
 
                 {/* ── بیلد 017 — مجموع پرداخت‌ها + مبلغ بازگشتی + تاریخچه پرداخت‌ها ── */}
                 <View style={styles.walletTotalsRow}>
@@ -897,6 +950,41 @@ export default function PanelScreen() {
 /* ─────────── استایل‌ها ─────────── */
 
 const styles = StyleSheet.create({
+  /* بیلد ۰۱۸ — کارت ویژه وانت بار + بنر بیلد بعد */
+  vanetbarCard: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    gap: SPACING.md,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "#fdba74",
+    backgroundColor: "#fff7ed",
+    padding: SPACING.md,
+  },
+  vanetbarIconWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    backgroundColor: "#ffedd5",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  vanetbarIconEmoji: { fontSize: 22 },
+  vanetbarTextWrap: { flex: 1 },
+  vanetbarTitle: { fontSize: 14.5, fontWeight: "900", color: COLORS.navy },
+  vanetbarSubtitle: { marginTop: 2, fontSize: 11.5, lineHeight: 19, color: COLORS.textSecondary },
+  vanetbarBadge: { backgroundColor: "#f97316", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 },
+  vanetbarBadgeText: { color: "#ffffff", fontSize: 11, fontWeight: "800" },
+  nextBuildBanner: {
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#c4b5fd",
+    backgroundColor: "#f5f3ff",
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 10,
+  },
+  nextBuildBannerText: { fontSize: 12, fontWeight: "700", lineHeight: 20, color: "#6d28d9" },
+
   /* هویت کوتاه */
   identityCard: {
     flexDirection: "row-reverse",
@@ -982,6 +1070,8 @@ const styles = StyleSheet.create({
   },
   customerTabPillActive: { backgroundColor: COLORS.navy, borderColor: COLORS.navy },
   customerTabText: { fontSize: 12, fontWeight: "800", color: COLORS.textSecondary },
+  customerTabBadge: { backgroundColor: "#f97316", borderRadius: 999, minWidth: 16, paddingHorizontal: 5, paddingVertical: 1, alignItems: "center" },
+  customerTabBadgeText: { color: "#ffffff", fontSize: 10, fontWeight: "800" },
   customerTabTextActive: { color: "#ffffff" },
 
   /* ویترین */

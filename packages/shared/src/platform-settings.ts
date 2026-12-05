@@ -18,6 +18,8 @@
  */
 
 import { TRADES_REGISTRY } from "./trades";
+import type { ChatSettings } from "./censor";
+export type { ChatSettings } from "./censor";
 
 /** مدل درآمد پلتفرم از نصاب‌ها */
 export type InstallerRevenueModel = "PERCENTAGE" | "FIXED" | "SUBSCRIPTION";
@@ -28,8 +30,8 @@ export type ShopBoothModel = "FREE" | "SUBSCRIPTION" | "SALES_PERCENTAGE";
 /** سه روش قیمت‌گذاری سفارش (ضد تبانی — بازدید حضوری رایگان ممنوع است) */
 export type PricingMethodId = "SMART_CALCULATOR" | "PHOTO_VIDEO_VISIT" | "ON_SITE_DEPOSIT";
 
-/** واحد قیمت‌گذاری ماشین‌حساب هر شغل — بیلد 015 */
-export type CalculatorUnitType = "m2" | "meter" | "count";
+/** واحد قیمت‌گذاری ماشین‌حساب هر شغل — بیلد 015 + بیلد 018: km (وانت بار) */
+export type CalculatorUnitType = "m2" | "meter" | "count" | "km";
 
 /** یک آیتم اضافه‌ء قیمت ماشین‌حساب — مبلغ «به‌ازای هر واحد» اضافه می‌شود */
 export interface CalculatorExtra {
@@ -42,7 +44,19 @@ export interface CalculatorTradePricing {
   unitType: CalculatorUnitType;
   /** قیمت پایه هر واحد به تومان */
   basePrice: number;
+  /**
+   * بیلد 018 — وانت بار: قیمت هر کیلومتر مسافت به تومان.
+   * اگر ست شده باشد (حالت perKm)، فرمول: total = basePrice + perKmPrice×کیلومتر
+   * و extras به‌صورت «مبلغ ثابت» (نه به‌ازای هر واحد) جمع می‌شود.
+   */
+  perKmPrice?: number;
   extras: CalculatorExtra[];
+}
+
+/** تنظیمات خدمت وانت بار — بیلد 018 (صفر هاردکد) */
+export interface VanetbarSettings {
+  /** شعاع پوشش سرویس وانت بار به کیلومتر — از تنظیمات خوانده می‌شود */
+  coverageRadiusKm: number;
 }
 
 /** تنظیمات موتور قیمت‌گذاری سفارش — بیلد 015 (دستور مالک، صفر هاردکد) */
@@ -230,7 +244,16 @@ export interface PlatformSettings {
   bnplLabel: string;
 
   // ── پلیس خودکار چت (ضد خروج تراکنش از اپ) ──
+  /** فیلد قدیمی — برای سازگاری UI همیشه با chat.censorEnabled همگام می‌ماند */
   chatPoliceEnabled: boolean;
+
+  // ── چت امن با پلیس سانسور — بیلد 018 ──
+  /** تنظیمات چت امن: سانسور شماره/آیدی، آستانه هشدار، آزادسازی با امانی */
+  chat: ChatSettings;
+
+  // ── خدمت وانت بار — بیلد 018 ──
+  /** شعاع پوشش وانت بار و پیکربندی حمل */
+  vanetbar: VanetbarSettings;
 
   // ── احراز هویت ──
   /**
@@ -313,6 +336,20 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   bnplLabel: "امکان پرداخت در ۴ قسط بدون چک و ضامن",
 
   chatPoliceEnabled: true,
+
+  // ── بیلد 018 — چت امن با پلیس سانسور؛ همه اعداد از پنل ادمین زنده قابل تغییرند ──
+  chat: {
+    chatEnabled: true,
+    censorEnabled: true,
+    censorWarningThreshold: 3,
+    unlockOnEscrow: true,
+    maxMessageLength: 2000,
+    maxAttachmentKb: 200,
+    pollIntervalSeconds: 3,
+  },
+
+  // ── بیلد 018 — خدمت وانت بار ──
+  vanetbar: { coverageRadiusKm: 50 },
 
   otpEnabled: false,
 
@@ -426,6 +463,19 @@ export function DEFAULT_CALCULATOR_PRICING(): Record<string, CalculatorTradePric
         { label: "طبقه/پله", priceDelta: 850_000 },
       ],
     },
+
+    // ── بیلد 018 — وانت بار: قیمت پایه شروع + قیمت هر کیلومتر + extras ثابت ──
+    pickup_truck_driver: {
+      unitType: "km",
+      basePrice: 180_000,
+      perKmPrice: 14_000,
+      extras: [
+        { label: "طبقه/پله", priceDelta: 90_000 },
+        { label: "حمل با کمک‌کار", priceDelta: 220_000 },
+        { label: "زمان شب", priceDelta: 120_000 },
+        { label: "بار حجیم (دکوراسیون و صفحه)", priceDelta: 180_000 },
+      ],
+    },
   };
 }
 
@@ -502,6 +552,13 @@ export const PLATFORM_SETTINGS_LIMITS = {
   approvalWindowHoursEscrow: { min: 1, max: 720 },
   installerCancelPenaltyThreshold: { min: 1, max: 20 },
   serialPrefixMaxLen: 24,
+  // ── بیلد 018 — چت امن و وانت بار ──
+  censorWarningThreshold: { min: 1, max: 20 },
+  chatMaxMessageLength: { min: 100, max: 4000 },
+  chatMaxAttachmentKb: { min: 50, max: 500 },
+  chatPollIntervalSeconds: { min: 2, max: 30 },
+  vanetbarCoverageRadiusKm: { min: 5, max: 2000 },
+  vanetbarPerKmPrice: { min: 0, max: 1_000_000 },
 } as const;
 
 /** محدود کردن عدد ورودی به بازه مجاز — در پنل ادمین و سرور یکسان استفاده می‌شود */
@@ -583,7 +640,7 @@ export function sanitizePlatformSettings(input: Partial<PlatformSettings>): Plat
       Number(input.settlementDeadlineHours ?? base.settlementDeadlineHours),
       limits.hours,
     ),
-    chatPoliceEnabled: Boolean(input.chatPoliceEnabled ?? base.chatPoliceEnabled),
+    /* chatPoliceEnabled بیلد ۰۱۸ — در sanitizeBuild018Settings با chat.censorEnabled همگام می‌شود */
 
     otpEnabled: Boolean(input.otpEnabled ?? base.otpEnabled),
 
@@ -613,7 +670,49 @@ export function sanitizePlatformSettings(input: Partial<PlatformSettings>): Plat
 
     // ── بیلد 017 — درگاه پرداخت + امانی + گارانتی ──
     ...sanitizeBuild017Settings(input, base),
+
+    // ── بیلد 018 — چت امن + وانت بار ──
+    ...sanitizeBuild018Settings(input, base),
   };
+}
+
+/** پاک‌سازی تنظیمات بیلد 018 — چت امن + وانت بار (صفر هاردکد) */
+function sanitizeBuild018Settings(
+  input: Partial<PlatformSettings>,
+  base: PlatformSettings,
+): { chat: ChatSettings; vanetbar: VanetbarSettings } & Pick<PlatformSettings, "chatPoliceEnabled"> {
+  const limits = PLATFORM_SETTINGS_LIMITS;
+
+  const chat: ChatSettings = {
+    chatEnabled: Boolean(input.chat?.chatEnabled ?? base.chat.chatEnabled),
+    censorEnabled: Boolean(input.chat?.censorEnabled ?? input.chatPoliceEnabled ?? base.chat.censorEnabled),
+    censorWarningThreshold: clampToRange(
+      Math.round(Number(input.chat?.censorWarningThreshold ?? base.chat.censorWarningThreshold)),
+      limits.censorWarningThreshold,
+    ),
+    unlockOnEscrow: Boolean(input.chat?.unlockOnEscrow ?? base.chat.unlockOnEscrow),
+    maxMessageLength: clampToRange(
+      Math.round(Number(input.chat?.maxMessageLength ?? base.chat.maxMessageLength)),
+      limits.chatMaxMessageLength,
+    ),
+    maxAttachmentKb: clampToRange(
+      Math.round(Number(input.chat?.maxAttachmentKb ?? base.chat.maxAttachmentKb)),
+      limits.chatMaxAttachmentKb,
+    ),
+    pollIntervalSeconds: clampToRange(
+      Math.round(Number(input.chat?.pollIntervalSeconds ?? base.chat.pollIntervalSeconds)),
+      limits.chatPollIntervalSeconds,
+    ),
+  };
+
+  const vanetbar: VanetbarSettings = {
+    coverageRadiusKm: clampToRange(
+      Math.round(Number(input.vanetbar?.coverageRadiusKm ?? base.vanetbar.coverageRadiusKm)),
+      limits.vanetbarCoverageRadiusKm,
+    ),
+  };
+
+  return { chat, vanetbar, chatPoliceEnabled: chat.censorEnabled };
 }
 
 /** پاک‌سازی تنظیمات بیلد 017 — درگاه پرداخت، امانی، گارانتی (صفر هاردکد) */
@@ -834,9 +933,11 @@ function sanitizeCalculatorPricing(
     const fallback = baseCalc?.[key];
     const entry = inputCalc?.[key];
     const unitType: CalculatorUnitType =
-      entry?.unitType && ["m2", "meter", "count"].includes(entry.unitType)
+      entry?.unitType && ["m2", "meter", "count", "km"].includes(entry.unitType)
         ? entry.unitType
         : (fallback?.unitType ?? "m2");
+    /** بیلد 018 — قیمت هر کیلومتر (فقط وانت بار) — می‌تواند صفر یا حذف باشد */
+    const perKmPrice = clampToRange(Number(entry?.perKmPrice ?? fallback?.perKmPrice ?? 0), limits.vanetbarPerKmPrice);
     const basePrice = clampToRange(
       Number(entry?.basePrice ?? fallback?.basePrice ?? 0),
       limits.calculatorBasePrice,
@@ -849,7 +950,7 @@ function sanitizeCalculatorPricing(
         priceDelta: clampToRange(Number(extra?.priceDelta ?? 0), limits.calculatorPriceDelta),
       }))
       .filter((extra) => extra.label.length > 0);
-    out[key] = { unitType, basePrice, extras };
+    out[key] = perKmPrice > 0 ? { unitType, basePrice, perKmPrice, extras } : { unitType, basePrice, extras };
   }
   return out;
 }
