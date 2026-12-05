@@ -58,8 +58,12 @@ export interface InstallerDashboardProps {
   documentsCard: ReactNode;
 }
 
-export function InstallerDashboard({ user, docStatus, documentsCard }: InstallerDashboardProps) {
-  const [activeTab, setActiveTab] = useState<InstallerPanelTab>("profile");
+export function InstallerDashboard({ user, docStatus, documentsCard, initialTab, onTabChange }: InstallerDashboardProps & { initialTab?: InstallerPanelTab; onTabChange?: (tab: InstallerPanelTab) => void }) {
+  // بیلد ۰۱۹ — از نوار پایین نقش‌محور با پارامتر باز می‌شود
+  const [activeTab, setActiveTab] = useState<InstallerPanelTab>(initialTab ?? "profile");
+  useEffect(() => {
+    onTabChange?.(activeTab);
+  }, [activeTab, onTabChange]);
   const chatUnread = useChatUnreadCount(20);
 
   return (

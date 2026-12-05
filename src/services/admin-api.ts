@@ -59,6 +59,12 @@ export interface AdminOverview {
     escrowSettledToday: number;
     escrowOpenObjections: number;
     escrowReleasedTotal: number;
+    /** بیلد 019 — آمار جستجو و کشف */
+    search: {
+      last24hCount: number;
+      totalLogs: number;
+      topQueries: { query: string; count: number }[];
+    };
   };
   recentAudit: AuditEntryView[];
 }

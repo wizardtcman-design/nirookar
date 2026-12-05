@@ -4,6 +4,7 @@ import { getComplementShopCategoriesForShop, getTradesForShopCategory } from "@s
 import { db } from "@/lib/db";
 import { getSessionUser } from "@/server/session";
 import { writeAudit } from "@/server/audit";
+import { refreshSearchRowSafely } from "@/server/search-indexer";
 
 /**
  * GET/PATCH /api/shop/category — دسته فروشگاه (فروشگاه مکمل هر شغل) — بیلد ۰۱۸.
@@ -81,6 +82,9 @@ export async function PATCH(request: Request) {
     entityId: updated.id,
     details: { from: profile.categoryCode, to: categoryCode },
   });
+
+  // بیلد ۰۱۹ — دسته فروشگاه در ستون categoryTitle ایندکس جستجو نقش دارد
+  void refreshSearchRowSafely(session.id);
 
   return NextResponse.json({
     ok: true,

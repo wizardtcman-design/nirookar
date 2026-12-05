@@ -270,6 +270,12 @@ model ShopProfile {
    * فروشگاه‌های قدیمی Seed با building_materials یا general_tools پر شده‌اند.
    */
   categoryCode     String    @default("general_tools")
+  /**
+   * ── بیلد 019 — توضیح عمومی فروشگاه (بیو) ──
+   * در پروفایل عمومی فروشگاه و ایندکس جستجوی FTS5 (ستون description) استفاده
+   * می‌شود؛ داده تماسی (شماره/آدرس/شبا) هرگز در endpoint عمومی نمی‌آید.
+   */
+  bio              String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
   user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1006,4 +1012,30 @@ model ChatMessage {
   @@index([threadId, createdAt])
   @@index([senderId, censorStatus])
   @@index([censorStatus])
+}
+
+/**
+ * ── بیلد ۰۱۹ — لاگ جستجو (SearchLog) ──
+ *
+ * برای آمار ادمین: «X جستجو در ۲۴ ساعت گذشته» و «۵ عبارت پرجستجو».
+ * نگهداری محدود: رکوردهای قدیمی‌تر از settings.search.logRetentionDays
+ * (پیش‌فرض ۹۰ روز) در endpoint جستجو پاک‌سازی خودکار می‌شوند.
+ * userId اختیاری است — جستجوی مهمان/پنل ادمین بدون شناسه ثبت می‌شود.
+ */
+model SearchLog {
+  id          String   @id @default(cuid())
+  /** شناسه کاربر جستجوگر (اختیاری — مشتری لاگین یا null) */
+  userId      String?
+  /** نقش کاربر در لحظه جستجو — CUSTOMER | SHOP | INSTALLER | ADMIN | GUEST */
+  role        String?
+  /** متن نرمال‌نشده کوئری کاربر (عین ورودی — برای عبارات پرجستجو) */
+  query       String
+  /** all | installers | shops */
+  type        String
+  /** تعداد نتایج برگشتی — برای تحلیل کیفیت موتور جستجو */
+  resultCount Int
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([query, createdAt])
 }

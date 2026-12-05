@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { writeAudit } from "@/server/audit";
 import { requireAdmin } from "@/server/guards";
+import { refreshSearchRowSafely } from "@/server/search-indexer";
 
 /**
  * POST /api/admin/shops/[id]/verify — تأیید فروشگاه (وضعیت ACTIVE + Audit Log).
@@ -43,6 +44,9 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
       note: "تأیید فروشگاه — وضعیت به ACTIVE تغییر کرد",
     },
   });
+
+  // بیلد ۰۱۹ — ورود فروشگاه تأییدشده به ایندکس جستجو
+  void refreshSearchRowSafely(updated.userId);
 
   return NextResponse.json({ ok: true, status: updated.status });
 }

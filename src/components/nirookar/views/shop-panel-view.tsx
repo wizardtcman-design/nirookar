@@ -54,6 +54,7 @@ import {
 } from "@/services/shop-api";
 import { ChatThreadsTab } from "@/components/nirookar/chat/chat-threads-tab";
 import { ShopCategoryCard } from "@/components/nirookar/chat/shop-category-card";
+import { ShopBioCard } from "@/components/nirookar/shop/shop-bio-card";
 import { cn } from "@/lib/utils";
 
 /**
@@ -325,6 +326,9 @@ function ProfileTab({
 
       {/* بیلد ۰۱۸ — دسته‌بندی فروشگاه + پیشنهاد «فروشگاه‌های مکمل کسب‌وکار شما» */}
       <ShopCategoryCard initialCategoryCode={profile?.categoryCode ?? null} onChanged={onReload} />
+
+      {/* بیلد ۰۱۹ — توضیح عمومی فروشگاه (پروفایل عمومی + ایندکس جستجو) */}
+      <ShopBioCard initialBio={profile?.bio ?? ""} onChanged={onReload} />
     </>
   );
 }

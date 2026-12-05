@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarCheck2, ClipboardList, HardHat, Inbox, Mailbox, PackageCheck, ShieldCheck, Store, Timer, TriangleAlert, UsersRound, Wallet, XCircle, Zap } from "lucide-react";
+import { CalendarCheck2, ClipboardList, HardHat, Inbox, Mailbox, PackageCheck, Search, ShieldCheck, Store, Timer, TrendingUp, TriangleAlert, UsersRound, Wallet, XCircle, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { toPersianDigits } from "@shared/installer-catalog";
@@ -126,6 +126,51 @@ export function OverviewSection() {
               {formatToman(stats.escrowReleasedTotal)}
             </p>
             <p className="mt-1 text-[11px] leading-5 text-slate-500">مجموع تسویه‌شده تا امروز (انتشار امانی)</p>
+          </div>
+        </div>
+      </section>
+
+      {/* بیلد 019 — آمار جستجو و کشف (دستور مالک، بخش ۷) */}
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-sm font-extrabold text-brand-navy">جستجو و کشف (موتور FTS5 — بیلد 019)</h2>
+          <LiveBadge />
+        </div>
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-xl border border-teal-200/80 bg-teal-50/60 p-4">
+            <p className="flex items-center gap-2 text-xl font-black text-brand-navy">
+              <Search className="size-4.5 text-teal-600" aria-hidden="true" />
+              {toPersianDigits(stats.search.last24hCount)}
+            </p>
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">جستجو در ۲۴ ساعت گذشته</p>
+          </div>
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4">
+            <p className="flex items-center gap-2 text-xl font-black text-brand-navy">
+              <TrendingUp className="size-4.5 text-slate-500" aria-hidden="true" />
+              {toPersianDigits(stats.search.totalLogs)}
+            </p>
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">کل رکوردهای لاگ جستجو (پاک‌سازی خودکار ۹۰ روزه)</p>
+          </div>
+          <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/60 p-4 sm:col-span-2 lg:col-span-2">
+            <p className="flex items-center gap-1.5 text-[12px] font-black text-emerald-800">
+              🔥 ۵ عبارت پرجستجو در ۲۴ ساعت گذشته
+            </p>
+            {stats.search.topQueries.length === 0 ? (
+              <p className="mt-2 text-[11.5px] leading-5 text-emerald-700">
+                هنوز جستجویی در ۲۴ ساعت گذشته ثبت نشده است.
+              </p>
+            ) : (
+              <ul className="mt-2 flex flex-wrap gap-1.5">
+                {stats.search.topQueries.map((top, index) => (
+                  <li
+                    key={`${top.query}-${index}`}
+                    className="rounded-full border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-bold text-emerald-700"
+                  >
+                    {top.query} <span className="text-emerald-400">×{toPersianDigits(top.count)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </div>
       </section>

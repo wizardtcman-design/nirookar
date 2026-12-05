@@ -8,6 +8,7 @@ import {
 } from "@shared/installer-catalog";
 import { MAX_SECONDARY_TRADES } from "@shared/trades";
 import { hashPassword } from "@/server/password";
+import { rebuildSearchIndexesForWeb, ensureSearchTablesReady } from "@/server/search-indexer";
 
 /**
  * Seed غیرتکراری سیستم — فقط بار اول اجرا:
@@ -381,6 +382,15 @@ async function seedAffiliationApprovals(): Promise<void> {
         decidedByName: "مدیریت نیروکار (Seed)",
       },
     });
+  }
+  // ── بیلد ۰۱۹ — جستجوی هوشمند FTS5 ──
+  // تضمین جدول‌های مجازی (پس از هر db:push) + ایندکس‌سازی اولیه کامل.
+  // خطا هرگز seed را نمی‌شکند؛ جستجو با فهرست خالی هم پاسخ می‌دهد.
+  try {
+    await ensureSearchTablesReady();
+    await rebuildSearchIndexesForWeb();
+  } catch (error) {
+    console.error("[seed] FTS5 search index init failed:", error);
   }
 }
 

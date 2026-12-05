@@ -33,6 +33,8 @@ export interface ShopOwnData {
   status: string;
   /** بیلد ۰۱۸ — دسته فروشگاه (فروشگاه مکمل هر شغل) از SHOP_CATEGORIES_REGISTRY */
   categoryCode: string;
+  /** بیلد ۰۱۹ — توضیح عمومی فروشگاه (پروفایل عمومی + ایندکس جستجو) */
+  bio: string;
   contractSignedAt: string | null;
   verifiedByName: string | null;
 }

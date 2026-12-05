@@ -8,8 +8,8 @@ import {
   MapPin,
   Medal,
   MessagesSquare,
-  PackageOpen,
   RefreshCw,
+  Search,
   Smartphone,
   Trash2,
   Truck,
@@ -27,6 +27,7 @@ import { ImageUploadField } from "@/components/nirookar/image-upload-field";
 import { NotificationsBell } from "@/components/nirookar/notifications-bell";
 import { PanelHeader } from "@/components/nirookar/panel-header";
 import { PrimaryButton } from "@/components/nirookar/primary-button";
+import { SearchDiscoveryTab } from "@/components/nirookar/discovery/search-discovery-tab";
 import { PaymentStatusBadge } from "@/components/nirookar/orders/order-bits";
 import {
   AffiliatedShopBadge,
@@ -64,7 +65,7 @@ import type { CustomerWalletData, ShowcaseInstallerCard } from "@/types/showcase
  * منتخب‌ها و کیف پول متصل به API واقعی هستند؛ هیچ داده جعلی نمایش داده نمی‌شود.
  */
 
-type CustomerPanelTab = "showcase" | "favorites" | "chat" | "orders-wallet" | "profile";
+type CustomerPanelTab = "discover" | "showcase" | "favorites" | "chat" | "orders-wallet" | "profile";
 
 interface PanelTabItem {
   key: CustomerPanelTab;
@@ -73,6 +74,7 @@ interface PanelTabItem {
 }
 
 const PANEL_TABS: readonly PanelTabItem[] = [
+  { key: "discover", label: "کشف و جستجو", icon: Search },
   { key: "showcase", label: "ویترین نصاب‌ها", icon: LayoutGrid },
   { key: "favorites", label: "منتخب‌های من", icon: Bookmark },
   { key: "chat", label: "گفتگوهای من", icon: MessagesSquare },
@@ -81,7 +83,8 @@ const PANEL_TABS: readonly PanelTabItem[] = [
 ] as const;
 
 export function CustomerPanelView() {
-  const [activeTab, setActiveTab] = useState<CustomerPanelTab>("showcase");
+  // بیلد ۰۱۹ — تب اول پنل مشتری «کشف و جستجو» است (دستور مالک، بخش ۳.۱)
+  const [activeTab, setActiveTab] = useState<CustomerPanelTab>("discover");
 
   const [profile, setProfile] = useState<CustomerOwnProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -239,7 +242,21 @@ export function CustomerPanelView() {
         })}
       </div>
 
-      {/* ── تب ۱: ویترین نصاب‌ها (منتقل‌شده از صفحه خانه — بیلد 009) ── */}
+      {/* ── تب ۱: کشف و جستجو — بیلد ۰۱۹ (دستور مالک، بخش ۳) ── */}
+      {activeTab === "discover" ? (
+        <SearchDiscoveryTab
+          favoriteIds={favoriteIds}
+          onFavoritesChanged={() => void loadFavorites()}
+          onOrderVanetbar={() => {
+            setWizardPreset(null);
+            setWizardPresetTrade("pickup_truck_driver");
+            setWizardOpen(true);
+          }}
+          onOrderCreated={() => setOrdersRefresh((previous) => previous + 1)}
+        />
+      ) : null}
+
+      {/* ── تب ۲: ویترین نصاب‌ها (منتقل‌شده از صفحه خانه — بیلد 009) ── */}
       {activeTab === "showcase" ? (
         <section aria-label="ویترین و انتخاب نصاب" className="space-y-4">
           <PromoBanner />
@@ -272,10 +289,10 @@ export function CustomerPanelView() {
             </span>
           </button>
 
-          {/* بیلد ۰۱۸ — فراخوانی صادقانه بیلد ۰۱۹ (دستور مالک، بخش ۴) */}
+          {/* بیلد ۰۲۲ — فراخوانی صادقانه بعدی (دستور مالک، بخش ۶) */}
           <div className="flex items-start gap-2.5 rounded-2xl border border-violet-200 bg-violet-50 px-4 py-3 text-[12px] font-bold leading-6 text-violet-700">
-            <span aria-hidden="true" className="text-base">🔍</span>
-            در بیلد ۰۱۹: جستجوی هوشمند همه نصاب‌ها و فروشگاه‌ها، دسته‌بندی خدمات دکوراسیون و ساختمان، و فیلتر ترکیبی
+            <span aria-hidden="true" className="text-base">⭐</span>
+            در بیلد ۰۲۲: امتیازدهی چندمعیاره، داوری شکایات و انتشار نسخه ۱٫۰٫۰
           </div>
 
           <div className="space-y-3 rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
@@ -514,6 +531,12 @@ export function CustomerPanelView() {
                   وضعیت اعتبار اقساطی به‌صورت زنده از تنظیمات پنل مدیریت خوانده می‌شود؛ فعال‌سازی واقعی پرداخت اقساطی در
                   گام پرداخت انجام می‌شود.
                 </p>
+
+                {/* بیلد ۰۲۱ — فراخوانی صادقانه کیف پول یکپارچه (دستور مالک، بخش ۶) */}
+                <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] font-bold leading-6 text-amber-800">
+                  <span aria-hidden="true" className="text-base">💰</span>
+                  در بیلد ۰۲۱: کیف پول یکپارچه هر سه نقش + تسویه شبا + لینک معرف ۳۰ روزه
+                </div>
               </div>
             ) : (
               <p className="text-[12px] text-slate-500">برای نمایش کیف پول دوباره وارد شوید.</p>
@@ -604,7 +627,7 @@ export function CustomerPanelView() {
 
       <HonestNotice
         title="وضعیت سامانه"
-        body="احراز هویت، ویترین، منتخب‌ها، کیف پول، موتور سفارش و پرداخت امانی سندباکس (گواهی گارانتی، عکس‌های کار و فاکتور متمم) متصل به سرور است. چت در بیلد 018 فعال می‌شود."
+        body="احراز هویت، کشف و جستجوی هوشمند FTS5 (بیلد ۰۱۹)، ویترین، منتخب‌ها، کیف پول، موتور سفارش، پرداخت امانی سندباکس و چت امن با پلیس سانسور (بیلد ۰۱۸) متصل به سرور است. پروفایل عمومی فروشگاه و ویترین محصولات در بیلد ۰۲۰ کامل می‌شود."
       />
 
       {/* بیلد 011 — حذف حساب من و ثبت‌نام مجدد (محیط آزمایشی مالک) */}

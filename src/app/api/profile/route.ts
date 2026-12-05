@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { getSessionUser } from "@/server/session";
 import { loadPlatformSettings, membershipFromCreatedAt, parseSecondaryTrades, parseSpecialties, ratingForProfile } from "@/server/installer-view";
 import { writeAudit } from "@/server/audit";
+import { refreshSearchRowSafely } from "@/server/search-indexer";
 
 /**
  * GET /api/profile — پروفایل کامل کاربر لاگین‌شده (فقط خودش).
@@ -179,6 +180,8 @@ export async function PATCH(request: Request) {
         entityId: profile.id,
         details: { mainTrade: tradesCheck.mainTrade, secondaryTrades: tradesCheck.secondaryTrades },
       });
+      // بیلد ۰۱۹ — شغل‌های نصاب در ستون tradeTitles ایندکس جستجو نقش دارند
+      void refreshSearchRowSafely(session.id);
       return NextResponse.json({ ok: true, mainTrade: tradesCheck.mainTrade, secondaryTrades: tradesCheck.secondaryTrades });
     }
 

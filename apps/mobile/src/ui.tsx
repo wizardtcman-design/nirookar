@@ -254,29 +254,90 @@ export function SubPageHeader({ title, onBack }: { title: string; onBack: () => 
 
 /* ─────────── نوار ناوبری ۴ دکمه‌ای ثابت پایین (بیلد 006) ─────────── */
 
-export type MainTabId = "home" | "sandbox" | "auth" | "status";
+export type MainTabId =
+  | "home"
+  | "sandbox"
+  | "auth"
+  | "status"
+  // بیلد ۰۱۹ — تب‌های نقش‌محور (نوار پایین وقتی کاربر لاگین است)
+  | "panel-discover"
+  | "panel-chat"
+  | "panel-profile"
+  | "panel-orders"
+  | "panel-calendar"
+  | "panel-installers"
+  | "panel-requests";
 
 const NAV_HEIGHT = 64;
+
+/** تعریف تب‌های نقش‌محور نوار پایین — بیلد ۰۱۹ (دستور مالک، بخش ۹) */
+interface RoleTabDefinition {
+  id: MainTabId;
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  /** پارامتر tab مسیر /panel — undefined یعنی بدون پارامتر */
+  panelTab?: string;
+}
+
+const ROLE_BOTTOM_TABS: Readonly<Record<"customer" | "installer" | "shop", readonly RoleTabDefinition[]>> = {
+  customer: [
+    { id: "panel-discover", label: "کشف", icon: "compass", panelTab: "discover" },
+    { id: "panel-chat", label: "گفتگوها", icon: "chatbubbles", panelTab: "chat" },
+    { id: "panel-profile", label: "پروفایل من", icon: "person", panelTab: "profile" },
+  ],
+  installer: [
+    { id: "panel-orders", label: "کارتابل", icon: "receipt", panelTab: "orders" },
+    { id: "panel-calendar", label: "تقویم", icon: "calendar", panelTab: "calendar" },
+    { id: "panel-profile", label: "پروفایل", icon: "person", panelTab: "profile" },
+  ],
+  shop: [
+    { id: "panel-installers", label: "نصاب‌ها", icon: "people", panelTab: "installers" },
+    { id: "panel-requests", label: "درخواست‌ها", icon: "mail", panelTab: "requests" },
+    { id: "panel-profile", label: "پروفایل", icon: "person", panelTab: "profile" },
+  ],
+};
 
 export function BottomNav({ active }: { active: MainTabId }) {
   const { user } = useSession();
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
-  // تب سوم پویاست: بدون نشست «ورود»، با نشست «پنل کاربری/پنل مدیریت»
-  const authTabLabel = user ? (isAdminRoleSafe(user.role) ? "پنل مدیریت" : "پنل کاربری") : "ورود";
-  const authTabIcon: keyof typeof Ionicons.glyphMap = user
-    ? isAdminRoleSafe(user.role)
-      ? "shield-checkmark"
-      : "grid-outline"
-    : "log-in-outline";
+  const isMainRole = user ? ["customer", "installer", "shop"].includes(user.role) : false;
 
-  const tabs: { id: MainTabId; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-    { id: "home", label: "خانه", icon: "home-outline" },
-    { id: "sandbox", label: "آزمایش نقش‌ها", icon: "flask-outline" },
-    { id: "auth", label: authTabLabel, icon: authTabIcon },
-    { id: "status", label: "وضعیت توسعه", icon: "stats-chart-outline" },
-  ];
+  /* بیلد ۰۱۹ — نوار پایین نقش‌محور:
+     - مشتری لاگین: خانه / کشف / گفتگوها / پروفایل من
+     - نصاب لاگین: خانه / کارتابل / تقویم / پروفایل
+     - فروشگاه لاگین: خانه / نصاب‌ها / درخواست‌ها / پروفایل
+     - مهمان یا مدیر: همان ۴ دکمه قبلی (خانه / آزمایش نقش‌ها / ورود یا پنل / وضعیت توسعه) */
+  const tabs: { id: MainTabId; label: string; icon: keyof typeof Ionicons.glyphMap; panelTab?: string }[] = isMainRole && user
+    ? [
+        { id: "home", label: "خانه", icon: "home-outline" },
+        ...ROLE_BOTTOM_TABS[user.role as "customer" | "installer" | "shop"],
+      ]
+    : (() => {
+        // تب سوم پویاست: بدون نشست «ورود»، با نشست «پنل کاربری/پنل مدیریت»
+        const authTabLabel = user ? (isAdminRoleSafe(user.role) ? "پنل مدیریت" : "پنل کاربری") : "ورود";
+        const authTabIcon: keyof typeof Ionicons.glyphMap = user
+          ? isAdminRoleSafe(user.role)
+            ? "shield-checkmark"
+            : "grid-outline"
+          : "log-in-outline";
+        return [
+          { id: "home" as const, label: "خانه", icon: "home-outline" },
+          { id: "sandbox" as const, label: "آزمایش نقش‌ها", icon: "flask-outline" },
+          { id: "auth" as const, label: authTabLabel, icon: authTabIcon },
+          { id: "status" as const, label: "وضعیت توسعه", icon: "stats-chart-outline" },
+        ];
+      })();
+
+  function handleTabPress(tab: { id: MainTabId; panelTab?: string }) {
+    if (tab.panelTab) {
+      // تب نقش‌محور → همان صفحه پنل با تب مشخص (replace تا پشته انباشته نشود)
+      router.replace({ pathname: "/panel", params: { tab: tab.panelTab } });
+      return;
+    }
+    navigateToTab(router, tab.id as "home" | "sandbox" | "auth" | "status");
+  }
 
   return (
     <View style={[styles.navOuter, { paddingBottom: Math.max(insets.bottom, 6) }]}>
@@ -289,7 +350,7 @@ export function BottomNav({ active }: { active: MainTabId }) {
               accessibilityRole="button"
               accessibilityLabel={tab.label}
               accessibilityState={{ selected: isActive }}
-              onPress={() => navigateToTab(router, tab.id)}
+              onPress={() => handleTabPress(tab)}
               android_ripple={{ color: "rgba(15,42,67,0.08)", borderless: false }}
               style={({ pressed }) => [styles.navItem, isActive && styles.navItemActive, pressed && { opacity: 0.85 }]}
             >

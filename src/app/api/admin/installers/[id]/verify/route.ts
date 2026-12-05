@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { writeAudit } from "@/server/audit";
 import { requireAdmin } from "@/server/guards";
+import { refreshSearchRowSafely } from "@/server/search-indexer";
 
 /**
  * POST /api/admin/installers/[id]/verify — ثبت «تأیید قرارداد و دریافت سفته حضوری».
@@ -51,6 +52,9 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
       note: "تأیید قرارداد و دریافت سفته حضوری — وضعیت به ACTIVE تغییر کرد",
     },
   });
+
+  // بیلد ۰۱۹ — ورود نصاب تأییدشده به ایندکس جستجو
+  void refreshSearchRowSafely(updated.userId);
 
   return NextResponse.json({ ok: true, status: updated.status });
 }

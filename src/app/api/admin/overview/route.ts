@@ -4,6 +4,7 @@ import { readRecentAudit } from "@/server/audit";
 import { requireAdmin } from "@/server/guards";
 import { ensureSeed } from "@/server/seed";
 import { ADMIN_ROLES } from "@/server/session";
+import { getSearchStatsForAdmin } from "@/server/search-indexer";
 
 /**
  * GET /api/admin/overview — آمار واقعی داشبورد از دیتابیس (بدون داده نمایشی).
@@ -40,6 +41,7 @@ export async function GET() {
     escrowSettledToday,
     escrowOpenObjections,
     escrowReleasedTotal,
+    searchStats,
   ] = await Promise.all([
     db.user.count({ where: { role: { notIn: [...ADMIN_ROLES] } } }),
     db.user.count({ where: { role: "customer" } }),
@@ -62,6 +64,8 @@ export async function GET() {
     db.escrowHold.aggregate({ where: { status: "RELEASED", releasedAt: { gte: startOfToday } }, _sum: { amountReleased: true } }),
     db.objection.count({ where: { status: "OPEN" } }),
     db.escrowHold.aggregate({ where: { status: "RELEASED" }, _sum: { amountReleased: true } }),
+    // ── بیلد 019 — آمار جستجو (دو کارت جدید داشبورد) ──
+    getSearchStatsForAdmin(),
   ]);
 
   return NextResponse.json({
@@ -90,6 +94,8 @@ export async function GET() {
       escrowSettledToday: escrowSettledToday._sum.amountReleased ?? 0,
       escrowOpenObjections,
       escrowReleasedTotal: escrowReleasedTotal._sum.amountReleased ?? 0,
+      // ── بیلد 019 — جستجو و کشف ──
+      search: searchStats,
     },
     recentAudit,
   });

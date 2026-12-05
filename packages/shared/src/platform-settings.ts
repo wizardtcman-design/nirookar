@@ -59,6 +59,22 @@ export interface VanetbarSettings {
   coverageRadiusKm: number;
 }
 
+/** تنظیمات جستجو و کشف — بیلد 019 (FTS5 + صفحه کشف مشتری؛ صفر هاردکد) */
+export interface SearchSettings {
+  /** بیشینه اندازه صفحه نتایج جستجو — پیش‌فرض ۲۰ */
+  maxPageSize: number;
+  /** تعداد آیتم‌های «برگزیده» در حالت بدون کوئری — پیش‌فرض ۶ */
+  featuredCount: number;
+  /** نمایش کارت ویژه «وانت بار دارم» در صفحه کشف */
+  showVanetbarCard: boolean;
+  /** پیشنهاد «شاید منظورتان این بود؟» در حالت بدون نتیجه (از تطابق نرم FTS5) */
+  emptyQuerySuggestion: boolean;
+  /** مدت نگهداری لاگ جستجوها به روز — پیش‌فرض ۹۰ (پاک‌سازی خودکار) */
+  logRetentionDays: number;
+  /** آخرین زمان بازسازی موفق ایندکس جستجو (ISO) — توسط endpoint بازسازی نوشته می‌شود، در UI ادمین فقط خوانده می‌شود */
+  lastIndexRebuildAt: string | null;
+}
+
 /** تنظیمات موتور قیمت‌گذاری سفارش — بیلد 015 (دستور مالک، صفر هاردکد) */
 export interface OrderPricingSettings {
   /** پیکربندی ماشین‌حساب به‌ازای کلید شغل (TRADES_REGISTRY) */
@@ -255,6 +271,10 @@ export interface PlatformSettings {
   /** شعاع پوشش وانت بار و پیکربندی حمل */
   vanetbar: VanetbarSettings;
 
+  // ── جستجو و کشف — بیلد 019 (FTS5) ──
+  /** پیکربندی صفحه کشف مشتری و موتور جستجوی متحد */
+  search: SearchSettings;
+
   // ── احراز هویت ──
   /**
    * سوئیچ ورود با کد تأیید پیامکی — پیش‌فرض false.
@@ -350,6 +370,16 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
 
   // ── بیلد 018 — خدمت وانت بار ──
   vanetbar: { coverageRadiusKm: 50 },
+
+  // ── بیلد 019 — جستجو و کشف (FTS5) ──
+  search: {
+    maxPageSize: 20,
+    featuredCount: 6,
+    showVanetbarCard: true,
+    emptyQuerySuggestion: true,
+    logRetentionDays: 90,
+    lastIndexRebuildAt: null,
+  },
 
   otpEnabled: false,
 
@@ -559,6 +589,10 @@ export const PLATFORM_SETTINGS_LIMITS = {
   chatPollIntervalSeconds: { min: 2, max: 30 },
   vanetbarCoverageRadiusKm: { min: 5, max: 2000 },
   vanetbarPerKmPrice: { min: 0, max: 1_000_000 },
+  // ── بیلد 019 — جستجو و کشف ──
+  searchMaxPageSize: { min: 5, max: 100 },
+  searchFeaturedCount: { min: 3, max: 20 },
+  searchLogRetentionDays: { min: 7, max: 365 },
 } as const;
 
 /** محدود کردن عدد ورودی به بازه مجاز — در پنل ادمین و سرور یکسان استفاده می‌شود */
@@ -673,7 +707,43 @@ export function sanitizePlatformSettings(input: Partial<PlatformSettings>): Plat
 
     // ── بیلد 018 — چت امن + وانت بار ──
     ...sanitizeBuild018Settings(input, base),
+
+    // ── بیلد 019 — جستجو و کشف ──
+    ...sanitizeBuild019Settings(input, base),
   };
+}
+
+/** پاک‌سازی تنظیمات بیلد 019 — جستجو و کشف (صفر هاردکد) */
+function sanitizeBuild019Settings(
+  input: Partial<PlatformSettings>,
+  base: PlatformSettings,
+): { search: SearchSettings } {
+  const limits = PLATFORM_SETTINGS_LIMITS;
+
+  const search: SearchSettings = {
+    maxPageSize: clampToRange(
+      Math.round(Number(input.search?.maxPageSize ?? base.search.maxPageSize)),
+      limits.searchMaxPageSize,
+    ),
+    featuredCount: clampToRange(
+      Math.round(Number(input.search?.featuredCount ?? base.search.featuredCount)),
+      limits.searchFeaturedCount,
+    ),
+    showVanetbarCard: Boolean(input.search?.showVanetbarCard ?? base.search.showVanetbarCard),
+    emptyQuerySuggestion: Boolean(input.search?.emptyQuerySuggestion ?? base.search.emptyQuerySuggestion),
+    logRetentionDays: clampToRange(
+      Math.round(Number(input.search?.logRetentionDays ?? base.search.logRetentionDays)),
+      limits.searchLogRetentionDays,
+    ),
+    // آخرین زمان بازسازی فقط توسط endpoint بازسازی نوشته می‌شود؛ در پاک‌سازی
+    // عمومی ورودی پنل نادیده گرفته می‌شود تا مقدار معتبر از بین نرود.
+    lastIndexRebuildAt:
+      typeof input.search?.lastIndexRebuildAt === "string" && input.search.lastIndexRebuildAt
+        ? input.search.lastIndexRebuildAt
+        : (base.search.lastIndexRebuildAt ?? null),
+  };
+
+  return { search };
 }
 
 /** پاک‌سازی تنظیمات بیلد 018 — چت امن + وانت بار (صفر هاردکد) */

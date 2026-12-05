@@ -88,8 +88,12 @@ interface AffiliationRequestData {
   decidedByName: string | null;
 }
 
-export function ShopDashboard({ user }: { user: RegisteredUser }) {
-  const [activeTab, setActiveTab] = useState<ShopPanelTab>("profile");
+export function ShopDashboard({ user, initialTab, onTabChange }: { user: RegisteredUser; initialTab?: ShopPanelTab; onTabChange?: (tab: ShopPanelTab) => void }) {
+  // بیلد ۰۱۹ — از نوار پایین نقش‌محور با پارامتر باز می‌شود
+  const [activeTab, setActiveTab] = useState<ShopPanelTab>(initialTab ?? "profile");
+  useEffect(() => {
+    onTabChange?.(activeTab);
+  }, [activeTab, onTabChange]);
   const chatUnread = useChatUnreadCount(20);
 
   return (

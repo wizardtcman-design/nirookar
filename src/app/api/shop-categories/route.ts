@@ -10,6 +10,6 @@ import { SHOP_CATEGORIES_REGISTRY, getShopCategoryOptions } from "@shared/shop-c
 export async function GET() {
   return NextResponse.json(
     { ok: true, categories: getShopCategoryOptions(), count: SHOP_CATEGORIES_REGISTRY.length },
-    { headers: { "Cache-Control": "public, max-age=300, stale-while-revalidate=600" } },
+    { headers: { "Cache-Control": "public, max-age=60, stale-while-revalidate=600" } },
   );
 }

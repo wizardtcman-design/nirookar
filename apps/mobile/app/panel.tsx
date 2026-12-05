@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useCallback, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { tradeLabels } from "../src/use-auth-form";
@@ -14,12 +14,14 @@ import {
   SkeletonList,
   StatusChip,
   type ProfileStatus,
+  type MainTabId,
 } from "../src/ui";
 import { COLORS, RADII, SPACING } from "../src/theme";
 import { getRoleTitle, isAdminRole, useSession, type RegisteredUser } from "../src/session";
 import { InstallerDashboard } from "../src/installer-panel";
 import { ShopDashboard } from "../src/shop-panel";
 import { ChatThreadsSection, useChatUnreadCount } from "../src/chat";
+import { DiscoverSection } from "../src/discover";
 import { CustomerOrdersSection } from "../src/orders-customer";
 import {
   InstallerCard,
@@ -141,10 +143,11 @@ function CustomerPaymentStatusChip({ status }: { status: string }) {
 /* ─────────── داشبورد کامل مشتری — بیلد 014: همه داده‌ها واقعی ─────────── */
 
 /** تب‌های پنل مشتری — هم‌تراز با نسخه وب */
-type CustomerPanelTab = "showcase" | "favorites" | "chat" | "orders" | "profile";
+type CustomerPanelTab = "discover" | "showcase" | "favorites" | "chat" | "orders" | "profile";
 type IoniconName = ComponentProps<typeof Ionicons>["name"];
 
 const CUSTOMER_TABS: readonly { key: CustomerPanelTab; label: string; icon: IoniconName }[] = [
+  { key: "discover", label: "کشف و جستجو", icon: "compass-outline" },
   { key: "showcase", label: "ویترین نصاب‌ها", icon: "grid-outline" },
   { key: "favorites", label: "منتخب‌های من", icon: "star" },
   { key: "chat", label: "گفتگوهای من", icon: "chatbubbles-outline" },
@@ -175,9 +178,13 @@ interface WalletData {
   totalRefunded?: number;
 }
 
-function CustomerDashboard({ user }: { user: RegisteredUser }) {
+function CustomerDashboard({ user, initialTab, onTabChange }: { user: RegisteredUser; initialTab?: CustomerPanelTab; onTabChange?: (tab: CustomerPanelTab) => void }) {
   const { installers, loading, errorMessage, reload, favoriteList, toggleFavorite, favoritesLoading } = useShowcase();
-  const [activeTab, setActiveTab] = useState<CustomerPanelTab>("showcase");
+  // بیلد ۰۱۹ — تب اول «کشف و جستجو» است؛ از نوار پایین هم با پارامتر باز می‌شود
+  const [activeTab, setActiveTab] = useState<CustomerPanelTab>(initialTab ?? "discover");
+  useEffect(() => {
+    onTabChange?.(activeTab);
+  }, [activeTab, onTabChange]);
   const chatUnread = useChatUnreadCount(20);
   const [wallet, setWallet] = useState<WalletData | null>(null);
   const [walletLoading, setWalletLoading] = useState(true);
@@ -242,7 +249,12 @@ function CustomerDashboard({ user }: { user: RegisteredUser }) {
         })}
       </ScrollView>
 
-      {/* ── تب ۱: ویترین نصاب‌ها — داده واقعی سرور (بیلد 014) ── */}
+      {/* ── تب ۱: کشف و جستجو — بیلد ۰۱۹ (هم‌ساخت وب) ── */}
+      {activeTab === "discover" ? (
+        <DiscoverSection onOpenVanetbar={() => setActiveTab("orders")} />
+      ) : null}
+
+      {/* ── تب ۲: ویترین نصاب‌ها — داده واقعی سرور (بیلد 014) ── */}
       {activeTab === "showcase" ? (
         <>
           {/* بیلد ۰۱۸ — کارت ویژه خدمت «وانت بار» — بخش سرویس‌ها (دستور مالک) */}
@@ -269,10 +281,10 @@ function CustomerDashboard({ user }: { user: RegisteredUser }) {
             </View>
           </Pressable>
 
-          {/* بیلد ۰۱۸ — فراخوانی صادقانه بیلد ۰۱۹ (دستور مالک، بخش ۴) */}
+          {/* بیلد ۰۲۲ — فراخوانی صادقانه بعدی (دستور مالک، بخش ۶) */}
           <View style={styles.nextBuildBanner}>
             <Text style={styles.nextBuildBannerText}>
-              🔍 در بیلد ۰۱۹: جستجوی هوشمند همه نصاب‌ها و فروشگاه‌ها، دسته‌بندی خدمات دکوراسیون و ساختمان، و فیلتر ترکیبی
+              ⭐ در بیلد ۰۲۲: امتیازدهی چندمعیاره، داوری شکایات و انتشار نسخه ۱٫۰٫۰
             </Text>
           </View>
 
@@ -815,6 +827,8 @@ function AdminDashboard({ adminTitle }: { adminTitle: string }) {
 
 export default function PanelScreen() {
   const router = useRouter();
+  // بیلد ۰۱۹ — نوار پایین نقش‌محور با پارامتر tab، تب مشخصی از پنل را باز می‌کند
+  const routeParams = useLocalSearchParams<{ tab?: string }>();
   const { user, logout, deleteMyAccount, profileStatus, refreshProfileStatus } = useSession();
 
   const adminTitle = useMemo(
@@ -867,12 +881,50 @@ export default function PanelScreen() {
 
   const docStatus = (isInstaller || isShop ? (profileStatus ?? "INCOMPLETE") : undefined) as ProfileStatus | undefined;
 
+  // بیلد ۰۱۹ — پارامتر تب نوار پایین برای فروشگاه (نصاب‌ها / درخواست‌ها / پروفایل)
+  const shopInitialTab =
+    routeParams.tab === "installers" || routeParams.tab === "requests" || routeParams.tab === "profile"
+      ? (routeParams.tab as "installers" | "requests" | "profile")
+      : undefined;
+
+  /* هایلایت نوار پایین نقش‌محور — از تب جاری پنل نگاشت می‌شود (بیلد ۰۱۹) */
+  const [navTab, setNavTab] = useState<MainTabId>(() =>
+    routeParams.tab === "chat"
+      ? "panel-chat"
+      : routeParams.tab === "profile"
+        ? "panel-profile"
+        : routeParams.tab === "orders"
+          ? "panel-orders"
+          : routeParams.tab === "calendar"
+            ? "panel-calendar"
+            : routeParams.tab === "installers"
+              ? "panel-installers"
+              : routeParams.tab === "requests"
+                ? "panel-requests"
+                : user?.role === "installer" || user?.role === "shop"
+                  ? "panel-profile"
+                  : "panel-discover",
+  );
+  const handlePanelTabChange = useCallback((tab: string) => {
+    const mapped: Record<string, MainTabId> = {
+      discover: "panel-discover",
+      chat: "panel-chat",
+      profile: "panel-profile",
+      orders: "panel-orders",
+      calendar: "panel-calendar",
+      installers: "panel-installers",
+      requests: "panel-requests",
+    };
+    const next = mapped[tab];
+    if (next) setNavTab(next);
+  }, []);
+
   const refreshStatus = useCallback(async () => {
     await refreshProfileStatus();
   }, [refreshProfileStatus]);
 
   return (
-    <AppShell active="auth" title={`پنل ${roleLabel}`}>
+    <AppShell active={navTab} title={`پنل ${roleLabel}`}>
       <IdentityCard
         displayName={user.displayName}
         phone={user.phone}
@@ -886,6 +938,7 @@ export default function PanelScreen() {
         <InstallerDashboard
           user={user}
           docStatus={docStatus ?? "INCOMPLETE"}
+          onTabChange={handlePanelTabChange}
           documentsCard={
             <DocumentsCard
               roleLabel={roleLabel}
@@ -896,9 +949,22 @@ export default function PanelScreen() {
           }
         />
       ) : isShop ? (
-        <ShopDashboard user={user} />
+        <ShopDashboard user={user} initialTab={shopInitialTab} onTabChange={handlePanelTabChange} />
       ) : (
-        <CustomerDashboard user={user} />
+        <CustomerDashboard
+          user={user}
+          initialTab={
+            routeParams.tab === "discover" ||
+            routeParams.tab === "showcase" ||
+            routeParams.tab === "favorites" ||
+            routeParams.tab === "chat" ||
+            routeParams.tab === "orders" ||
+            routeParams.tab === "profile"
+              ? routeParams.tab
+              : undefined
+          }
+          onTabChange={handlePanelTabChange}
+        />
       )}
 
       <View style={[styles.roleColorCard, { backgroundColor: ROLE_APPEARANCE[user.role as "customer" | "installer" | "shop"].soft }]}>

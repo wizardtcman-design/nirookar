@@ -1,0 +1,126 @@
+import { NextResponse } from "next/server";
+import { getComplementShopCategoriesForShop } from "@shared/trade-to-shop-map";
+import { getShopCategoryLabel } from "@shared/shop-categories";
+import { getTradeLabel } from "@shared/trades";
+import { db } from "@/lib/db";
+import { ensureSeed } from "@/server/seed";
+import { membershipFromCreatedAt, parseSecondaryTrades, ratingForProfile, loadPlatformSettings } from "@/server/installer-view";
+
+/**
+ * GET /api/shops/[id] — پروفایل عمومی فروشگاه (نسخه سبک) — بیلد ۰۱۹ (بخش ۴.۱).
+ *
+ * ⚠️ قانون ضد زد و بند: شماره تماس، آدرس و شبا «هرگز» در این endpoint
+ * برنمی‌گردند — تماس فقط پس از ثبت سفارش/پرداخت امانی باز می‌شود و گفتگوی
+ * امن از چت بیلد ۰۱۸ در دسترس است.
+ *
+ * خروجی: نام، بیو، لوگو، دسته، روزشمار عضویت، نصاب‌های وابسته APPROVED
+ * (حداکثر ۶)، فروشگاه‌های مرتبط از getComplementShops و پرچم صادقانه
+ * upcomingProducts برای بخش محصولات (بیلد ۰۲۰).
+ */
+
+const CACHE_HEADER = "public, max-age=60, stale-while-revalidate=600";
+
+export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  await ensureSeed();
+  const { id } = await params;
+
+  const profile = await db.shopProfile.findFirst({
+    where: { id, status: "ACTIVE" },
+    include: { user: { select: { id: true, createdAt: true } } },
+  });
+
+  if (!profile) {
+    return NextResponse.json({ ok: false, error: "فروشگاه یافت نشد یا فعال نیست." }, { status: 404 });
+  }
+
+  const settings = await loadPlatformSettings();
+  const membership = membershipFromCreatedAt(profile.user.createdAt);
+
+  // نصاب‌های وابسته APPROVED — مینی‌کارت‌های افقی پروفایل
+  const approved = await db.affiliationRequest.findMany({
+    where: { shopId: profile.id, status: "APPROVED" },
+    include: { installerProfile: { include: { user: { select: { createdAt: true } } } } },
+    take: 6,
+    orderBy: { decidedAt: "desc" },
+  });
+
+  const affiliatedInstallers = approved
+    .filter((row) => row.installerProfile.status === "ACTIVE")
+    .slice(0, 6)
+    .map((row) => {
+      const installerProfile = row.installerProfile;
+      const rating = ratingForProfile(installerProfile, settings);
+      return {
+        id: installerProfile.id,
+        name: installerProfile.fullName,
+        mainTrade: installerProfile.mainTrade,
+        mainTradeLabel: installerProfile.mainTrade ? getTradeLabel(installerProfile.mainTrade) : null,
+        secondaryTrades: parseSecondaryTrades(installerProfile.secondaryTrades),
+        rating: rating.stars,
+        trustLabel: rating.label,
+        completedJobs: installerProfile.completedJobs ?? 0,
+        collateralVerified: installerProfile.collateralVerified,
+        membershipDays: membershipFromCreatedAt(installerProfile.user.createdAt).totalDays,
+      };
+    });
+
+  // تعداد کل نصاب‌های وابسته (بدون سقف ۶) برای نمایش عدد در هدر
+  const installersCount = await db.affiliationRequest.count({
+    where: { shopId: profile.id, status: "APPROVED" },
+  });
+
+  // فروشگاه‌های مرتبط — مسیر معکوس نگاشت مکمل (بیلد ۰۱۸)
+  const relatedCategories = profile.categoryCode
+    ? reverseComplementCategories(profile.categoryCode)
+    : [];
+  const relatedShops = relatedCategories.length
+    ? await db.shopProfile.findMany({
+        where: { status: "ACTIVE", categoryCode: { in: relatedCategories } },
+        include: { user: { select: { createdAt: true } } },
+        take: 6,
+        orderBy: { createdAt: "desc" },
+      })
+    : [];
+
+  return NextResponse.json(
+    {
+      ok: true,
+      shop: {
+        id: profile.id,
+        /** بیلد ۰۱۹ — userId کاربر برای شروع گفتگوی چت امن (peerId) — هم‌الگوی پروفایل نصاب */
+        userId: profile.user.id,
+        name: profile.shopName,
+        bio: profile.bio ?? "",
+        logoUrl: profile.logoUrl,
+        categoryCode: profile.categoryCode,
+        categoryTitle: getShopCategoryLabel(profile.categoryCode),
+        membershipDays: membership.totalDays,
+        membershipDurationText: membership.durationText,
+        memberSinceJalali: membership.jalaliDate,
+        installersCount,
+        affiliatedInstallers,
+      },
+      relatedShops: relatedShops.map((shop) => ({
+        id: shop.id,
+        name: shop.shopName,
+        categoryCode: shop.categoryCode,
+        categoryTitle: getShopCategoryLabel(shop.categoryCode),
+        logoUrl: shop.logoUrl,
+      })),
+      // بخش محصولات — صادقانه: در بیلد ۰۲۰ فعال می‌شود
+      upcomingProducts: true,
+    },
+    { headers: { "Cache-Control": CACHE_HEADER } },
+  );
+}
+
+/**
+ * فروشگاه‌های مرتبط برای یک دسته — معکوسِ نگاشت مکمل: دسته‌های مکملِ شغل‌هایی
+ * که این دسته مکملشان است (همان تابع مشترک پنل فروشگاه بیلد ۰۱۸).
+ */
+function reverseComplementCategories(categoryCode: string): string[] {
+  return getComplementShopCategoriesForShop(categoryCode)
+    .map((category) => category.code)
+    .filter((code) => code !== categoryCode)
+    .slice(0, 4);
+}

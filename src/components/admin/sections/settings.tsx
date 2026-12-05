@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Loader2, Minus, Plus, Save, Trash2 } from "lucide-react";
+import { Check, Database, Loader2, Minus, Plus, RefreshCw, Save, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -67,6 +67,11 @@ export function SettingsSection({ role }: { role: AdminRole }) {
   }
   function patchVanetbar(update: Partial<PlatformSettings["vanetbar"]>) {
     setSettings((prev) => (prev ? { ...prev, vanetbar: { ...prev.vanetbar, ...update } } : prev));
+  }
+
+  /* بیلد ۰۱۹ — patch تودرتوی جستجو و کشف */
+  function patchSearch(update: Partial<PlatformSettings["search"]>) {
+    setSettings((prev) => (prev ? { ...prev, search: { ...prev.search, ...update } } : prev));
   }
 
   async function handleSave() {
@@ -529,6 +534,56 @@ export function SettingsSection({ role }: { role: AdminRole }) {
           متن پس از سانسور ذخیره می‌شود — متن اصلی هرگز برای طرف مقابل قابل‌خواندن نیست؛ فقط پیش‌نمایش محدود در بخش «شکایات و تخلفات → پیام‌های سانسور شده» برای پایش تخلف می‌آید.
         </p>
       </SettingsCard>
+
+      {/* ── بیلد ۰۱۹ — جستجو و کشف (FTS5) ── */}
+      <SettingsCard title="جستجو و کشف (بیلد ۰۱۹)" live>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <NumberField
+            id="search-max-page-size"
+            label="سقف نتایج هر صفحه جستجو"
+            value={settings.search.maxPageSize}
+            range={PLATFORM_SETTINGS_LIMITS.searchMaxPageSize}
+            disabled={!canManage}
+            onChange={(value) => patchSearch({ maxPageSize: value })}
+          />
+          <NumberField
+            id="search-featured-count"
+            label="تعداد برگزیده‌های صفحه کشف (بدون کوئری)"
+            value={settings.search.featuredCount}
+            range={PLATFORM_SETTINGS_LIMITS.searchFeaturedCount}
+            disabled={!canManage}
+            onChange={(value) => patchSearch({ featuredCount: value })}
+          />
+          <NumberField
+            id="search-log-retention"
+            label="مدت نگهداری لاگ جستجو (روز)"
+            value={settings.search.logRetentionDays}
+            range={PLATFORM_SETTINGS_LIMITS.searchLogRetentionDays}
+            disabled={!canManage}
+            onChange={(value) => patchSearch({ logRetentionDays: value })}
+          />
+          <ToggleRow
+            id="search-vanetbar-card"
+            label="کارت ویژه «وانت بار دارم» در صفحه کشف نمایش داده شود"
+            checked={settings.search.showVanetbarCard}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchSearch({ showVanetbarCard: checked })}
+          />
+          <ToggleRow
+            id="search-empty-suggestion"
+            label="پیشنهاد «شاید منظورتان این بود؟» در حالت بدون نتیجه (تطابق نرم FTS5)"
+            checked={settings.search.emptyQuerySuggestion}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchSearch({ emptyQuerySuggestion: checked })}
+          />
+        </div>
+        <p className="mt-2 text-[11px] leading-5 text-slate-400">
+          موتور جستجو از دو جدول مجازی FTS5 (installer_search / shop_search) با نرمال‌سازی فارسی استفاده می‌کند؛ رتبه‌بندی با bm25 و تطابق پیشوندی است.
+        </p>
+      </SettingsCard>
+
+      {/* ── بیلد ۰۱۹ — زیرساخت جستجو: بازسازی ایندکس ── */}
+      <SearchInfraCard disabled={!canManage} onChanged={() => void fetchAdminSettings().then((data) => setSettings(data.settings))} />
 
       {/* ── بیلد 016 — قانون ۲ ساعته اولویت فروشگاه ── */}
       <SettingsCard title="سفارش و اولویت فروشگاه (قانون ۲ ساعته — بیلد 016)" live>
@@ -1329,6 +1384,77 @@ function SettingsCard({ title, live, children }: { title: string; live?: boolean
       </div>
       {children}
     </section>
+  );
+}
+
+/**
+ * کارت «زیرساخت → بازسازی ایندکس جستجو» — بیلد ۰۱۹ (دستور مالک، بخش ۱.۳).
+ * POST /api/admin/search/rebuild — خالی‌کردن و درج دوباره همه رکوردهای FTS
+ * + ثبت زمان بازسازی در تنظیمات (Audit Log).
+ */
+function SearchInfraCard({ disabled, onChanged }: { disabled?: boolean; onChanged?: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [lastRebuildAt, setLastRebuildAt] = useState<string | null>(null);
+  const [lastResult, setLastResult] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetchAdminSettings()
+      .then((data) => setLastRebuildAt(data.settings.search.lastIndexRebuildAt))
+      .catch(() => undefined);
+  }, []);
+
+  async function rebuild() {
+    setBusy(true);
+    try {
+      const response = await fetch("/api/admin/search/rebuild", { method: "POST", credentials: "same-origin" });
+      const data = (await response.json()) as {
+        ok: boolean;
+        message?: string;
+        error?: string;
+        installers?: number;
+        shops?: number;
+        lastIndexRebuildAt?: string;
+      };
+      if (!response.ok || !data.ok) throw new Error(data.error ?? "خطا در بازسازی ایندکس");
+      setLastRebuildAt(data.lastIndexRebuildAt ?? new Date().toISOString());
+      setLastResult(data.message ?? "ایندکس بازسازی شد");
+      toast.success(data.message ?? "ایندکس جستجو بازسازی شد");
+      onChanged?.();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطا در بازسازی ایندکس");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <SettingsCard title="زیرساخت جستجو — ایندکس FTS5 (بیلد ۰۱۹)">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0 flex-1">
+          <p className="flex items-center gap-1.5 text-[12.5px] font-black text-brand-navy">
+            <Database className="size-4 text-brand-teal" aria-hidden="true" />
+            بازسازی کامل ایندکس جستجو
+          </p>
+          <p className="mt-1 text-[11.5px] leading-5 text-slate-500">
+            همه رکوردهای installer_search و shop_search پاک و از پرونده‌های فعال دوباره درج می‌شوند. اگر پروفایل‌ها
+            بدون تغییر ایندکس به‌روزرسانی شده‌اند یا ایندکس با داده هم‌گام نیست، این دکمه را بزنید.
+          </p>
+          <p className="mt-1 text-[11px] font-bold text-slate-400">
+            آخرین بازسازی: {lastRebuildAt ? new Date(lastRebuildAt).toLocaleString("fa-IR") : "هنوز از راه‌اندازی سرور — بلافاصله پس از بالا آمدن بازسازی می‌شود"}
+          </p>
+          {lastResult ? <p className="mt-1 text-[11px] font-bold text-emerald-600">{lastResult}</p> : null}
+        </div>
+        <button
+          type="button"
+          onClick={() => void rebuild()}
+          disabled={disabled || busy}
+          className="flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-2xl bg-brand-teal px-4 text-[12.5px] font-black text-white transition-colors hover:bg-brand-teal-dark disabled:opacity-60"
+        >
+          {busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="size-4" aria-hidden="true" />}
+          بازسازی ایندکس جستجو
+        </button>
+      </div>
+    </SettingsCard>
   );
 }
 

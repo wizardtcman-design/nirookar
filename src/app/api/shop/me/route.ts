@@ -58,6 +58,8 @@ export async function GET() {
       status: profile.status,
       /** بیلد ۰۱۸ — دسته فروشگاه (فروشگاه مکمل هر شغل) */
       categoryCode: profile.categoryCode,
+      /** بیلد ۰۱۹ — توضیح عمومی فروشگاه (پروفایل عمومی + ایندکس جستجو) */
+      bio: profile.bio ?? "",
       contractSignedAt: profile.contractSignedAt ? profile.contractSignedAt.toISOString() : null,
       verifiedByName: profile.verifiedByName,
     },

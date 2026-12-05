@@ -36,6 +36,13 @@ export async function GET() {
     otpEnabled: settings.otpEnabled,
     // بیلد 013 — حداکثر نمونه‌کار نصاب (پویا از تنظیمات ادمین؛ هیچ عدد هاردکد نیست)
     maxPortfolioItems: settings.maxPortfolioItems,
+    // بیلد 019 — جستجو و کشف: پیکربندی عمومی صفحه کشف مشتری (صفر هاردکد)
+    search: {
+      maxPageSize: settings.search.maxPageSize,
+      featuredCount: settings.search.featuredCount,
+      showVanetbarCard: settings.search.showVanetbarCard,
+      emptyQuerySuggestion: settings.search.emptyQuerySuggestion,
+    },
     // بیلد 015 — موتور سفارش: پیکربندی عمومی سه روش قیمت‌گذاری و BNPL برای
     // فرم‌های ثبت سفارش (مبالغ و سقف‌ها پویا از پنل ادمین؛ کمیسیون منتشر نمی‌شود)
     orders: {

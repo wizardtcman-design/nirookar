@@ -13,6 +13,7 @@ import { writeAudit } from "@/server/audit";
 import { hashPassword } from "@/server/password";
 import { ensureSeed, isDemoModeEnabled } from "@/server/seed";
 import { createSession } from "@/server/session";
+import { refreshSearchRowSafely } from "@/server/search-indexer";
 
 /**
  * POST /api/auth/register — ثبت‌نام اولیه سه نقش (فاز ۲ گام ۳ — نسخه 0.1.3).
@@ -368,6 +369,10 @@ export async function POST(request: Request) {
         note: "ثبت‌نام اولیه — مدارک هنوز از پنل شخصی ارسال نشده (INCOMPLETE)",
       },
     });
+
+    // بیلد ۰۱۹ — ردیف جستجوی نصاب جدید (وضعیت INCOMPLETE در ایندکس نمی‌آید؛
+    // refresh فقط ساختار را تضمین می‌کند و پس از تأیید ادمین دوباره صدا زده می‌شود)
+    void refreshSearchRowSafely(user.id);
     await createSession(user.id, user.role);
 
     return NextResponse.json({
@@ -444,6 +449,8 @@ export async function POST(request: Request) {
       note: "ثبت‌نام اولیه — مدارک هنوز از پنل شخصی ارسال نشده (INCOMPLETE)",
     },
   });
+  // بیلد ۰۱۹ — ردیف جستجوی فروشگاه جدید (پس از تأیید ادمین وارد ایندکس می‌شود)
+  void refreshSearchRowSafely(user.id);
   await createSession(user.id, user.role);
 
   return NextResponse.json({
