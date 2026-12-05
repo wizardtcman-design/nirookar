@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useScreenTelemetry } from "../src/hooks/use-screen-telemetry";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useCallback, useEffect, useState } from "react";
@@ -60,6 +61,9 @@ interface ShopProfileResponse {
 }
 
 export default function ShopProfileScreen() {
+  /* بیلد 021 — Telemetry خودکار صفحه */
+  useScreenTelemetry("/shop-profile");
+
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
 

@@ -84,6 +84,14 @@ export function SettingsSection({ role }: { role: AdminRole }) {
   function patchCustomerPosts(update: Partial<PlatformSettings["customerPosts"]>) {
     setSettings((prev) => (prev ? { ...prev, customerPosts: { ...prev.customerPosts, ...update } } : prev));
   }
+
+  /* بیلد ۰۲۱ — patch تودرتوی آمار خودکار و اعلان گروهی */
+  function patchAnalytics(update: Partial<PlatformSettings["analytics"]>) {
+    setSettings((prev) => (prev ? { ...prev, analytics: { ...prev.analytics, ...update } } : prev));
+  }
+  function patchBroadcast(update: Partial<PlatformSettings["broadcast"]>) {
+    setSettings((prev) => (prev ? { ...prev, broadcast: { ...prev.broadcast, ...update } } : prev));
+  }
   function patchBlendingWeights(update: Partial<PlatformSettings["search"]["blendingWeights"]>) {
     setSettings((prev) =>
       prev ? { ...prev, search: { ...prev.search, blendingWeights: { ...prev.search.blendingWeights, ...update } } } : prev,
@@ -714,6 +722,55 @@ export function SettingsSection({ role }: { role: AdminRole }) {
 
       {/* ── بیلد ۰۲۰ — CRUD بنرهای اسلایدشو ── */}
       <BannerCrudCard disabled={!canManage} />
+
+      {/* ── بیلد ۰۲۱ — آمار خودکار و اعلان‌ها ── */}
+      <SettingsCard title="آمار و اعلان‌ها (بیلد ۰۲۱)" live>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <NumberField
+            id="analytics-retention-days"
+            label="مدت نگهداری رویدادهای Telemetry (روز)"
+            value={settings.analytics.retentionDays}
+            range={PLATFORM_SETTINGS_LIMITS.analyticsRetentionDays}
+            disabled={!canManage}
+            onChange={(value) => patchAnalytics({ retentionDays: value })}
+          />
+          <NumberField
+            id="analytics-auto-refresh"
+            label="فاصله به‌روزرسانی خودکار داشبورد (ثانیه)"
+            value={settings.analytics.autoRefreshSeconds}
+            range={PLATFORM_SETTINGS_LIMITS.analyticsAutoRefreshSeconds}
+            disabled={!canManage}
+            onChange={(value) => patchAnalytics({ autoRefreshSeconds: value })}
+          />
+          <NumberField
+            id="broadcast-max-recipients"
+            label="حداکثر مخاطب هر ارسال اعلان گروهی"
+            value={settings.broadcast.maxRecipientsPerSend}
+            range={PLATFORM_SETTINGS_LIMITS.broadcastMaxRecipients}
+            disabled={!canManage}
+            onChange={(value) => patchBroadcast({ maxRecipientsPerSend: value })}
+          />
+          <NumberField
+            id="broadcast-max-image-kb"
+            label="حداکثر حجم عکس اعلان (KB)"
+            value={settings.broadcast.maxImageSizeKb}
+            range={PLATFORM_SETTINGS_LIMITS.broadcastMaxImageSizeKb}
+            disabled={!canManage}
+            onChange={(value) => patchBroadcast({ maxImageSizeKb: value })}
+          />
+          <NumberField
+            id="broadcast-confirm-over"
+            label="تأیید دوگانه بالای این تعداد مخاطب"
+            value={settings.broadcast.requireConfirmationOver}
+            range={PLATFORM_SETTINGS_LIMITS.broadcastRequireConfirmationOver}
+            disabled={!canManage}
+            onChange={(value) => patchBroadcast({ requireConfirmationOver: value })}
+          />
+        </div>
+        <p className="mt-2 text-[11px] leading-5 text-slate-400">
+          پاک‌سازی خودکار رویدادهای قدیمی‌تر از «مدت نگهداری» هر ۲۴ ساعت (lazy) انجام می‌شود؛ DeviceInstallها برای آمار بلندمدت نگه داشته می‌شوند. اعلان گروهی با lazy cron ارسال می‌شود — بدون cron خارجی.
+        </p>
+      </SettingsCard>
 
       {/* ── بیلد ۰۱۹ — زیرساخت جستجو: بازسازی ایندکس ── */}
       <SearchInfraCard disabled={!canManage} onChanged={() => void fetchAdminSettings().then((data) => setSettings(data.settings))} />

@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useScreenTelemetry } from "../src/hooks/use-screen-telemetry";
 import { StyleSheet, Text, View } from "react-native";
 
 import { AppShell, HonestNotice } from "../src/ui";
@@ -20,6 +21,9 @@ const STATUS_META: Record<BuildStatus, { label: string; bg: string; color: strin
 };
 
 export default function StatusScreen() {
+  /* بیلد 021 — Telemetry خودکار صفحه */
+  useScreenTelemetry("/status");
+
   const doneCount = FEATURE_MATRIX.filter((row) => row.status === "done").length;
 
   return (

@@ -25,6 +25,11 @@ interface NotificationRow {
   title: string;
   body: string;
   relatedOrderId: string | null;
+  // ── بیلد 021 — فیلدهای اعلان گروهی ──
+  broadcastId: string | null;
+  imageUrl: string | null;
+  linkType: string;
+  linkTarget: string | null;
   isRead: boolean;
   createdAt: string;
 }
@@ -106,6 +111,11 @@ export function NotificationsBell({ className }: { className?: string }) {
 
   function handleClickItem(item: NotificationRow) {
     setOpen(false);
+    /* بیلد 021 — کلیک اعلان با لینک گروهی */
+    if (item.linkType === "EXTERNAL" && item.linkTarget) {
+      window.open(item.linkTarget, "_blank", "noopener");
+      return;
+    }
     if (item.relatedOrderId) {
       /* رفتن به سفارش مرتبط — سفارش‌ها داخل تب سفارش‌های پنل دیده می‌شوند */
       window.location.hash = "#/panel/customer";
@@ -180,9 +190,23 @@ export function NotificationsBell({ className }: { className?: string }) {
                           ) : null}
                         </span>
                         <span className="mt-1 block text-[11.5px] leading-6 text-slate-600">{item.body}</span>
+                        {/* بیلد 021 — عکس اعلان گروهی */}
+                        {item.imageUrl ? (
+                           
+                          <img
+                            src={item.imageUrl}
+                            alt="عکس اعلان"
+                            className="mt-2 max-h-40 w-full rounded-lg object-cover"
+                            loading="lazy"
+                          />
+                        ) : null}
                         <span className="mt-1 block text-[10.5px] text-slate-400">
                           {formatJalaliDate(item.createdAt)}
-                          {item.relatedOrderId ? " — برای رفتن به سفارش کلیک کنید" : ""}
+                          {item.linkType !== "NONE" && item.linkTarget
+                            ? " — برای باز کردن لینک کلیک کنید"
+                            : item.relatedOrderId
+                              ? " — برای رفتن به سفارش کلیک کنید"
+                              : ""}
                         </span>
                       </span>
                     </button>

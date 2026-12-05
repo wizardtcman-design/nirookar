@@ -174,6 +174,11 @@ export const escrowApi = {
       title: string;
       body: string;
       relatedOrderId: string | null;
+      // ── بیلد 021 — اعلان گروهی ──
+      broadcastId: string | null;
+      imageUrl: string | null;
+      linkType: string;
+      linkTarget: string | null;
       isRead: boolean;
       createdAt: string;
     }[];

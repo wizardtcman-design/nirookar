@@ -18,7 +18,7 @@ async function getJson<T>(url: string): Promise<T> {
   return data;
 }
 
-async function sendJson<T>(url: string, method: "POST" | "PUT", body?: unknown): Promise<T> {
+async function sendJson<T>(url: string, method: "POST" | "PUT" | "PATCH" | "DELETE", body?: unknown): Promise<T> {
   const response = await fetch(url, {
     method,
     headers: { "Content-Type": "application/json" },
@@ -243,4 +243,268 @@ export function fetchAdminAffiliations(): Promise<{ requests: AdminAffiliationRe
 
 export function decideAffiliation(id: string, decision: "APPROVED" | "REJECTED"): Promise<{ status: string }> {
   return sendJson<{ status: string }>("/api/admin/affiliations", "POST", { id, decision });
+}
+
+/* ═══════════════ بیلد 021 — آمار خودکار، مدیریت کاربران، اعلان گروهی ═══════════════ */
+
+/* ── Analytics — داشبورد پیشرفته ── */
+export type AnalyticsRangeId = "today" | "7d" | "30d" | "90d" | "all";
+
+export interface AnalyticsRecentEvent {
+  id: string;
+  eventType: string;
+  eventLabel: string;
+  eventEmoji: string;
+  userName: string;
+  role: string | null;
+  platform: string;
+  path: string | null;
+  createdAt: string;
+}
+
+export interface AdminAnalyticsOverview {
+  range: AnalyticsRangeId;
+  generatedAt: string;
+  stats: {
+    installs: { total: number; newInRange: number; growth: number | null; android: number; ios: number; web: number };
+    users: {
+      total: number;
+      byRole: { customer: number; installer: number; shop: number };
+      admins: number;
+      newInRange: number;
+      growth: number | null;
+      pendingVerification: number;
+    };
+    active: { dau: number; dauGrowth: number | null; wau: number; mau: number };
+    engagement: {
+      totalOrders: number;
+      ordersInRange: number;
+      ordersGrowth: number | null;
+      ordersCompleted: number;
+      ordersCancelled: number;
+      escrowHeldTotal: number;
+      escrowReleasedTotal: number;
+      revenuePlatform: number;
+      revenueGrowth: number | null;
+      totalChats: number;
+      chatsToday: number;
+      totalPosts: number;
+      openPosts: number;
+      totalPortfolios: number;
+    };
+    conversion: { registerToOrderRate: number | null; orderCompletionRate: number | null };
+  };
+  recentEvents: AnalyticsRecentEvent[];
+}
+
+export function fetchAnalyticsOverview(range: AnalyticsRangeId): Promise<AdminAnalyticsOverview> {
+  return getJson<AdminAnalyticsOverview>(`/api/admin/analytics/overview?range=${range}`);
+}
+
+export interface AnalyticsSeriesPoint {
+  date: string;
+  value: number;
+}
+
+export function fetchAnalyticsTimeseries(metric: string, range: "7d" | "30d"): Promise<{ series: AnalyticsSeriesPoint[] }> {
+  return getJson<{ series: AnalyticsSeriesPoint[] }>(`/api/admin/analytics/timeseries?metric=${metric}&range=${range}`);
+}
+
+/* ── مدیریت متمرکز کاربران ── */
+export interface AdminUserManagedRow {
+  id: string;
+  displayName: string;
+  phoneMasked: string;
+  nationalIdMasked: string | null;
+  role: string;
+  city: string | null;
+  status: string;
+  createdAt: string;
+  membershipDays: number;
+  lastActiveAt: string | null;
+  isTest: boolean;
+  avatarUrl: string | null;
+  extra: string | null;
+}
+
+export interface AdminUsersPage {
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  users: AdminUserManagedRow[];
+}
+
+export interface AdminUsersQuery {
+  q?: string;
+  role?: string;
+  status?: string;
+  city?: string;
+  verified?: boolean;
+  isTest?: boolean;
+  sort?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+function usersQueryToSearchParams(query: AdminUsersQuery): string {
+  const params = new URLSearchParams();
+  if (query.q) params.set("q", query.q);
+  if (query.role && query.role !== "all") params.set("role", query.role);
+  if (query.status && query.status !== "all") params.set("status", query.status);
+  if (query.city && query.city !== "all") params.set("city", query.city);
+  if (query.verified) params.set("verified", "1");
+  if (query.isTest) params.set("isTest", "1");
+  if (query.sort) params.set("sort", query.sort);
+  params.set("page", String(query.page ?? 1));
+  params.set("pageSize", String(query.pageSize ?? 25));
+  return params.toString();
+}
+
+export function fetchAdminUsersPage(query: AdminUsersQuery): Promise<AdminUsersPage> {
+  return getJson<AdminUsersPage>(`/api/admin/users?${usersQueryToSearchParams(query)}`);
+}
+
+export interface AdminUserDetail {
+  user: {
+    id: string;
+    displayName: string;
+    phone: string;
+    nationalId: string | null;
+    role: string;
+    isTest: boolean;
+    createdAt: string;
+    lastActiveAt: string | null;
+    status: string;
+    profiles: {
+      customer: { city: string; neighborhood: string | null } | null;
+      installer: {
+        fullName: string;
+        city: string;
+        mainTrade: string | null;
+        status: string;
+        rating: number | null;
+        bio: string | null;
+        residenceAddress: string | null;
+        postalCode: string | null;
+      } | null;
+      shop: {
+        shopName: string;
+        ownerName: string;
+        categoryCode: string;
+        status: string;
+        contactPhone: string;
+        sheba: string | null;
+      } | null;
+    };
+  };
+  activity: {
+    orders: { id: string; orderNumber: string; tradeCode: string; status: string; escrowStatus: string; estimatedAmount: number | null; depositAmount: number | null; createdAt: string }[];
+    posts: { id: string; title: string; status: string; city: string; createdAt: string }[];
+    portfolios: { id: string; title: string; description: string | null; createdAt: string }[];
+    chats: { id: string; status: string; lastMessageAt: string | null; createdAt: string }[];
+    escrows: { id: string; status: string; amountCaptured: number; amountReleased: number; createdAt: string }[];
+    wallet: { balance: number; bnplApproved: boolean } | null;
+    sessions: number;
+    audits: { id: string; action: string; actorName: string | null; entityType: string; details: Record<string, unknown> | null; createdAt: string }[];
+  };
+}
+
+export function fetchAdminUserDetail(id: string): Promise<AdminUserDetail> {
+  return getJson<AdminUserDetail>(`/api/admin/users/${id}`);
+}
+
+export function patchAdminUser(
+  id: string,
+  body: { status?: string; isTest?: boolean; role?: string; displayName?: string },
+): Promise<{ changedFields: Record<string, { from: unknown; to: unknown }> }> {
+  return sendJson(`/api/admin/users/${id}`, "PATCH", body);
+}
+
+export function resetAdminUserPassword(id: string, password?: string): Promise<{ message: string }> {
+  return sendJson(`/api/admin/users/${id}/reset-password`, "POST", password ? { password } : {});
+}
+
+export function blockAdminUser(id: string, reason: string): Promise<{ message: string }> {
+  return sendJson(`/api/admin/users/${id}/block`, "POST", { reason });
+}
+
+export function unblockAdminUser(id: string): Promise<{ message: string }> {
+  return sendJson(`/api/admin/users/${id}/unblock`, "POST", {});
+}
+
+export function deleteAdminUser(id: string, reason: string): Promise<{ message: string }> {
+  return sendJson(`/api/admin/users/${id}`, "DELETE", { reason });
+}
+
+/* ── اعلان گروهی (Broadcast) ── */
+export interface AdminBroadcastRow {
+  id: string;
+  title: string;
+  body: string;
+  imageUrl: string | null;
+  linkType: string;
+  linkTypeLabel: string;
+  linkTarget: string | null;
+  audienceType: string;
+  audienceTypeLabel: string;
+  audienceSummary: string;
+  scheduledAt: string | null;
+  sentAt: string | null;
+  status: string;
+  recipientCount: number;
+  openedCount: number;
+  clickedCount: number;
+  creatorName: string;
+  createdAt: string;
+}
+
+export function fetchAdminBroadcasts(): Promise<{ broadcasts: AdminBroadcastRow[] }> {
+  return getJson<{ broadcasts: AdminBroadcastRow[] }>("/api/admin/broadcasts");
+}
+
+export function fetchAdminBroadcastDetail(id: string): Promise<{ broadcast: AdminBroadcastRow }> {
+  return getJson<{ broadcast: AdminBroadcastRow }>(`/api/admin/broadcasts/${id}`);
+}
+
+export interface CreateBroadcastInput {
+  title: string;
+  body: string;
+  imageUrl?: string | null;
+  linkType?: string;
+  linkTarget?: string | null;
+  audienceType: string;
+  audiencePayload?: Record<string, string[]>;
+  scheduledAt?: string | null;
+  sendNow?: boolean;
+}
+
+export function createAdminBroadcast(input: CreateBroadcastInput): Promise<{ id: string; sentTo?: number }> {
+  return sendJson("/api/admin/broadcasts", "POST", input);
+}
+
+export function sendAdminBroadcast(id: string): Promise<{ sentTo: number; message: string }> {
+  return sendJson(`/api/admin/broadcasts/${id}/send`, "POST", {});
+}
+
+export function cancelAdminBroadcast(id: string): Promise<{ message: string }> {
+  return sendJson(`/api/admin/broadcasts/${id}/cancel`, "POST", {});
+}
+
+export function deleteAdminBroadcast(id: string): Promise<{ ok: boolean }> {
+  return sendJson(`/api/admin/broadcasts/${id}`, "DELETE");
+}
+
+export function estimateBroadcastAudience(
+  audienceType: string,
+  payload: Record<string, string[]>,
+): Promise<{ count: number }> {
+  return getJson<{ count: number }>(
+    `/api/admin/broadcasts/estimate-audience?audienceType=${encodeURIComponent(audienceType)}&payload=${encodeURIComponent(JSON.stringify(payload))}`,
+  );
+}
+
+/** فهرست شهرها برای فیلترها و مخاطب اعلان */
+export function fetchPlatformCities(): Promise<{ cities: string[] }> {
+  return getJson<{ cities: string[] }>("/api/platform/config");
 }

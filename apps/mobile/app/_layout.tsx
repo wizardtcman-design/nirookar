@@ -1,11 +1,13 @@
 import { Stack } from "expo-router";
 import { I18nManager } from "react-native";
 import { useEffect } from "react";
+import { AppState } from "react-native";
 
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { SessionProvider } from "../src/session";
 import { ShowcaseProvider } from "../src/showcase";
+import { flush, getDeviceId, shouldSendLaunch, startTelemetryTimer, trackEvent } from "../src/lib/telemetry";
 
 /**
  * چیدمان ریشه اپ — فارسی و راست‌به‌چپ.
@@ -17,6 +19,11 @@ import { ShowcaseProvider } from "../src/showcase";
  * بیلد 006 — SessionProvider سراسری اضافه شد تا ورود/ثبت‌نام و پنل‌های نقش‌محور
  * (هماهنگ با گام ۳ وب) در کل اپ یک نشست یکپارچه داشته باشند.
  *
+ * بیلد 021 — زیرساخت Telemetry:
+ *  - APP_LAUNCH در اولین mount (یک‌بار برای هر نصب — DeviceInstall سرور ساخته می‌شود)
+ *  - APP_FOREGROUND / APP_BACKGROUND با AppState listener
+ *  - flush دوره‌ای صف هر ۳۰ ثانیه (startTelemetryTimer)
+ *
  * توجه: در اندروید/iOS فعال‌سازی RTL پس از اولین اجرا نیازمند بازراه‌اندازی
  * اپ است (رفتار استاندارد I18nManager در React Native).
  */
@@ -24,6 +31,36 @@ export default function RootLayout() {
   useEffect(() => {
     I18nManager.allowRTL(true);
     I18nManager.forceRTL(true);
+  }, []);
+
+  /* بیلد 021 — Telemetry: launch یک‌باره + listener وضعیت اپ + تایمر flush */
+  useEffect(() => {
+    const timerCleanup = startTelemetryTimer();
+
+    void (async () => {
+      const deviceId = await getDeviceId();
+      if (await shouldSendLaunch()) {
+        await trackEvent("APP_LAUNCH", { deviceIdHint: deviceId.slice(0, 8) });
+      } else {
+        await trackEvent("APP_FOREGROUND");
+      }
+      void flush();
+    })();
+
+    const appStateSubscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        void trackEvent("APP_FOREGROUND");
+        void flush();
+      } else if (state === "background") {
+        void trackEvent("APP_BACKGROUND");
+        void flush();
+      }
+    });
+
+    return () => {
+      timerCleanup();
+      appStateSubscription.remove();
+    };
   }, []);
 
   return (
@@ -39,6 +76,7 @@ export default function RootLayout() {
             <Stack.Screen name="guide" />
             <Stack.Screen name="about" />
             <Stack.Screen name="installer" />
+            <Stack.Screen name="notifications" />
             {/* بیلد 014 — صفحه پنهان تنظیمات توسعه‌دهنده (ورود با نگه‌داشتن نسخه در «درباره ما») */}
             <Stack.Screen name="dev-settings" />
           </Stack>

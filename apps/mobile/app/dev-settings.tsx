@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useScreenTelemetry } from "../src/hooks/use-screen-telemetry";
 import { useRouter } from "expo-router";
 import { Alert, Pressable, StyleSheet, TextInput, Text, View } from "react-native";
 import { useCallback, useEffect, useState } from "react";
@@ -31,6 +32,9 @@ import { APP_BUILD, APP_VERSION } from "@shared/version-core";
  *  - نمایش وضعیت فعلی: «کاربر وارد شده: نام — نقش» یا «خارج از حساب».
  */
 export default function DevSettingsScreen() {
+  /* بیلد 021 — Telemetry خودکار صفحه */
+  useScreenTelemetry("/dev-settings");
+
   const router = useRouter();
   const { user, logout, connection, retryConnection } = useSession();
 

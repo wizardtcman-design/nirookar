@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useScreenTelemetry } from "../src/hooks/use-screen-telemetry";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useCallback, useEffect, useState } from "react";
@@ -44,6 +45,9 @@ interface InstallerProfileData extends ApiShowcaseInstaller {
 }
 
 export default function InstallerScreen() {
+  /* بیلد 021 — Telemetry خودکار صفحه */
+  useScreenTelemetry("/installer");
+
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useSession();

@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useScreenTelemetry } from "../src/hooks/use-screen-telemetry";
 import { useRouter } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useRef, useState } from "react";
@@ -20,6 +21,9 @@ const DEV_LONG_PRESS_MS = 3000;
 
 /** صفحه درباره ما — شفاف درباره وضعیت نسخه و مسیر توسعه (بیلد 006) */
 export default function AboutScreen() {
+  /* بیلد 021 — Telemetry خودکار صفحه */
+  useScreenTelemetry("/about");
+
   const router = useRouter();
   const [progress, setProgress] = useState(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);

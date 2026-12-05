@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useScreenTelemetry } from "../src/hooks/use-screen-telemetry";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useCallback, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
@@ -40,6 +41,9 @@ import { apiGet, apiPut, connectionErrorMessage } from "../src/lib/api-client";
 import { compressImageTo200KB } from "../src/image-compressor";
 import { formatJalaliDateTime } from "../src/orders-shared";
 import { NotificationsBell } from "../src/notifications-bell";
+import { AdminAnalytics } from "../src/admin-analytics";
+import { AdminUsers } from "../src/admin-users";
+import { AdminBroadcasts } from "../src/admin-broadcasts";
 import * as ImagePicker from "expo-image-picker";
 
 /**
@@ -775,26 +779,13 @@ const TONE_COLORS: Record<string, { bg: string; text: string }> = {
 };
 
 function AdminDashboard({ adminTitle }: { adminTitle: string }) {
-  const [stats, setStats] = useState<AdminOverviewStats | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [adminTab, setAdminTab] = useState<"analytics" | "users" | "broadcasts">("analytics");
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await apiGet<{ ok: boolean; stats: AdminOverviewStats }>("/api/admin/overview");
-      setStats(data.stats);
-    } catch (err) {
-      setError(connectionErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const TABS: { id: "analytics" | "users" | "broadcasts"; label: string; icon: ComponentProps<typeof Ionicons>["name"] }[] = [
+    { id: "analytics", label: "📊 آمار", icon: "stats-chart-outline" },
+    { id: "users", label: "👥 کاربران", icon: "people-outline" },
+    { id: "broadcasts", label: "📨 اعلان", icon: "megaphone-outline" },
+  ];
 
   return (
     <>
@@ -803,35 +794,33 @@ function AdminDashboard({ adminTitle }: { adminTitle: string }) {
       <View style={styles.adminBanner}>
         <Ionicons name="shield-checkmark" size={18} color="#b45309" />
         <Text style={styles.adminBannerText}>
-          پنل مدیریت — نقش: {adminTitle} (آمار واقعی سرور)
+          پنل مدیریت — نقش: {adminTitle} (بیلد 021 — آمار خودکار + مدیریت کاربران + اعلان گروهی)
         </Text>
       </View>
 
-      {loading ? (
-        <SkeletonList rows={2} />
-      ) : error ? (
-        <ConnectionBanner message={error} onRetry={() => void load()} busy={loading} />
-      ) : stats ? (
-        <View style={styles.statsGrid}>
-          {[
-            { label: "کاربران (سه نقش)", value: stats.users },
-            { label: "مشتریان", value: stats.customers },
-            { label: "نصاب فعال", value: stats.installersActive },
-            { label: "نصاب در انتظار تأیید", value: stats.installersPending },
-            { label: "فروشگاه فعال", value: stats.shopsActive },
-            { label: "فروشگاه در انتظار", value: stats.shopsPending },
-          ].map((stat) => (
-            <View key={stat.label} style={styles.statCard}>
-              <Text style={styles.statValue}>{toPersianDigits(stat.value)}</Text>
-              <Text style={styles.statLabel}>{stat.label}</Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
+      {/* تب‌های پنل مدیریت — بیلد 021 */}
+      <View style={styles.adminTabRow}>
+        {TABS.map((tab) => (
+          <Pressable
+            key={tab.id}
+            accessibilityRole="button"
+            accessibilityLabel={tab.label}
+            onPress={() => setAdminTab(tab.id)}
+            style={[styles.adminTabChip, adminTab === tab.id && styles.adminTabChipActive]}
+          >
+            <Ionicons name={tab.icon} size={13} color={adminTab === tab.id ? COLORS.white : COLORS.textSecondary} />
+            <Text style={[styles.adminTabChipText, adminTab === tab.id && styles.adminTabChipTextActive]}>{tab.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+
+      {adminTab === "analytics" ? <AdminAnalytics /> : null}
+      {adminTab === "users" ? <AdminUsers /> : null}
+      {adminTab === "broadcasts" ? <AdminBroadcasts /> : null}
 
       <HonestNotice
         title="مدیریت کامل"
-        body="عملیات کامل مدیریت (تأیید مدارک، تنظیمات، Audit Log) در پنل مدیریت نسخه وب انجام می‌شود؛ این صفحه آمار واقعی سرور را نمایش می‌دهد."
+        body="عملیات پیشرفته (تنظیمات، Audit Log، فروشگاه‌ها، سفارش‌ها، خروجی CSV) در پنل مدیریت نسخه وب انجام می‌شود؛ این بخش آمار و مدیریت کاربران/اعلان با API واقعی سرور را نمایش می‌دهد."
       />
     </>
   );
@@ -840,6 +829,9 @@ function AdminDashboard({ adminTitle }: { adminTitle: string }) {
 /* ─────────── صفحه اصلی پنل ─────────── */
 
 export default function PanelScreen() {
+  /* بیلد 021 — Telemetry خودکار صفحه */
+  useScreenTelemetry("/panel");
+
   const router = useRouter();
   // بیلد ۰۲۰ — نوار پایین نقش‌محور با پارامتر tab + q/categoryCode از خانه مشتری
   const routeParams = useLocalSearchParams<{ tab?: string; q?: string; categoryCode?: string; trade?: string }>();
@@ -1307,6 +1299,22 @@ const styles = StyleSheet.create({
     padding: SPACING.md,
   },
   adminBannerText: { flex: 1, fontSize: 11.5, fontWeight: "800", color: COLORS.amberText, lineHeight: 17 },
+  adminTabRow: { flexDirection: "row-reverse", gap: 8 },
+  adminTabChip: {
+    flex: 1,
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADII.md,
+    paddingVertical: 9,
+  },
+  adminTabChipActive: { backgroundColor: COLORS.teal, borderColor: COLORS.teal },
+  adminTabChipText: { fontSize: 11.5, fontWeight: "900", color: COLORS.textSecondary },
+  adminTabChipTextActive: { color: COLORS.white },
   statsGrid: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 8 },
   statCard: {
     flexGrow: 1,

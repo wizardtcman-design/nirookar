@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useScreenTelemetry } from "../src/hooks/use-screen-telemetry";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { useCallback, useEffect, useState } from "react";
@@ -45,6 +46,9 @@ function isMainRole(value: string | undefined): value is "customer" | "installer
 }
 
 export default function LoginScreen() {
+  /* بیلد 021 — Telemetry خودکار صفحه */
+  useScreenTelemetry("/login");
+
   const router = useRouter();
   const params = useLocalSearchParams<{ role?: string }>();
   const { user, logout, resetPassword, verifyResetIdentity } = useSession();

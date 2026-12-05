@@ -9,6 +9,7 @@ import {
   House,
   LayoutDashboard,
   LogOut,
+  Megaphone,
   Settings,
   ShieldAlert,
   Store,
@@ -24,6 +25,7 @@ import { LogoMark } from "@/components/nirookar/logo";
 import { LiveBadge } from "@/components/admin/parts";
 import { OverviewSection } from "@/components/admin/sections/overview";
 import { UsersSection } from "@/components/admin/sections/users";
+import { BroadcastsSection } from "@/components/admin/sections/broadcasts";
 import { ShopsSection } from "@/components/admin/sections/shops";
 import { InstallersSection } from "@/components/admin/sections/installers";
 import { OrdersSection } from "@/components/admin/sections/orders";
@@ -44,6 +46,7 @@ interface AdminNavItem {
 const ADMIN_NAV: readonly AdminNavItem[] = [
   { id: "overview", label: "داشبورد", icon: LayoutDashboard, permission: "dashboard.view" },
   { id: "users", label: "کاربران", icon: Users, permission: "users.view" },
+  { id: "broadcasts", label: "ارسال اعلان", icon: Megaphone, permission: "users.manage" },
   { id: "shops", label: "فروشگاه‌ها", icon: Store, permission: "shops.view" },
   { id: "installers", label: "نصاب‌ها", icon: HardHat, permission: "installers.view" },
   { id: "affiliations", label: "اتصال نصاب‌ها", icon: Handshake, permission: "installers.view" },
@@ -62,7 +65,8 @@ interface SectionProps {
 
 const SECTIONS: Record<string, (props: SectionProps) => React.ReactNode> = {
   overview: () => <OverviewSection />,
-  users: () => <UsersSection />,
+  users: ({ role }: SectionProps) => <UsersSection role={role} />,
+  broadcasts: () => <BroadcastsSection />,
   shops: () => <ShopsSection />,
   installers: () => <InstallersSection />,
   affiliations: () => <AffiliationsSection />,

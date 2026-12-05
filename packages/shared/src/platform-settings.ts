@@ -131,6 +131,26 @@ export interface CustomerPostsSettings {
   requireBudget: boolean;
 }
 
+/* ─────────── بیلد 021 — آمار خودکار (Telemetry) + اعلان گروهی (Broadcast) ─────────── */
+
+/** تنظیمات آمار خودکار پلتفرم — پاک‌سازی خودکار و تازه‌سازی داشبورد */
+export interface AnalyticsSettings {
+  /** مدت نگهداری رویدادهای AppEvent به روز — بعد از آن در پاک‌سازی ۲۴ ساعته حذف می‌شوند — پیش‌فرض ۳۶۵ */
+  retentionDays: number;
+  /** فاصله تازه‌سازی خودکار داشبورد ادمین به ثانیه — پیش‌فرض ۶۰ */
+  autoRefreshSeconds: number;
+}
+
+/** تنظیمات اعلان گروهی — همه سقف‌ها زنده از پنل ادمین */
+export interface BroadcastSettings {
+  /** حداکثر مخاطب هر ارسال — پیش‌فرض ۱۰٬۰۰۰ */
+  maxRecipientsPerSend: number;
+  /** حداکثر حجم عکس اعلان به کیلوبایت — پیش‌فرض ۲۰۰، سقف ۵۰۰ */
+  maxImageSizeKb: number;
+  /** بالای این تعداد مخاطب، تأیید دوگانه الزامی است — پیش‌فرض ۵٬۰۰۰ */
+  requireConfirmationOver: number;
+}
+
 /** تنظیمات موتور قیمت‌گذاری سفارش — بیلد 015 (دستور مالک، صفر هاردکد) */
 export interface OrderPricingSettings {
   /** پیکربندی ماشین‌حساب به‌ازای کلید شغل (TRADES_REGISTRY) */
@@ -343,6 +363,14 @@ export interface PlatformSettings {
   /** سقف‌های آگهی مشتری */
   customerPosts: CustomerPostsSettings;
 
+  // ── بیلد 021 — آمار خودکار (Telemetry) ──
+  /** پاک‌سازی خودکار رویدادها و تازه‌سازی داشبورد */
+  analytics: AnalyticsSettings;
+
+  // ── بیلد 021 — اعلان گروهی (Broadcast) ──
+  /** سقف‌های ارسال اعلان گروهی */
+  broadcast: BroadcastSettings;
+
   // ── احراز هویت ──
   /**
    * سوئیچ ورود با کد تأیید پیامکی — پیش‌فرض false.
@@ -469,6 +497,19 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
     maxActivePerCustomer: 3,
     maxPhotosPerPost: 5,
     requireBudget: false,
+  },
+
+  // ── بیلد 021 — آمار خودکار ──
+  analytics: {
+    retentionDays: 365,
+    autoRefreshSeconds: 60,
+  },
+
+  // ── بیلد 021 — اعلان گروهی ──
+  broadcast: {
+    maxRecipientsPerSend: 10_000,
+    maxImageSizeKb: 200,
+    requireConfirmationOver: 5_000,
   },
 
   otpEnabled: false,
@@ -690,6 +731,12 @@ export const PLATFORM_SETTINGS_LIMITS = {
   customerPostsMaxPhotos: { min: 0, max: 5 },
   bannersMaxCount: 10,
   bannerSortOrder: { min: 0, max: 999 },
+  // ── بیلد 021 — آمار خودکار / اعلان گروهی ──
+  analyticsRetentionDays: { min: 30, max: 730 },
+  analyticsAutoRefreshSeconds: { min: 15, max: 600 },
+  broadcastMaxRecipients: { min: 1, max: 100_000 },
+  broadcastMaxImageSizeKb: { min: 50, max: 500 },
+  broadcastRequireConfirmationOver: { min: 1, max: 100_000 },
 } as const;
 
 /** محدود کردن عدد ورودی به بازه مجاز — در پنل ادمین و سرور یکسان استفاده می‌شود */
@@ -810,6 +857,9 @@ export function sanitizePlatformSettings(input: Partial<PlatformSettings>): Plat
 
     // ── بیلد 020 — اسلایدشو + خانه مشتری + آگهی ──
     ...sanitizeBuild020Settings(input, base),
+
+    // ── بیلد 021 — آمار خودکار + اعلان گروهی ──
+    ...sanitizeBuild021Settings(input, base),
   };
 }
 
@@ -869,6 +919,42 @@ function sanitizeBuild020Settings(
   };
 
   return { banners, customerHome, customerPosts };
+}
+
+/** پاک‌سازی تنظیمات بیلد 021 — آمار خودکار + اعلان گروهی (صفر هاردکد) */
+function sanitizeBuild021Settings(
+  input: Partial<PlatformSettings>,
+  base: PlatformSettings,
+): { analytics: AnalyticsSettings; broadcast: BroadcastSettings } {
+  const limits = PLATFORM_SETTINGS_LIMITS;
+
+  const analytics: AnalyticsSettings = {
+    retentionDays: clampToRange(
+      Math.round(Number(input.analytics?.retentionDays ?? base.analytics.retentionDays)),
+      limits.analyticsRetentionDays,
+    ),
+    autoRefreshSeconds: clampToRange(
+      Math.round(Number(input.analytics?.autoRefreshSeconds ?? base.analytics.autoRefreshSeconds)),
+      limits.analyticsAutoRefreshSeconds,
+    ),
+  };
+
+  const broadcast: BroadcastSettings = {
+    maxRecipientsPerSend: clampToRange(
+      Math.round(Number(input.broadcast?.maxRecipientsPerSend ?? base.broadcast.maxRecipientsPerSend)),
+      limits.broadcastMaxRecipients,
+    ),
+    maxImageSizeKb: clampToRange(
+      Math.round(Number(input.broadcast?.maxImageSizeKb ?? base.broadcast.maxImageSizeKb)),
+      limits.broadcastMaxImageSizeKb,
+    ),
+    requireConfirmationOver: clampToRange(
+      Math.round(Number(input.broadcast?.requireConfirmationOver ?? base.broadcast.requireConfirmationOver)),
+      limits.broadcastRequireConfirmationOver,
+    ),
+  };
+
+  return { analytics, broadcast };
 }
 
 /** پاک‌سازی تنظیمات بیلد 019 — جستجو و کشف (صفر هاردکد) */

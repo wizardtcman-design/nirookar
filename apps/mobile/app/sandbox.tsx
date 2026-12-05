@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useScreenTelemetry } from "../src/hooks/use-screen-telemetry";
 import { useRouter } from "expo-router";
 import { Alert, StyleSheet, Text, View } from "react-native";
 import { useState } from "react";
@@ -45,6 +46,9 @@ const SECTION_ORDER = ["customer", "installer", "shop"] as const;
 const ADMIN_ORDER = ["super_admin", "ops_manager", "finance_manager", "support_specialist", "auditor"] as const;
 
 export default function SandboxScreen() {
+  /* بیلد 021 — Telemetry خودکار صفحه */
+  useScreenTelemetry("/sandbox");
+
   const router = useRouter();
   const { login, refreshProfileStatus } = useSession();
   const [busyPhone, setBusyPhone] = useState<string | null>(null);

@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useScreenTelemetry } from "../src/hooks/use-screen-telemetry";
 import { StyleSheet, Text, View } from "react-native";
 
 import { AppShell } from "../src/ui";
@@ -24,6 +25,9 @@ const ACTIVE_PATHS = [
 
 /** صفحه راهنما — توضیح صادقانه وضعیت فعلی و مسیر توسعه (بیلد 006) */
 export default function GuideScreen() {
+  /* بیلد 021 — Telemetry خودکار صفحه */
+  useScreenTelemetry("/guide");
+
   return (
     <AppShell active="home" title="راهنما">
       <View style={styles.section}>

@@ -48,6 +48,22 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
+  /**
+   * بیلد 021 — حذف نرم کاربر توسط ادمین ارشد: زمان حذف منطقی؛ کاربر حذف‌شده
+   * از همه لیست‌های عمومی و ورود حذف می‌شود (فیلتر deletedAt=null) و داده‌های
+   * مرجع او برای گزارش‌های تاریخی باقی می‌ماند (بدون حذف واقعی رکورد).
+   */
+  deletedAt    DateTime?
+
+  /**
+   * بیلد 021 — آخرین فعالیت واقعی کاربر (از رویدادهای Telemetry به‌روزرسانی می‌شود)
+   * برای ستون «آخرین فعالیت» صفحه مدیریت کاربران.
+   */
+  lastActiveAt DateTime?
+
+  /** بیلد 021 — اعلان‌های گروهی ایجادشده توسط این ادمین */
+  broadcastsCreated BroadcastNotification[] @relation("BroadcastCreator")
+
   customerProfile  CustomerProfile?
   installerProfile InstallerProfile?
   shopProfile      ShopProfile?
@@ -941,9 +957,23 @@ model Notification {
   isRead         Boolean  @default(false)
   createdAt      DateTime @default(now())
 
+  // ── بیلد 021 — توسعه برای اعلان گروهی (Broadcast) ──
+  /** اگر این اعلان از یک Broadcast گروهی آمده باشد، شناسه آن */
+  broadcastId String?
+  /** عکس اختیاری اعلان (dataURL فشرده مشترک یا URL) */
+  imageUrl String?
+  /** نوع لینک — EXTERNAL | SHOP | INSTALLER | POST | ORDER | NONE */
+  linkType   String  @default("NONE")
+  /** هدف لینک — شناسه مقصد یا URL خارجی */
+  linkTarget String?
+
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  /** بیلد 021 — اعلان والد گروهی (اختیاری) */
+  broadcast BroadcastNotification? @relation(fields: [broadcastId], references: [id], onDelete: SetNull)
+
   @@index([userId, isRead, createdAt])
+  @@index([broadcastId])
 }
 
 /**
@@ -1081,4 +1111,106 @@ model CustomerPost {
 
   @@index([customerId, createdAt])
   @@index([status, createdAt])
+}
+
+/* ═══════════════ بیلد 021 — آمار خودکار (Telemetry) ═══════════════ */
+
+/**
+ * رویداد Telemetry — Append-Only؛ هیچ ویرایش/حذف دستی ندارد.
+ * انواع رویداد: APP_EVENT_TYPES در packages/shared/src/telemetry.ts
+ * (APP_LAUNCH، SCREEN_VIEW، ORDER_CREATED، POST_CREATED، NOTIFICATION_OPENED و ...).
+ * پاک‌سازی خودکار: رکوردهای قدیمی‌تر از settings.analytics.retentionDays
+ * (پیش‌فرض ۳۶۵ روز) در پاک‌سازی lazy ۲۴ ساعته endpointهای ادمین حذف می‌شوند.
+ */
+model AppEvent {
+  id         String   @id @default(cuid())
+  /** یکی از مقادیر APP_EVENT_TYPES */
+  eventType  String
+  /** شناسه کاربر لاگین — null یعنی مهمان */
+  userId     String?
+  /** نقش کاربر در لحظه ثبت — CUSTOMER | INSTALLER | SHOP | ADMIN | GUEST */
+  role       String?
+  /** sessionId کلاینت (وب: sessionStorage، موبایل: uuid سشن) */
+  sessionId  String?
+  /** WEB | ANDROID | IOS */
+  platform   String
+  /** نسخه اپ هنگام ارسال — از APP_VERSION مشترک */
+  appVersion String?
+  /** شماره Build هنگام ارسال — از APP_BUILD مشترک */
+  appBuild   String?
+  /** شناسه یکتای دستگاه — وب: localStorage uuid، موبایل: AndroidId */
+  deviceId   String?
+  /** JSON پارامترهای اضافی — مثلاً { path: '/panel/customer/home' } */
+  metadata   String   @default("{}")
+  createdAt  DateTime @default(now())
+
+  @@index([eventType, createdAt])
+  @@index([userId, createdAt])
+  @@index([deviceId, eventType])
+  @@index([createdAt])
+}
+
+/**
+ * نصب یکتای دستگاه — هر deviceId فقط یک رکورد؛ معیار «نصب کل» و «نصب جدید».
+ * با اولین رویداد هر دستگاه ساخته می‌شود (firstSeenAt = لحظه نصب).
+ * برای آمار بلندمدت هرگز حذف نمی‌شود (برخلاف AppEvent).
+ */
+model DeviceInstall {
+  id          String   @id @default(cuid())
+  deviceId    String   @unique
+  /** WEB | ANDROID | IOS */
+  platform    String
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+  appVersion  String?
+  appBuild    String?
+  /** اگر کاربر لاگین بوده، آخرین کاربرِ همین دستگاه */
+  userId      String?
+
+  @@index([platform, firstSeenAt])
+}
+
+/* ═══════════════ بیلد 021 — اعلان گروهی (Broadcast) ═══════════════ */
+
+/**
+ * اعلان گروهی ادمین — از فرم چندمرحله‌ای پنل مدیریت ساخته می‌شود.
+ * ارسال فوری یا زمان‌دار (lazy cron در GET /api/notifications — همان الگوی
+ * auto-approve بیلد ۰۱۷: با اولین فراخوانی endpoint، زمان‌دارهای سررسیده fire می‌شوند).
+ * آمار: recipientCount هنگام ارسال snapshot می‌شود؛ openedCount با NOTIFICATION_OPENED
+ * از طرف گیرنده‌ها به‌روز می‌شود.
+ */
+model BroadcastNotification {
+  id              String    @id @default(cuid())
+  title           String
+  body            String
+  /** عکس اختیاری (dataURL فشرده مشترک یا URL) — سقف حجم از settings.broadcast.maxImageSizeKb */
+  imageUrl        String?
+  /** EXTERNAL | SHOP | INSTALLER | POST | ORDER | NONE */
+  linkType        String    @default("NONE")
+  /** شناسه مقصد (فروشگاه/نصاب/آگهی/سفارش) یا URL خارجی */
+  linkTarget      String?
+  /** ALL | ROLE | CITY | TRADE | SHOP_CATEGORY | CUSTOM */
+  audienceType    String
+  /** JSON BroadcastAudiencePayload — { roles, cities, trades, shopCategories } */
+  audiencePayload String    @default("{}")
+  /** null = ارسال فوری */
+  scheduledAt     DateTime?
+  sentAt          DateTime?
+  /** DRAFT | SCHEDULED | SENDING | SENT | FAILED | CANCELLED */
+  status          String    @default("DRAFT")
+  /** تعداد مخاطب واقعی هنگام ارسال (snapshot) */
+  recipientCount  Int       @default(0)
+  /** تعداد باز شدن (از NOTIFICATION_OPENED) */
+  openedCount     Int       @default(0)
+  /** تعداد کلیک روی لینک اعلان */
+  clickedCount    Int       @default(0)
+  /** ادمین سازنده */
+  creatorId       String
+  createdAt       DateTime  @default(now())
+
+  creator    User           @relation("BroadcastCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  recipients Notification[]
+
+  @@index([status, scheduledAt])
+  @@index([creatorId, createdAt])
 }

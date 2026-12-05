@@ -16,6 +16,7 @@ import { StatusView } from "@/components/nirookar/views/status-view";
 import { SandboxPaymentView } from "@/components/nirookar/payments/sandbox-payment-view";
 import { WarrantyCertificateView } from "@/components/nirookar/warranty/warranty-certificate-view";
 import { AuthProvider } from "@/hooks/use-auth";
+import { useTelemetry } from "@/hooks/use-telemetry";
 import { useAppView } from "@/lib/navigation";
 
 /**
@@ -39,6 +40,9 @@ import { useAppView } from "@/lib/navigation";
  */
 export default function Page() {
   const view = useAppView();
+
+  /* بیلد 021 — Telemetry خودکار وب: APP_LAUNCH (یک‌بار در هر session) + SCREEN_VIEW با هر تغییر نما */
+  useTelemetry();
 
   /* بیلد 017 — صفحات مستقل: درگاه سندباکس (بدون هدر اپ) و گواهی گارانتی
      (با هدر اپ) — هر دو بدون نوار پایین تا ظاهر درگاه/گواهی حفظ شود. */

@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useScreenTelemetry } from "../src/hooks/use-screen-telemetry";
 import { useRouter } from "expo-router";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -25,6 +26,9 @@ import { APP_BUILD, APP_BUILD_NOTE, APP_VERSION } from "@shared/version-core";
  */
 
 export default function HomeScreen() {
+  /* بیلد 021 — Telemetry خودکار صفحه */
+  useScreenTelemetry("/");
+
   const router = useRouter();
   const { user } = useSession();
 

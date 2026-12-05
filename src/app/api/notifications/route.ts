@@ -2,16 +2,24 @@ import { NextResponse } from "next/server";
 import { NOTIFICATION_TYPE_FA, type NotificationType } from "@shared/order-core";
 import { db } from "@/lib/db";
 import { getSessionUser } from "@/server/session";
+import { fireDueScheduledBroadcasts } from "@/server/broadcasts";
+import { ingestEvent } from "@/server/telemetry";
 
 /**
  * GET /api/notifications — اعلان‌های درون‌برنامه‌ای (بیلد 017 — بخش ۱۳).
- * زنگ هدر با تعداد خوانده‌نشده + صفحه «همه اعلان‌ها» با فیلتر isRead.
+ * بیلد 021:
+ *  - lazy cron: هر فراخوانی اول broadcastهای زمان‌دار سررسیده را ارسال می‌کند.
+ *  - فیلدهای جدید broadcastId/imageUrl/linkType/linkTarget خوانده می‌شوند.
+ *  - polling موبایل هر ۳۰ ثانیه.
  */
 export async function GET(request: Request) {
   const session = await getSessionUser();
   if (!session) {
     return NextResponse.json({ ok: false, error: "برای این عملیات باید وارد شوید." }, { status: 401 });
   }
+
+  // lazy cron اعلان گروهی — بدون cron خارجی (الگوی auto-approve)
+  await fireDueScheduledBroadcasts().catch(() => undefined);
 
   const url = new URL(request.url);
   const unreadOnly = url.searchParams.get("unread") === "1";
@@ -35,11 +43,16 @@ export async function GET(request: Request) {
     notifications: items.map((item) => ({
       id: item.id,
       type: item.type,
-      typeLabel: NOTIFICATION_TYPE_FA[item.type as NotificationType]?.title ?? item.type,
-      emoji: NOTIFICATION_TYPE_FA[item.type as NotificationType]?.emoji ?? "🔔",
+      typeLabel: NOTIFICATION_TYPE_FA[item.type as NotificationType]?.title ?? (item.type === "BROADCAST" ? "اعلان پلتفرم" : item.type),
+      emoji: NOTIFICATION_TYPE_FA[item.type as NotificationType]?.emoji ?? (item.type === "BROADCAST" ? "📨" : "🔔"),
       title: item.title,
       body: item.body,
       relatedOrderId: item.relatedOrderId,
+      // ── بیلد 021 — فیلدهای اعلان گروهی ──
+      broadcastId: item.broadcastId,
+      imageUrl: item.imageUrl,
+      linkType: item.linkType,
+      linkTarget: item.linkTarget,
       isRead: item.isRead,
       createdAt: item.createdAt.toISOString(),
     })),
