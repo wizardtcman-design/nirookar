@@ -9,18 +9,19 @@ import {
   HardHat,
   House,
   ImageUp,
+  Link2,
   Loader2,
   MapPin,
   MessagesSquare,
   Package,
   Percent,
   Pencil,
-  ScrollText,
   ShieldCheck,
   Smartphone,
   Star,
   Store,
   Users,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -38,7 +39,6 @@ import { getTradeLabel } from "@shared/trades";
 import { PanelHeader, ProfileStatusChip } from "@/components/nirookar/panel-header";
 import { AccountResetCard } from "@/components/nirookar/account-reset-card";
 import { AppTextField } from "@/components/nirookar/app-text-field";
-import { HonestNotice } from "@/components/nirookar/honest-notice";
 import { ImageUploadField } from "@/components/nirookar/image-upload-field";
 import { PrimaryButton } from "@/components/nirookar/primary-button";
 import { useAuth } from "@/hooks/use-auth";
@@ -54,12 +54,14 @@ import {
   type ShopOverview,
 } from "@/services/shop-api";
 import { ChatThreadsTab } from "@/components/nirookar/chat/chat-threads-tab";
+import { ShopWalletTab } from "@/components/nirookar/wallet/shop-wallet-tab";
 import { ShopCategoryCard } from "@/components/nirookar/chat/shop-category-card";
 import { ShopBioCard } from "@/components/nirookar/shop/shop-bio-card";
 import { DashboardTab, type MarketTabKey } from "@/components/nirookar/shop/market/dashboard-tab";
 import { DiscountsTab } from "@/components/nirookar/shop/market/discounts-tab";
 import { ProductsTab } from "@/components/nirookar/shop/market/products-tab";
 import { ShopOrdersTab } from "@/components/nirookar/shop/market/shop-orders-tab";
+import { ReferralTab } from "@/components/nirookar/shop/referral-tab";
 import { cn } from "@/lib/utils";
 
 /**
@@ -81,7 +83,7 @@ interface FormErrors {
 
 /**
  * تب‌های پنل فروشگاه — بیلد 022: بازار محصولات (خانه، محصولات، تخفیف‌ها،
- * سفارش‌های فروشگاه) + تب‌های قبلی پنل.
+ * سفارش‌های فروشگاه) + تب‌های قبلی پنل. بیلد 023: تب «لینک معرف من».
  */
 type ShopPanelTab =
   | "dashboard"
@@ -93,7 +95,8 @@ type ShopPanelTab =
   | "requests"
   | "showcase"
   | "chat"
-  | "wallet";
+  | "wallet"
+  | "referral";
 
 const PANEL_TABS: readonly { key: ShopPanelTab; label: string; icon: LucideIcon }[] = [
   { key: "dashboard", label: "خانه فروشگاه", icon: House },
@@ -105,7 +108,9 @@ const PANEL_TABS: readonly { key: ShopPanelTab; label: string; icon: LucideIcon 
   { key: "requests", label: "درخواست‌های اتصال", icon: FileCheck2 },
   { key: "showcase", label: "ویترین فروشگاه", icon: Eye },
   { key: "chat", label: "گفتگوهای من", icon: MessagesSquare },
-  { key: "wallet", label: "کیف پول و تسویه", icon: ScrollText },
+  { key: "wallet", label: "کیف پول", icon: Wallet },
+  // بیلد 023 — بخش ۴.۴ دستور مالک: معرفی مشتری با لینک اختصاصی
+  { key: "referral", label: "لینک معرف من", icon: Link2 },
 ];
 
 export function ShopPanelView() {
@@ -226,14 +231,8 @@ export function ShopPanelView() {
           <ChatThreadsTab roleLabel="فروشگاه" />
         </div>
       ) : null}
-      {activeTab === "wallet" ? (
-        <div className="space-y-3">
-          <HonestNotice
-            title="کیف پول و تسویه فروشگاه"
-            body="💰 در بیلد ۰۲۱: کیف پول یکپارچه هر ۳ نقش (مشتری، نصاب، فروشگاه) + تسویه شبا + لینک معرف ۳۰ روزه — تسویه فروش‌ها و کمیسیون با شماره شبای ثبت‌شده در پرونده شما انجام خواهد شد."
-          />
-        </div>
-      ) : null}
+      {activeTab === "wallet" ? <ShopWalletTab /> : null}
+      {activeTab === "referral" ? <ReferralTab /> : null}
 
       {/* بیلد 011 — حذف حساب من و ثبت‌نام مجدد (محیط آزمایشی مالک) */}
       <AccountResetCard />

@@ -67,7 +67,7 @@ interface SectionProps {
 }
 
 const SECTIONS: Record<string, (props: SectionProps) => React.ReactNode> = {
-  overview: () => <OverviewSection />,
+  overview: ({ role }: SectionProps) => <OverviewSection role={role} />,
   users: ({ role }: SectionProps) => <UsersSection role={role} />,
   broadcasts: () => <BroadcastsSection />,
   shops: () => <ShopsSection />,
@@ -75,7 +75,7 @@ const SECTIONS: Record<string, (props: SectionProps) => React.ReactNode> = {
   affiliations: () => <AffiliationsSection />,
   orders: () => <OrdersSection />,
   products: ({ role }: SectionProps) => <ProductsSection role={role} />,
-  finance: () => <FinanceSection />,
+  finance: ({ role }: SectionProps) => <FinanceSection role={role} />,
   violations: () => <ViolationsSection />,
   reports: () => <ReportsSection />,
   settings: ({ role }: SectionProps) => <SettingsSection role={role} />,

@@ -9,3 +9,4 @@ import { HttpAuthRepository } from "@/services/repositories/http-auth-repository
  * پیاده‌سازی به لایه UI نشت نمی‌کند.
  */
 export const authRepository: AuthRepository = new HttpAuthRepository();
+export * from "./wallet-api";

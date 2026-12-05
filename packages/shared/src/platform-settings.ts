@@ -253,6 +253,35 @@ export interface WarrantySettings {
   serialPrefix: string;
 }
 
+/** تنظیمات تسویه شبا — بیلد 023 (صفر هاردکد؛ همه از پنل ادمین) */
+export interface WithdrawalSettings {
+  /** خاموشی کل قابلیت تسویه — پیش‌فرض روشن */
+  enabled: boolean;
+  /** حداقل مبلغ برداشت به تومان — پیش‌فرض ۱۰۰٬۰۰۰ */
+  minAmount: number;
+  /** مضرب گرد کردن مبلغ به تومان — پیش‌فرض ۱٬۰۰۰ */
+  roundToToman: number;
+  /** حداکثر مبلغ هر برداشت به تومان — پیش‌فرض ۵۰٬۰۰۰٬۰۰۰ */
+  maxPerRequest: number;
+  /** متن زمان پرداخت به کاربر — پیش‌فرض «۲ تا ۵ روز کاری» */
+  processingDays: string;
+  /** حداکثر درخواست در انتظار به‌ازای هر کاربر — پیش‌فرض ۱ */
+  maxPendingPerUser: number;
+}
+
+/** تنظیمات لینک معرف ۳۰ روزه فروشگاه — بیلد 023 */
+export interface ReferralSettings {
+  enabled: boolean;
+  /** پنجره اعتبار انتساب به روز — پیش‌فرض ۳۰ */
+  windowDays: number;
+  /** عمر کوکی nr_ref به روز — پیش‌فرض ۳۰ */
+  cookieDays: number;
+  /** سهم فروشگاه معرف از کمیسیون پلتفرم به درصد — پیش‌فرض ۵ */
+  shopCommissionSharePercent: number;
+  /** پایه آدرس لینک معرف */
+  linkBaseUrl: string;
+}
+
 /** پیکربندی گارانتی برای یک دسته شغلی */
 export interface WarrantyCategoryConfig {
   /** کلید دسته شغلی — همان کلیدهای تخصص‌ها (specialties) */
@@ -467,6 +496,12 @@ export interface PlatformSettings {
   escrow: EscrowSettings;
   /** گارانتی نصب به‌ازای هر شغل */
   warranty: WarrantySettings;
+
+  // ── بیلد 023 — کیف پول یکپارچه + تسویه شبا + لینک معرف ──
+  /** تسویه شبا با تأیید ادمین */
+  withdrawal: WithdrawalSettings;
+  /** لینک معرف ۳۰ روزه فروشگاه */
+  referral: ReferralSettings;
 }
 
 /** مقادیر پیش‌فرض — فقط مقدار اولیه سیستم؛ ادمین می‌تواند همه را زنده تغییر دهد */
@@ -655,6 +690,24 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
     },
     serialPrefix: "NK-WRT",
   },
+
+  // ── بیلد 023 — تسویه شبا با تأیید ادمین (صفر هاردکد) ──
+  withdrawal: {
+    enabled: true,
+    minAmount: 100_000,
+    roundToToman: 1_000,
+    maxPerRequest: 50_000_000,
+    processingDays: "۲ تا ۵ روز کاری",
+    maxPendingPerUser: 1,
+  },
+  // ── بیلد 023 — لینک معرف ۳۰ روزه فروشگاه ──
+  referral: {
+    enabled: true,
+    windowDays: 30,
+    cookieDays: 30,
+    shopCommissionSharePercent: 5,
+    linkBaseUrl: "https://app.nirookar.ir",
+  },
 };
 
 /**
@@ -828,6 +881,15 @@ export const PLATFORM_SETTINGS_LIMITS = {
   shippingDefaultCost: { min: 0, max: 10_000_000 },
   shippingFreeMinSpend: { min: 0, max: 1_000_000_000 },
   shopRevenuePercent: { min: 0, max: 50 },
+  // ── بیلد 023 — تسویه شبا / لینک معرف ──
+  withdrawalMinAmount: { min: 10_000, max: 10_000_000 },
+  withdrawalRoundToToman: { min: 1_000, max: 100_000 },
+  withdrawalMaxPerRequest: { min: 100_000, max: 1_000_000_000 },
+  withdrawalMaxPendingPerUser: { min: 1, max: 10 },
+  withdrawalProcessingDaysMaxLen: 80,
+  referralWindowDays: { min: 1, max: 365 },
+  referralCookieDays: { min: 1, max: 365 },
+  referralSharePercent: { min: 0, max: 50 },
 } as const;
 
 /** محدود کردن عدد ورودی به بازه مجاز — در پنل ادمین و سرور یکسان استفاده می‌شود */
@@ -954,7 +1016,60 @@ export function sanitizePlatformSettings(input: Partial<PlatformSettings>): Plat
 
     // ── بیلد 022 — بازار باسلامی ──
     ...sanitizeBuild022Settings(input, base),
+
+    // ── بیلد 023 — تسویه شبا + لینک معرف ──
+    ...sanitizeBuild023Settings(input, base),
   };
+}
+
+/** پاک‌سازی تنظیمات بیلد 023 — تسویه شبا با تأیید ادمین + لینک معرف */
+function sanitizeBuild023Settings(
+  input: Partial<PlatformSettings>,
+  base: PlatformSettings,
+): { withdrawal: WithdrawalSettings; referral: ReferralSettings } {
+  const limits = PLATFORM_SETTINGS_LIMITS;
+
+  const withdrawal: WithdrawalSettings = {
+    enabled: Boolean(input.withdrawal?.enabled ?? base.withdrawal.enabled),
+    minAmount: clampToRange(
+      Math.round(Number(input.withdrawal?.minAmount ?? base.withdrawal.minAmount)),
+      limits.withdrawalMinAmount,
+    ),
+    roundToToman: clampToRange(
+      Math.round(Number(input.withdrawal?.roundToToman ?? base.withdrawal.roundToToman)),
+      limits.withdrawalRoundToToman,
+    ),
+    maxPerRequest: clampToRange(
+      Math.round(Number(input.withdrawal?.maxPerRequest ?? base.withdrawal.maxPerRequest)),
+      limits.withdrawalMaxPerRequest,
+    ),
+    processingDays: String(input.withdrawal?.processingDays ?? base.withdrawal.processingDays)
+      .trim()
+      .slice(0, limits.withdrawalProcessingDaysMaxLen) || base.withdrawal.processingDays,
+    maxPendingPerUser: clampToRange(
+      Math.round(Number(input.withdrawal?.maxPendingPerUser ?? base.withdrawal.maxPendingPerUser)),
+      limits.withdrawalMaxPendingPerUser,
+    ),
+  };
+
+  const referral: ReferralSettings = {
+    enabled: Boolean(input.referral?.enabled ?? base.referral.enabled),
+    windowDays: clampToRange(
+      Math.round(Number(input.referral?.windowDays ?? base.referral.windowDays)),
+      limits.referralWindowDays,
+    ),
+    cookieDays: clampToRange(
+      Math.round(Number(input.referral?.cookieDays ?? base.referral.cookieDays)),
+      limits.referralCookieDays,
+    ),
+    shopCommissionSharePercent: clampToRange(
+      Math.round(Number(input.referral?.shopCommissionSharePercent ?? base.referral.shopCommissionSharePercent)),
+      limits.referralSharePercent,
+    ),
+    linkBaseUrl: String(input.referral?.linkBaseUrl ?? base.referral.linkBaseUrl).trim().slice(0, 200) || base.referral.linkBaseUrl,
+  };
+
+  return { withdrawal, referral };
 }
 
 /** پاک‌سازی تنظیمات بیلد 022 — بازار باسلامی (صفر هاردکد) */

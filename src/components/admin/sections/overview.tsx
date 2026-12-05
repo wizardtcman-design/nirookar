@@ -6,7 +6,9 @@ import {
   BarChart3,
   Boxes,
   ClipboardList,
+  Clock3,
   HardHat,
+  Lock,
   MessageSquare,
   Package,
   PackageOpen,
@@ -28,6 +30,8 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import type { AdminRole } from "@shared/admin-rbac";
+import { roleHasPermission } from "@shared/admin-rbac";
 import { toPersianDigits } from "@shared/installer-catalog";
 
 import { LiveBadge, StatusChip } from "@/components/admin/parts";
@@ -39,6 +43,7 @@ import {
   type AnalyticsRangeId,
   type AnalyticsSeriesPoint,
 } from "@/services/admin-api";
+import { fetchAdminFinanceOverview, type AdminFinanceOverview } from "@/services/wallet-api";
 import { cn } from "@/lib/utils";
 
 /**
@@ -151,7 +156,47 @@ function KpiCard({
   );
 }
 
-export function OverviewSection() {
+interface OverviewSectionProps {
+  role: AdminRole;
+}
+
+/** کارت KPI مالی داشبورد — بدون growth، با خط توضیحی */
+function FinanceKpiCard({
+  icon: Icon,
+  label,
+  value,
+  sub,
+  tone = "navy",
+}: {
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+  label: string;
+  value: string;
+  sub?: string;
+  tone?: "navy" | "teal" | "amber" | "emerald";
+}) {
+  const toneClasses: Record<string, string> = {
+    navy: "bg-slate-100 text-brand-navy",
+    teal: "bg-teal-50 text-teal-700",
+    amber: "bg-amber-50 text-amber-600",
+    emerald: "bg-emerald-50 text-emerald-700",
+  };
+  return (
+    <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition-shadow hover:shadow-md">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold text-slate-500">{label}</p>
+          <p className="mt-2 truncate text-xl font-black text-brand-navy">{value}</p>
+          {sub ? <p className="mt-1 truncate text-[11px] text-slate-500">{sub}</p> : null}
+        </div>
+        <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-xl", toneClasses[tone])}>
+          <Icon className="size-5" strokeWidth={1.9} aria-hidden="true" />
+        </span>
+      </div>
+    </div>
+  );
+}
+
+export function OverviewSection({ role }: OverviewSectionProps) {
   const [data, setData] = useState<AdminAnalyticsOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [range, setRange] = useState<AnalyticsRangeId>("7d");
@@ -161,6 +206,25 @@ export function OverviewSection() {
   const [series, setSeries] = useState<AnalyticsSeriesPoint[]>([]);
   const [seriesLoading, setSeriesLoading] = useState(false);
   const refreshTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  /* بیلد 023 — کارت‌های مالی داشبورد؛ فقط با مجوز finance.view و بدون بنر خطا (بی‌صدا) */
+  const canViewFinance = roleHasPermission(role, "finance.view");
+  const [finance, setFinance] = useState<AdminFinanceOverview | null>(null);
+
+  useEffect(() => {
+    if (!canViewFinance) return;
+    let cancelled = false;
+    fetchAdminFinanceOverview()
+      .then((result) => {
+        if (!cancelled) setFinance(result);
+      })
+      .catch(() => {
+        if (!cancelled) setFinance(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canViewFinance]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -516,6 +580,47 @@ export function OverviewSection() {
           </div>
         </section>
       </div>
+
+      {/* بیلد 023 — گروه مالی: ۳ کارت KPI واقعی از سرویس کیف پول (فقط با مجوز finance.view) */}
+      {finance ? (
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-sm font-extrabold text-brand-navy">
+              <Wallet className="size-4 text-teal-600" aria-hidden="true" />
+              مالی
+            </h2>
+            <a
+              href="#/admin/finance"
+              className="text-[11px] font-bold text-brand-teal-dark transition-colors hover:text-brand-navy hover:underline"
+            >
+              رفتن به بخش مالی
+            </a>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <FinanceKpiCard
+              icon={Lock}
+              tone="teal"
+              label="مبلغ امانی فعال"
+              value={formatToman(finance.kpi.totalEscrowHeld)}
+              sub={`${toPersianDigits(finance.kpi.escrowHeldCount)} سفارش در امانی`}
+            />
+            <FinanceKpiCard
+              icon={TrendingUp}
+              tone="emerald"
+              label="درآمد کمیسیون امروز"
+              value={formatToman(finance.kpi.commissionToday)}
+              sub="کمیسیون پلتفرم ثبت‌شده امروز"
+            />
+            <FinanceKpiCard
+              icon={Clock3}
+              tone="amber"
+              label="درخواست‌های تسویه در انتظار"
+              value={`${toPersianDigits(finance.kpi.pendingWithdrawalsCount)} درخواست`}
+              sub={formatToman(finance.kpi.pendingWithdrawalsAmount)}
+            />
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }

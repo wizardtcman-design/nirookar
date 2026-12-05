@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Database, Loader2, Minus, Plus, RefreshCw, Save, Trash2 } from "lucide-react";
+import { Check, Database, Eye, EyeOff, Loader2, Minus, Plus, RefreshCw, Save, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -30,6 +30,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { fetchAdminSettings, updateAdminSettings } from "@/services/admin-api";
+import { testZarinpalConnection } from "@/services/wallet-api";
 import { runAdminPaymentTest, type PaymentTestResult } from "@/services/escrow-api";
 import { cn } from "@/lib/utils";
 
@@ -1115,6 +1116,12 @@ export function SettingsSection({ role }: { role: AdminRole }) {
       {/* ── بیلد 017 — درگاه پرداخت ── */}
       <PaymentGatewayCard settings={settings} patch={patch} canManage={canManage} />
 
+      {/* ── بیلد 023 — تسویه شبا با تأیید ادمین ── */}
+      <WithdrawalSettingsCard settings={settings} patch={patch} canManage={canManage} />
+
+      {/* ── بیلد 023 — لینک معرف ۳۰ روزه فروشگاه ── */}
+      <ReferralSettingsCard settings={settings} patch={patch} canManage={canManage} />
+
       {/* ── بیلد 017 — پرداخت امانی و گارانتی ── */}
       <EscrowWarrantyCard settings={settings} patch={patch} canManage={canManage} />
 
@@ -1156,6 +1163,11 @@ function PaymentGatewayCard({
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<PaymentTestResult | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
+  /* بیلد 023 — نمایش/مخفی merchantId + تست اتصال واقعی زرین‌پال */
+  const [showMerchant, setShowMerchant] = useState(false);
+  const [zpTesting, setZpTesting] = useState(false);
+  const [zpResult, setZpResult] = useState<{ ok: boolean; message: string; sandbox: boolean; mode: string } | null>(null);
+  const [zpError, setZpError] = useState<string | null>(null);
 
   const liveConfigured = settings.payment.merchantId.trim().length > 0;
 
@@ -1173,6 +1185,20 @@ function PaymentGatewayCard({
       setTestError(error instanceof Error ? error.message : "خطا در تست درگاه");
     } finally {
       setTesting(false);
+    }
+  }
+
+  /* بیلد 023 — تست اتصال زرین‌پال: درخواست ۱۰٬۰۰۰ تومانی dummy بدون نهایی‌سازی */
+  async function handleZarinpalTest() {
+    setZpTesting(true);
+    setZpResult(null);
+    setZpError(null);
+    try {
+      setZpResult(await testZarinpalConnection());
+    } catch (error) {
+      setZpError(error instanceof Error ? error.message : "خطا در تست اتصال زرین‌پال");
+    } finally {
+      setZpTesting(false);
     }
   }
 
@@ -1216,15 +1242,29 @@ function PaymentGatewayCard({
         </div>
         <div>
           <Label htmlFor="payment-merchant">merchantId (کد پذیرندگی درگاه)</Label>
-          <Input
-            id="payment-merchant"
-            dir="ltr"
-            value={settings.payment.merchantId}
-            disabled={!canManage}
-            onChange={(event) => patchPayment({ merchantId: event.target.value })}
-            className="mt-1.5 text-[13px]"
-            placeholder="مثلاً 63c4...zarinpal-merchant"
-          />
+          <div className="relative mt-1.5">
+            <Input
+              id="payment-merchant"
+              dir="ltr"
+              type={showMerchant ? "text" : "password"}
+              value={settings.payment.merchantId}
+              disabled={!canManage}
+              onChange={(event) => patchPayment({ merchantId: event.target.value })}
+              className="pl-10 text-[13px]"
+              placeholder="مثلاً 63c4...zarinpal-merchant"
+            />
+            <button
+              type="button"
+              onClick={() => setShowMerchant((v) => !v)}
+              aria-label={showMerchant ? "مخفی کردن merchantId" : "نمایش merchantId"}
+              className="absolute left-2 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-colors hover:bg-brand-slate-light"
+            >
+              {showMerchant ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
+            </button>
+          </div>
+          <p className="mt-1 text-[10.5px] leading-4 text-slate-500">
+            🔒 مخفی/نمایش با دکمه سمت چپ — این مقدار هرگز در لیست‌ها و پاسخ‌های عمومی برنمی‌گردد.
+          </p>
         </div>
         <div>
           <Label htmlFor="payment-callback">callbackBaseUrl (آدرس پایه بازگشت بانک)</Label>
@@ -1258,7 +1298,36 @@ function PaymentGatewayCard({
             تست درگاه
           </Button>
         </div>
+        <div className="flex items-end">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={zpTesting}
+            onClick={() => void handleZarinpalTest()}
+            className="h-10 w-full gap-1.5 text-[12.5px] font-extrabold"
+          >
+            {zpTesting ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <span aria-hidden="true">🔌</span>}
+            تست اتصال زرین‌پال
+          </Button>
+        </div>
+        <p className="text-[10.5px] leading-4 text-slate-500 sm:col-span-2">
+          تست اتصال، یک درخواست آزمایشی ۱۰٬۰۰۰ تومانی به زرین‌پال باز می‌کند و پرداخت نهایی نمی‌شود.
+          حالت سندباکس زرین‌پال از متغیر محیطی ZARINPAL_SANDBOX کنترل می‌شود (پیش‌فرض: سندباکس).
+          قانون سخت: در حالت LIVE بدون merchantId، تمام تلاش‌های پرداخت با پیام «درگاه پیکربندی نشده» رد می‌شوند.
+        </p>
       </div>
+
+      {zpError ? (
+        <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-[12px] font-bold text-rose-800">{zpError}</p>
+      ) : null}
+      {zpResult ? (
+        <div className={cn("mt-3 rounded-xl border p-3.5 text-[12px] leading-6", zpResult.ok ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-rose-200 bg-rose-50 text-rose-900")}>
+          <p className="font-black">{zpResult.ok ? "✅ " : "❌ "}{zpResult.message}</p>
+          <p dir="ltr" className="mt-1 text-[11px] text-slate-600">
+            sandbox: {String(zpResult.sandbox)} — mode: {zpResult.mode}
+          </p>
+        </div>
+      ) : null}
 
       {testError ? (
         <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-[12px] font-bold text-rose-800">{testError}</p>
@@ -1281,9 +1350,174 @@ function PaymentGatewayCard({
 }
 
 /**
- * بیلد 017 — کارت «پرداخت امانی و گارانتی»: پنجره تأیید، تقسیم سوخت لغو،
- * حداقل عکس قبل/بعد، سقف فاکتور متمم، آستانه جریمه لغو نصاب و گارانتی هر شغل.
+ * بیلد 023 — کارت «تسویه شبا با تأیید ادمین»: همه قوانین تسویه از اینجا
+ * پویا تغییر می‌کند (صفر هاردکد) — حداقل/مضرب/حداکثر، متن زمان پرداخت و
+ * حداکثر درخواست در انتظار به‌ازای هر کاربر.
  */
+function WithdrawalSettingsCard({
+  settings,
+  patch,
+  canManage,
+}: {
+  settings: PlatformSettings;
+  patch: (update: Partial<PlatformSettings>) => void;
+  canManage: boolean;
+}) {
+  function patchWithdrawal(update: Partial<PlatformSettings["withdrawal"]>) {
+    patch({ withdrawal: { ...settings.withdrawal, ...update } });
+  }
+
+  return (
+    <SettingsCard title="تسویه شبا با تأیید ادمین (بیلد 023)" live>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="sm:col-span-2">
+          <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-brand-slate-light/40 p-3">
+            <div>
+              <Label htmlFor="withdrawal-enabled" className="text-[12.5px] font-black">فعال بودن تسویه شبا</Label>
+              <p className="mt-0.5 text-[10.5px] leading-4 text-slate-500">
+                خاموش شدن، دکمه درخواست تسویه برای همه نصاب‌ها و فروشگاه‌ها غیرفعال می‌شود.
+              </p>
+            </div>
+            <Switch
+              id="withdrawal-enabled"
+              checked={settings.withdrawal.enabled}
+              disabled={!canManage}
+              onCheckedChange={(checked) => patchWithdrawal({ enabled: checked })}
+            />
+          </div>
+        </div>
+        <NumberField
+          id="withdrawal-min"
+          label="حداقل مبلغ برداشت (تومان)"
+          value={settings.withdrawal.minAmount}
+          range={PLATFORM_SETTINGS_LIMITS.withdrawalMinAmount}
+          disabled={!canManage}
+          onChange={(value) => patchWithdrawal({ minAmount: value })}
+        />
+        <NumberField
+          id="withdrawal-round"
+          label="مضرب گرد کردن مبلغ (تومان)"
+          value={settings.withdrawal.roundToToman}
+          range={PLATFORM_SETTINGS_LIMITS.withdrawalRoundToToman}
+          disabled={!canManage}
+          onChange={(value) => patchWithdrawal({ roundToToman: value })}
+        />
+        <NumberField
+          id="withdrawal-max"
+          label="حداکثر مبلغ هر برداشت (تومان)"
+          value={settings.withdrawal.maxPerRequest}
+          range={PLATFORM_SETTINGS_LIMITS.withdrawalMaxPerRequest}
+          disabled={!canManage}
+          onChange={(value) => patchWithdrawal({ maxPerRequest: value })}
+        />
+        <NumberField
+          id="withdrawal-pending"
+          label="حداکثر درخواست در انتظار هر کاربر"
+          value={settings.withdrawal.maxPendingPerUser}
+          range={PLATFORM_SETTINGS_LIMITS.withdrawalMaxPendingPerUser}
+          disabled={!canManage}
+          onChange={(value) => patchWithdrawal({ maxPendingPerUser: value })}
+        />
+        <div className="sm:col-span-2">
+          <Label htmlFor="withdrawal-days">متن زمان پرداخت به کاربر</Label>
+          <Input
+            id="withdrawal-days"
+            value={settings.withdrawal.processingDays}
+            disabled={!canManage}
+            onChange={(event) => patchWithdrawal({ processingDays: event.target.value })}
+            className="mt-1.5 text-[13px]"
+            placeholder="مثلاً ۲ تا ۵ روز کاری"
+          />
+        </div>
+        <p className="text-[10.5px] leading-4 text-slate-500 sm:col-span-2">
+          قانون سخت: ثبت درخواست تسویه مبلغ را از «موجودی قابل برداشت» قفل می‌کند؛ رد توسط ادمین آن را برمی‌گرداند
+          و «ارسال‌شده» آن را نهایی می‌کند. شبای کاربر فقط با تأیید ادمین در بخش «مالی → تأیید شباها» قابل استفاده است.
+        </p>
+      </div>
+    </SettingsCard>
+  );
+}
+
+/**
+ * بیلد 023 — کارت «لینک معرف ۳۰ روزه فروشگاه»: پنجره اعتبار انتساب، عمر کوکی،
+ * درصد سهم از کمیسیون پلتفرم و پایه آدرس لینک — همه پویا.
+ */
+function ReferralSettingsCard({
+  settings,
+  patch,
+  canManage,
+}: {
+  settings: PlatformSettings;
+  patch: (update: Partial<PlatformSettings>) => void;
+  canManage: boolean;
+}) {
+  function patchReferral(update: Partial<PlatformSettings["referral"]>) {
+    patch({ referral: { ...settings.referral, ...update } });
+  }
+
+  return (
+    <SettingsCard title="لینک معرف ۳۰ روزه فروشگاه (بیلد 023)" live>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="sm:col-span-2">
+          <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-brand-slate-light/40 p-3">
+            <div>
+              <Label htmlFor="referral-enabled" className="text-[12.5px] font-black">فعال بودن معرفی فروشگاه</Label>
+              <p className="mt-0.5 text-[10.5px] leading-4 text-slate-500">
+                خاموش شدن، صفحه لینک معرف (/r/کد) غیرفعال و کمیسیون معرف دیگر پرداخت نمی‌شود.
+              </p>
+            </div>
+            <Switch
+              id="referral-enabled"
+              checked={settings.referral.enabled}
+              disabled={!canManage}
+              onCheckedChange={(checked) => patchReferral({ enabled: checked })}
+            />
+          </div>
+        </div>
+        <NumberField
+          id="referral-window"
+          label="پنجره اعتبار انتساب (روز)"
+          value={settings.referral.windowDays}
+          range={PLATFORM_SETTINGS_LIMITS.referralWindowDays}
+          disabled={!canManage}
+          onChange={(value) => patchReferral({ windowDays: value })}
+        />
+        <NumberField
+          id="referral-cookie"
+          label="عمر کوکی معرف (روز)"
+          value={settings.referral.cookieDays}
+          range={PLATFORM_SETTINGS_LIMITS.referralCookieDays}
+          disabled={!canManage}
+          onChange={(value) => patchReferral({ cookieDays: value })}
+        />
+        <NumberField
+          id="referral-share"
+          label="سهم فروشگاه معرف از کمیسیون پلتفرم (٪)"
+          value={settings.referral.shopCommissionSharePercent}
+          range={PLATFORM_SETTINGS_LIMITS.referralSharePercent}
+          disabled={!canManage}
+          onChange={(value) => patchReferral({ shopCommissionSharePercent: value })}
+        />
+        <div>
+          <Label htmlFor="referral-base">پایه آدرس لینک معرف</Label>
+          <Input
+            id="referral-base"
+            dir="ltr"
+            value={settings.referral.linkBaseUrl}
+            disabled={!canManage}
+            onChange={(event) => patchReferral({ linkBaseUrl: event.target.value })}
+            className="mt-1.5 text-[13px]"
+            placeholder="https://app.nirookar.ir"
+          />
+        </div>
+        <p className="text-[10.5px] leading-4 text-slate-500 sm:col-span-2">
+          مکانیزم: کلیک روی لینک /r/کد کوکی معرف ثبت می‌کند؛ در ثبت‌نام مشتری، انتساب تا پایان پنجره اعتبار می‌ماند و
+          هنگام آزادسازی حساب امانی هر سفارش، درصد تعیین‌شده از کمیسیون پلتفرم به کیف پول فروشگاه معرف واریز می‌شود.
+        </p>
+      </div>
+    </SettingsCard>
+  );
+}
 function EscrowWarrantyCard({
   settings,
   patch,

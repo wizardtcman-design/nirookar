@@ -31,3 +31,4 @@ export * from "./telemetry";
 export * from "./broadcast-core";
 export * from "./shop-products";
 export * from "./discount-engine";
+export * from "./wallet-core";

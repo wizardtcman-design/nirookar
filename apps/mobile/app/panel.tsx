@@ -26,6 +26,7 @@ import { DiscoverSection } from "../src/discover";
 import { CustomerHomeSection } from "../src/customer-home";
 import { CustomerPostsSection } from "../src/customer-posts";
 import { CustomerOrdersSection } from "../src/orders-customer";
+import { UnifiedWalletTab } from "../src/wallet-shared";
 import {
   InstallerCard,
   filterInstallersByTradeKey,
@@ -155,7 +156,7 @@ function CustomerPaymentStatusChip({ status }: { status: string }) {
  * تب‌های قبلی «آگهی‌ها / ویترین / منتخب‌ها / سفارش‌ها» حذف نشده‌اند — از تب
  * «پروفایل» به‌عنوان بخش‌های دوم در دسترس‌اند (الگوی پنل فروشگاه).
  */
-type CustomerPanelTab = "home" | "discover" | "cart" | "chat" | "profile" | "posts" | "showcase" | "favorites" | "orders";
+type CustomerPanelTab = "home" | "discover" | "cart" | "chat" | "profile" | "posts" | "showcase" | "favorites" | "orders" | "wallet";
 type IoniconName = ComponentProps<typeof Ionicons>["name"];
 
 const CUSTOMER_TABS: readonly { key: CustomerPanelTab; label: string; icon: IoniconName }[] = [
@@ -163,6 +164,7 @@ const CUSTOMER_TABS: readonly { key: CustomerPanelTab; label: string; icon: Ioni
   { key: "discover", label: "🔍 کشف", icon: "compass-outline" },
   { key: "cart", label: "🛒 سبد", icon: "cart-outline" },
   { key: "chat", label: "💬 گفتگوها", icon: "chatbubbles-outline" },
+  { key: "wallet", label: "💰 کیف پول", icon: "wallet-outline" },
   { key: "profile", label: "👤 پروفایل", icon: "person-outline" },
 ] as const;
 
@@ -543,6 +545,9 @@ function CustomerDashboard({ user, initialTab, initialQuery, initialCategory, on
           </View>
         </>
       ) : null}
+
+      {/* ── تب ۵: 💰 کیف پول یکپارچه سه‌نقشی — بیلد 023 (ماژول مشترک با وب) ── */}
+      {activeTab === "wallet" ? <UnifiedWalletTab /> : null}
 
       {/* ── تب پروفایل من — داده واقعی نشست + بخش‌های دوم (بیلد ۰۲۲) ── */}
       {activeTab === "profile" ? (

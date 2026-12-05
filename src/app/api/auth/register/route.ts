@@ -291,6 +291,31 @@ export async function POST(request: Request) {
       entityId: user.customerProfile?.id ?? null,
       details: { role: "customer", city, method: authMethod, isTest },
     });
+
+    /* ── بیلد 023 — انتساب معرف فروشگاه در ثبت‌نام مشتری (بخش ۴.۲) ──
+       منبع کد: body.refCode یا کوکی nr_ref (از /r/{code}) — با ترتیب body > cookie */
+    try {
+      const cookieRef = request.headers.get("cookie")?.match(/(?:^|;\s*)nr_ref=([A-HJ-NP-Z2-9]{8})/)?.[1] ?? null;
+      const refCode = (typeof body.refCode === "string" && body.refCode.trim().toUpperCase()) || cookieRef;
+      if (refCode && !isTest) {
+        const { attributeCustomerOnRegister } = await import("@/server/referral");
+        const attribution = await attributeCustomerOnRegister({ customerId: user.id, refCode });
+        if (attribution.shopId) {
+          await writeAudit({
+            actorId: user.id,
+            actorName: user.displayName,
+            actorRole: "customer",
+            action: "REFERRAL_REGISTER_ATTRIBUTED",
+            entityType: "User",
+            entityId: user.id,
+            details: { refCode, shopId: attribution.shopId, expiresAt: attribution.expiresAt?.toISOString() ?? null },
+          });
+        }
+      }
+    } catch {
+      /* خطای انتساب معرف هرگز ثبت‌نام را نمی‌شکند */
+    }
+
     await createSession(user.id, user.role);
 
     return NextResponse.json({

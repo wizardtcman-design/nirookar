@@ -392,6 +392,31 @@ async function seedAffiliationApprovals(): Promise<void> {
   } catch (error) {
     console.error("[seed] FTS5 search index init failed:", error);
   }
+
+  // ── بیلد 023 — پاک‌سازی خودکار مالی (بخش ۹ دستور مالک) ──
+  // ۱) مهاجرت یک‌بارمصرف کیف‌های قدیمی به Wallet یکپارچه (idempotent)؛
+  // ۲) auto-approve سفارش‌های HELD که deadlineشان گذشته — هیچ پولی گیر نمی‌کند؛
+  // ۳) ReferralAttributionهای منقضی برای تاریخچه نگه داشته می‌شوند — بدون حذف.
+  try {
+    const { migrateLegacyWallets } = await import("./wallet");
+    const migration = await migrateLegacyWallets();
+    if (migration.customer + migration.installer > 0) {
+      console.log(
+        `[seed] wallet migration: ${migration.customer} customer + ${migration.installer} installer wallets migrated to unified Wallet`,
+      );
+    }
+  } catch (error) {
+    console.error("[seed] wallet migration failed:", error);
+  }
+  try {
+    const { runAutoApprovalSweep } = await import("./escrow");
+    const swept = await runAutoApprovalSweep();
+    if (swept > 0) {
+      console.log(`[seed] auto-approval sweep at startup: ${swept} orders processed`);
+    }
+  } catch (error) {
+    console.error("[seed] auto-approval sweep failed:", error);
+  }
 }
 
 /** تضمین یک‌باره seed در طول عمر فرآیند — همه مسیرهای API آن را فراخوانی می‌کنند */

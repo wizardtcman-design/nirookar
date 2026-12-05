@@ -16,6 +16,15 @@ import type { PaymentGateway } from "./gateway";
 
 export * from "./gateway";
 
+/**
+ * بیلد 023 — تشخیص sandbox زرین‌پال:
+ * ۱) env ZARINPAL_SANDBOX (اگر "false" باشد production)؛
+ * ۲) پیش‌فرض sandbox=true تا تراکنش واقعی ناخواسته باز نشود.
+ */
+function isZarinpalSandbox(): boolean {
+  return process.env.ZARINPAL_SANDBOX !== "false";
+}
+
 export function resolveGateway(settings: PlatformSettings): PaymentGateway {
   const payment = settings.payment;
   if (payment.mode === "SANDBOX" || payment.gateway === "SANDBOX") {
@@ -23,7 +32,8 @@ export function resolveGateway(settings: PlatformSettings): PaymentGateway {
   }
   switch (payment.gateway) {
     case "ZARINPAL":
-      return new ZarinpalGateway(payment.merchantId);
+      /* بیلد 023 — درگاه واقعی زرین‌پال v4؛ sandbox از env (پیش‌فرض true) */
+      return new ZarinpalGateway(payment.merchantId, isZarinpalSandbox());
     case "IDPAY":
       return new IdPayGateway(payment.merchantId);
     case "NEXTPAY":

@@ -71,6 +71,22 @@ model User {
   favorites        FavoriteInstaller[]
   wallet           CustomerWallet?
 
+  // ── بیلد 023 — کیف پول یکپارچه ۳ نقش (CUSTOMER | INSTALLER | SHOP) ──
+  /** کیف پول‌های این کاربر — حداکثر یکی به‌ازای هر نقش */
+  wallets             Wallet[]            @relation("WalletUser")
+  /** درخواست‌های تسویه شبا این کاربر */
+  withdrawalRequests  WithdrawalRequest[] @relation("WithdrawalUser")
+  /** بیلد 023 — لینک معرف این فروشگاه (فقط نقش SHOP) */
+  referralCode        ReferralCode?       @relation("ReferralCodeShop")
+  /** بیلد 023 — کلیک‌های ثبت‌شده روی لینک‌های معرف این فروشگاه */
+  referralClicks      ReferralClick[]     @relation("ReferralClickShop")
+  /** بیلد 023 — انتساب‌های معرف که این مشتری در آنها جذب شده */
+  referralAttributionsAsCustomer ReferralAttribution[] @relation("ReferralAttrCustomer")
+  /** بیلد 023 — انتساب‌های معرف متعلق به این فروشگاه */
+  referralAttributionsAsShop     ReferralAttribution[] @relation("ReferralAttrShop")
+  /** بیلد 023 — درآمدهای معرف این فروشگاه */
+  referralEarnings    ReferralEarning[]   @relation("ReferralEarningShop")
+
   /**
    * بیلد 015 — سفارش‌هایی که مشتری ثبت کرده
    */
@@ -910,26 +926,188 @@ model InstallerWallet {
 /**
  * دفتر تراکنش کیف پول — Append-Only؛ هیچ مسیر ویرایش/حذف ندارد.
  * userId = null یعنی ردیف متعلق به پلتفرم (سهم بیعانه سوخته پلتفرم).
+ * بیلد 023: walletId به کیف پول یکپارچه ۳ نقش متصل است و kind با انواع
+ * جدید تسویه/کمیسیون/معرف/BNPL توسعه یافته؛ direction و balanceAfter
+ * برای ردیابی دقیق گردش حساب حفظ می‌شود.
  */
 model WalletLedger {
   id           String   @id @default(cuid())
   /** null = پلتفرم */
   userId       String?
   role         String
-  /** ESCROW_CREDIT | FORFEIT_CREDIT | WITHDRAWAL | REFUND | ADJUSTMENT */
+  /** بیلد 023 — FK به کیف پول یکپارچه؛ null = ردیف پلتفرم */
+  walletId     String?
+  /** ESCROW_CREDIT | FORFEIT_CREDIT | WITHDRAWAL_REQUEST | ... (بیلد 023 توسعه یافت) */
   kind         String
-  /** مبلغ به تومان — همیشه مثبت؛ جهت با kind مشخص می‌شود */
+  /** بیلد 023 — CREDIT = واریز به کیف، DEBIT = برداشت از کیف */
+  direction    String   @default("CREDIT")
+  /** مبلغ به تومان — همیشه مثبت؛ جهت با direction مشخص می‌شود */
   amount       Int
   orderId      String?
   description  String
   balanceAfter Int      @default(0)
   createdAt    DateTime @default(now())
 
-  user User? @relation("WalletLedgerUser", fields: [userId], references: [id], onDelete: SetNull)
+  user   User?   @relation("WalletLedgerUser", fields: [userId], references: [id], onDelete: SetNull)
+  wallet Wallet? @relation("WalletLedgerWallet", fields: [walletId], references: [id], onDelete: SetNull)
 
   @@index([userId, createdAt])
+  @@index([walletId, createdAt])
+  @@index([kind, createdAt])
   @@index([orderId])
-  @@index([kind])
+}
+
+/**
+ * بیلد 023 — کیف پول یکپارچه ۳ نقش: جایگزین نهایی CustomerWallet و
+ * InstallerWallet. حداکثر یک ردیف به‌ازای هر (کاربر، نقش).
+ * موجودی‌ها به تومان؛ withdrawal.sheba فقط پس از تأیید ادمین قابل استفاده است.
+ */
+model Wallet {
+  id              String   @id @default(cuid())
+  userId          String
+  /** CUSTOMER | INSTALLER | SHOP */
+  role            String
+  /** موجودی قابل برداشت — از escrow آزادشده */
+  availableBalance Int     @default(0)
+  /** در انتظار تأیید مشتری / قفل‌شده در درخواست تسویه */
+  pendingBalance  Int      @default(0)
+  /** کل درآمد عمر — فروشگاه = فروش، نصاب = دستمزد، مشتری = بازگشتی‌ها */
+  totalEarned     Int      @default(0)
+  totalWithdrawn  Int      @default(0)
+  totalCommissionPaid Int  @default(0)
+  totalRefunded   Int      @default(0)
+  /** فقط نقش CUSTOMER — اعتبار اقساطی مصوب */
+  bnplApproved    Boolean  @default(false)
+  /** سقف اعتبار BNPL — از تنظیمات پویا هنگام مصوب شدن کپی می‌شود */
+  bnplLimit       Int      @default(0)
+  /** شماره شبا — بدون IR؛ ذخیره نرمال‌شده ۲۴ رقمی */
+  shebaNumber     String?
+  shebaHolderName String?
+  /** فقط ادمین verify می‌کند — هر تغییر شبا به false برمی‌گردد */
+  shebaVerified   Boolean  @default(false)
+  shebaVerifiedAt DateTime?
+  updatedAt       DateTime @updatedAt
+
+  user             User                @relation("WalletUser", fields: [userId], references: [id], onDelete: Cascade)
+  ledgerEntries    WalletLedger[]      @relation("WalletLedgerWallet")
+  withdrawalRequests WithdrawalRequest[] @relation("WithdrawalWallet")
+
+  @@unique([userId, role])
+  @@index([role, updatedAt])
+  @@index([userId])
+}
+
+/**
+ * بیلد 023 — درخواست تسویه شبا با تأیید ادمین.
+ * اسنپ‌شات شبا هنگام درخواست قفل می‌شود؛ تغییر شبا بعداً روی این
+ * درخواست اثری ندارد. ثبت درخواست = قفل مبلغ در availableBalance.
+ */
+model WithdrawalRequest {
+  id                String    @id @default(cuid())
+  walletId          String
+  userId            String
+  /** INSTALLER | SHOP */
+  role              String
+  /** مبلغ به تومان */
+  amount            Int
+  /** اسنپ‌شات شبای کامل IR + ۲۴ رقم هنگام درخواست */
+  shebaSnapshot     String
+  shebaHolderSnapshot String
+  /** PENDING | APPROVED | REJECTED | SENT | FAILED */
+  status            String    @default("PENDING")
+  requestedAt       DateTime  @default(now())
+  decidedAt         DateTime?
+  decidedBy         String?
+  rejectionReason   String?
+  sentAt            DateTime?
+  bankRefId         String?
+  transactionDate   DateTime?
+  adminNote         String?
+
+  wallet Wallet @relation("WithdrawalWallet", fields: [walletId], references: [id], onDelete: Cascade)
+  user   User   @relation("WithdrawalUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([walletId, status])
+  @@index([status, requestedAt])
+  @@index([userId, requestedAt])
+}
+
+/**
+ * بیلد 023 — لینک معرف ۳۰ روزه فروشگاه؛ یک لینک به‌ازای هر فروشگاه.
+ */
+model ReferralCode {
+  id        String   @id @default(cuid())
+  shopId    String   @unique
+  /** ۸ کاراکتر alphanum بزرگ */
+  code      String   @unique
+  createdAt DateTime @default(now())
+
+  shop User @relation("ReferralCodeShop", fields: [shopId], references: [id], onDelete: Cascade)
+}
+
+/**
+ * بیلد 023 — ردیف هر کلیک روی /r/{code} — برای آمار ۲۴ ساعت / ۷ روز / کل.
+ */
+model ReferralClick {
+  id                String   @id @default(cuid())
+  code              String
+  shopId            String
+  deviceId          String?
+  ip                String?
+  userAgent         String?
+  attributedUserId  String?
+  attributedOrderId String?
+  createdAt         DateTime @default(now())
+
+  shop User? @relation("ReferralClickShop", fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([code, createdAt])
+  @@index([shopId, createdAt])
+  @@index([attributedUserId, createdAt])
+}
+
+/**
+ * بیلد 023 — انتساب مشتری به فروشگاه معرف از لحظه ثبت‌نام تا پایان پنجره.
+ * پس از expiresAt هیچ کمیسیون معرف پرداخت نمی‌شود (فقط تاریخچه).
+ */
+model ReferralAttribution {
+  id                       String   @id @default(cuid())
+  customerId               String
+  shopId                   String
+  attributedAt             DateTime
+  expiresAt                DateTime
+  totalOrdersFromReferral  Int      @default(0)
+  totalCommissionShared    Int      @default(0)
+
+  customer User @relation("ReferralAttrCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  shop     User @relation("ReferralAttrShop", fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([customerId, expiresAt])
+  @@index([shopId, expiresAt])
+}
+
+/**
+ * بیلد 023 — سهم فروشگاه معرف از کمیسیون پلتفرم هر سفارش؛
+ * هنگام آزادسازی escrow صادر و مستقیماً به Wallet فروشگاه واریز می‌شود.
+ */
+model ReferralEarning {
+  id                    String    @id @default(cuid())
+  orderId               String
+  customerId            String
+  shopId                String
+  /** کمیسیون پایه پلتفرم از این سفارش — مبنای محاسبه سهم */
+  commissionBaseAmount  Int
+  shopSharePercent      Int
+  shopShareAmount       Int
+  /** PENDING | RELEASED */
+  status                String    @default("RELEASED")
+  createdAt             DateTime  @default(now())
+  releasedAt            DateTime?
+
+  shop User @relation("ReferralEarningShop", fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, createdAt])
+  @@index([orderId])
 }
 
 /**

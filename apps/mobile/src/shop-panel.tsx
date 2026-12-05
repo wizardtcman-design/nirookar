@@ -15,10 +15,12 @@ import {
 } from "react-native";
 import { useCallback, useEffect, useMemo, useState, type ComponentProps } from "react";
 
-import { HonestNotice, PrimaryButton, SkeletonList, StatusChip, type ProfileStatus } from "./ui";
+import { PrimaryButton, SkeletonList, StatusChip, type ProfileStatus } from "./ui";
 import { COLORS, RADII, SPACING } from "./theme";
 import { ChatThreadsSection, useChatUnreadCount } from "./chat";
 import { ShopCategoryCardMobile } from "./shop-category-card";
+import { UnifiedWalletTab } from "./wallet-shared";
+import { ReferralTab } from "./referral-tab";
 import { apiGet, apiPatch, apiPost, apiDelete, connectionErrorMessage } from "./lib/api-client";
 import { compressImageTo200KB } from "./image-compressor";
 import { toPersianDigits } from "@shared/installer-catalog";
@@ -261,7 +263,7 @@ interface ShopDashboardData {
 
 /* ─────────── تب‌های پنل فروشگاه — بیلد ۰۲۲ ─────────── */
 
-type ShopPanelTab = "home" | "products" | "orders" | "profile";
+type ShopPanelTab = "home" | "products" | "orders" | "profile" | "wallet" | "referral";
 /** بخش‌های دوم تب پروفایل — همه از تب «پروفایل» در دسترس‌اند */
 type ShopProfileSection = "docs" | "installers" | "requests" | "showcase" | "chat" | "wallet";
 
@@ -269,6 +271,8 @@ const SHOP_TABS: readonly { key: ShopPanelTab; label: string; icon: IoniconName 
   { key: "home", label: "🏠 خانه", icon: "home-outline" },
   { key: "products", label: "🛍️ محصولات", icon: "cube-outline" },
   { key: "orders", label: "📦 سفارش‌ها", icon: "receipt-outline" },
+  { key: "wallet", label: "💰 کیف پول", icon: "wallet-outline" },
+  { key: "referral", label: "🔗 لینک معرف", icon: "link-outline" },
   { key: "profile", label: "👤 پروفایل", icon: "person-outline" },
 ] as const;
 
@@ -356,6 +360,10 @@ export function ShopDashboard({
       ) : null}
       {activeTab === "products" ? <ProductsTab discountsOpenSignal={discountsOpenSignal} /> : null}
       {activeTab === "orders" ? <OrdersTab /> : null}
+      {/* بیلد 023 — کیف پول یکپارچه سه‌نقشی (ماژول مشترک با وب) */}
+      {activeTab === "wallet" ? <UnifiedWalletTab /> : null}
+      {/* بیلد 023 — لینک معرف فروشگاه + آمار و QR */}
+      {activeTab === "referral" ? <ReferralTab /> : null}
       {activeTab === "profile" ? (
         <ProfileTab user={user} section={profileSection} onSectionChange={setProfileSection} />
       ) : null}
@@ -2404,12 +2412,7 @@ function ProfileTab({
           <ChatThreadsSection roleLabel="فروشگاه" />
         </View>
       ) : null}
-      {section === "wallet" ? (
-        <HonestNotice
-          title="کیف پول و تسویه فروشگاه"
-          body="💰 تسویه فروش‌های محصول با شماره شبای ثبت‌شده در پرونده شما پس از تأیید مشتری انجام می‌شود؛ مانده قابل تسویه و گزارش کامل در پنل وب فروشگاه آماده است و نسخه موبایل در بیلد ۰۲۳ هم‌تراز می‌شود."
-        />
-      ) : null}
+      {section === "wallet" ? <UnifiedWalletTab /> : null}
     </>
   );
 }

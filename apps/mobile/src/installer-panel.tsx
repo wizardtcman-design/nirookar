@@ -7,12 +7,11 @@ import { AppTextField, ConnectionBanner, HonestNotice, PrimaryButton, SegmentedT
 import { InstallerOrdersInbox } from "./orders-inbox";
 import { AvailabilityCalendarTab } from "./availability-calendar";
 import { ChatThreadsSection, useChatUnreadCount } from "./chat";
+import { UnifiedWalletTab } from "./wallet-shared";
 import { COLORS, RADII, SPACING } from "./theme";
 import { tradeLabels } from "./use-auth-form";
 import { compressImageTo200KB } from "./image-compressor";
 import { apiDelete, apiGet, apiPatch, apiPost, connectionErrorMessage } from "./lib/api-client";
-import { formatJalaliDateTime, formatToman } from "./orders-shared";
-import { WALLET_PAYOUT_LOCKED_FA } from "@shared/order-core";
 import type { RegisteredUser } from "./session";
 import {
   AVAILABLE_TRADES,
@@ -34,7 +33,8 @@ import { TRUST_SCORE_FA, type TrustScoreKey } from "@shared/rating";
  *  ۴) تقویم ظرفیت — بیلد ۰۱۶: مدیریت شیفت‌های آزاد (سریع صبح/عصر/شب + دلخواه)
  *  ۵) درخواست‌های مشتری — کارتابل (بیلد ۰۱۶): قانون ۲ ساعته + پیشنهاد قیمت +
  *     پذیرش با شیفت الزامی + پس گرفتن پیشنهاد
- *  ۶) کیف پول و تسویه — صادقانه: 🚧 در گام ۹ (کیف پول دفتری) فعال می‌شود
+ *  ۶) کیف پول — بیلد 023: ماژول مشترک یکپارچه سه‌نقشی (src/wallet-shared.tsx)
+ *     با ثبت/ویرایش شبا + درخواست تسویه واقعی
  */
 
 type IoniconName = ComponentProps<typeof Ionicons>["name"];
@@ -48,7 +48,7 @@ const INSTALLER_TABS: readonly { key: InstallerPanelTab; label: string; icon: Io
   { key: "calendar", label: "تقویم ظرفیت", icon: "calendar-outline" },
   { key: "orders", label: "درخواست‌های مشتری", icon: "receipt-outline" },
   { key: "chat", label: "گفتگوهای من", icon: "chatbubbles-outline" },
-  { key: "wallet", label: "کیف پول و تسویه", icon: "wallet-outline" },
+  { key: "wallet", label: "💰 کیف پول", icon: "wallet-outline" },
 ] as const;
 
 export interface InstallerDashboardProps {
@@ -87,224 +87,12 @@ export function InstallerDashboard({ user, docStatus, documentsCard, initialTab,
           <ChatThreadsSection roleLabel="نصاب" />
         </View>
       ) : null}
-      {activeTab === "wallet" ? <WalletTab /> : null}
+      {activeTab === "wallet" ? <UnifiedWalletTab /> : null}
     </>
   );
 }
 
-/* ─────────── تب ۶: کیف پول و تسویه — بیلد 017 (API واقعی GET /api/wallet) ─────────── */
-
-/** داده واقعی کیف پول نصاب از سرور */
-interface InstallerWalletData {
-  availableBalance: number;
-  pendingBalance: number;
-  totalEarned: number;
-  totalWithdrawn: number;
-  updatedAt: string;
-}
-
-/** یک ردیف دفتر تراکنش کیف پول */
-interface WalletLedgerEntry {
-  id: string;
-  kind: string;
-  kindLabel: string;
-  amount: number;
-  orderId: string | null;
-  description: string;
-  balanceAfter: number;
-  createdAt: string;
-}
-
-function WalletTab() {
-  const [wallet, setWallet] = useState<InstallerWalletData | null>(null);
-  const [ledger, setLedger] = useState<WalletLedgerEntry[]>([]);
-  const [payoutLockedNotice, setPayoutLockedNotice] = useState<string | null>(null);
-  const [currencyNote, setCurrencyNote] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await apiGet<{
-        ok: boolean;
-        wallet: InstallerWalletData;
-        ledger: WalletLedgerEntry[];
-        payoutLockedNotice?: string | null;
-        currencyNote?: string | null;
-      }>("/api/wallet");
-      setWallet(result.wallet);
-      setLedger(result.ledger ?? []);
-      setPayoutLockedNotice(result.payoutLockedNotice ?? WALLET_PAYOUT_LOCKED_FA);
-      setCurrencyNote(result.currencyNote ?? null);
-    } catch (err) {
-      setError(connectionErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  return (
-    <View style={styles.sectionCard}>
-      <View style={styles.sectionHeaderRow}>
-        <Ionicons name="wallet-outline" size={16} color={COLORS.navy} />
-        <Text style={styles.sectionCardTitle}>کیف پول و تسویه</Text>
-        {wallet ? (
-          <Text style={walletStyles.updatedAt}>بروزرسانی: {formatJalaliDateTime(wallet.updatedAt)}</Text>
-        ) : null}
-      </View>
-
-      {loading ? (
-        <SkeletonList rows={2} />
-      ) : error ? (
-        <ConnectionBanner message={error} onRetry={() => void load()} busy={loading} />
-      ) : wallet ? (
-        <>
-          {/* سه کارت موجودی */}
-          <View style={walletStyles.statRow}>
-            <View style={[walletStyles.statCard, walletStyles.statTeal]}>
-              <Text style={walletStyles.statLabel}>موجودی قابل برداشت</Text>
-              <Text style={walletStyles.statValue}>{formatToman(wallet.availableBalance)}</Text>
-            </View>
-            <View style={[walletStyles.statCard, walletStyles.statAmber]}>
-              <Text style={walletStyles.statLabel}>در انتظار تسویه</Text>
-              <Text style={walletStyles.statValue}>{formatToman(wallet.pendingBalance)}</Text>
-            </View>
-          </View>
-          <View style={[walletStyles.statCard, walletStyles.statSlate]}>
-            <Text style={walletStyles.statLabel}>مجموع درآمد</Text>
-            <Text style={walletStyles.statValue}>{formatToman(wallet.totalEarned)}</Text>
-          </View>
-
-          {/* دکمه تسویه شبا — صادقانه قفل تا بیلد 019 */}
-          <PrimaryButton
-            label="💳 درخواست تسویه به شبا"
-            color={COLORS.textMuted}
-            onPress={() => undefined}
-            disabled
-          />
-          {payoutLockedNotice ? <Text style={walletStyles.lockedNotice}>{payoutLockedNotice}</Text> : null}
-          {currencyNote ? <Text style={walletStyles.currencyNote}>{currencyNote}</Text> : null}
-
-          {/* بیلد ۰۱۸ — فراخوانی صادقانه کیف پول یکپارچه (دستور مالک، بخش ۴) */}
-          <View style={styles.nextBuildBanner}>
-            <Text style={styles.nextBuildBannerText}>
-              💰 در بیلد ۰۲۱: کیف پول یکپارچه هر ۳ نقش (مشتری، نصاب، فروشگاه) + تسویه شبا + لینک معرف ۳۰ روزه
-            </Text>
-          </View>
-
-          {/* دفتر تراکنش‌ها */}
-          <View style={walletStyles.ledgerHeader}>
-            <Text style={walletStyles.ledgerTitle}>📜 دفتر تراکنش‌ها</Text>
-            <Text style={walletStyles.ledgerCount}>{toPersianDigits(ledger.length)} ردیف</Text>
-          </View>
-          {ledger.length === 0 ? (
-            <Text style={walletStyles.ledgerEmpty}>
-              هنوز تراکنشی ثبت نشده است — پس از تأیید مشتری، سهم سفارش‌ها به «در انتظار تسویه» اضافه می‌شود.
-            </Text>
-          ) : (
-            <ScrollView
-              style={walletStyles.ledgerScroll}
-              nestedScrollEnabled
-              showsVerticalScrollIndicator={false}
-            >
-              {ledger.map((entry) => (
-                <View key={entry.id} style={walletStyles.ledgerRow}>
-                  <View style={walletStyles.ledgerTopRow}>
-                    <Text style={walletStyles.ledgerKind}>{entry.kindLabel}</Text>
-                    <Text
-                      style={[
-                        walletStyles.ledgerAmount,
-                        entry.amount < 0 ? walletStyles.ledgerAmountNegative : walletStyles.ledgerAmountPositive,
-                      ]}
-                    >
-                      {entry.amount < 0 ? "" : "+"}
-                      {formatToman(entry.amount)}
-                    </Text>
-                  </View>
-                  <Text style={walletStyles.ledgerDescription} numberOfLines={2}>
-                    {entry.description}
-                    {entry.orderId ? ` — سفارش: ${entry.orderId.slice(0, 8).toUpperCase()}` : ""}
-                  </Text>
-                  <View style={walletStyles.ledgerMetaRow}>
-                    <Text style={walletStyles.ledgerMeta}>{formatJalaliDateTime(entry.createdAt)}</Text>
-                    <Text style={walletStyles.ledgerMeta}>مانده: {formatToman(entry.balanceAfter)}</Text>
-                  </View>
-                </View>
-              ))}
-            </ScrollView>
-          )}
-        </>
-      ) : null}
-    </View>
-  );
-}
-
-const walletStyles = StyleSheet.create({
-  updatedAt: { fontSize: 10, color: COLORS.textMuted },
-  statRow: { flexDirection: "row-reverse", gap: SPACING.sm },
-  statCard: {
-    flex: 1,
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    padding: SPACING.md,
-    gap: 4,
-  },
-  statTeal: { backgroundColor: COLORS.tealLight, borderColor: "#99f6e4" },
-  statAmber: { backgroundColor: COLORS.amberBg, borderColor: COLORS.amberBorder },
-  statSlate: { backgroundColor: COLORS.slateLight, borderColor: COLORS.border },
-  statLabel: { fontSize: 11, fontWeight: "700", color: COLORS.textSecondary, textAlign: "right" },
-  statValue: { fontSize: 13.5, fontWeight: "900", color: COLORS.navy, textAlign: "right" },
-  lockedNotice: { fontSize: 11, lineHeight: 18, fontWeight: "800", color: COLORS.amberText, textAlign: "right" },
-  currencyNote: { fontSize: 10.5, lineHeight: 17, color: COLORS.textMuted, textAlign: "right" },
-  ledgerHeader: {
-    flexDirection: "row-reverse",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginTop: 4,
-  },
-  ledgerTitle: { fontSize: 12.5, fontWeight: "900", color: COLORS.navy, textAlign: "right" },
-  ledgerCount: { fontSize: 10.5, color: COLORS.textMuted },
-  ledgerScroll: { maxHeight: 320 },
-  ledgerRow: {
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-    paddingVertical: 10,
-    gap: 4,
-  },
-  ledgerTopRow: {
-    flexDirection: "row-reverse",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: SPACING.sm,
-  },
-  ledgerKind: { fontSize: 12, fontWeight: "900", color: COLORS.navy, textAlign: "right" },
-  ledgerAmount: { fontSize: 12.5, fontWeight: "900", fontVariant: ["tabular-nums"] },
-  ledgerAmountPositive: { color: "#047857" },
-  ledgerAmountNegative: { color: COLORS.danger },
-  ledgerDescription: { fontSize: 11, lineHeight: 18, color: COLORS.textSecondary, textAlign: "right" },
-  ledgerMetaRow: {
-    flexDirection: "row-reverse",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: SPACING.sm,
-  },
-  ledgerMeta: { fontSize: 10, color: COLORS.textMuted },
-  ledgerEmpty: {
-    fontSize: 11,
-    lineHeight: 19,
-    color: COLORS.textMuted,
-    textAlign: "right",
-    backgroundColor: COLORS.slateLight,
-    borderRadius: RADII.md,
-    padding: SPACING.md,
-  },
-});
+/* ─────────── تب کیف پول — بیلد 023: ماژول مشترک سه‌نقشی (src/wallet-shared.tsx) ─────────── */
 
 /* ─────────── بیلد ۰۱۸ — کارت تخصصی وانت بار (موبایل) ─────────── */
 

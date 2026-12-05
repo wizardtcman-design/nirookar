@@ -9,6 +9,7 @@ import type { PlatformSettings } from "@shared/platform-settings";
 import { appendOrderEvent } from "./orders";
 import { writeAudit } from "./audit";
 import { loadPlatformSettings } from "./installer-view";
+import { creditAvailable, dropPendingBalance, releasePendingToAvailable } from "./wallet";
 
 /**
  * موتور پرداخت امانی — بیلد 017 (دستور مالک).
@@ -248,15 +249,14 @@ async function releaseEscrowInternal(order: {
       data: { status: "RELEASED", amountReleased: hold.amountCaptured, releasedAt: new Date() },
     });
     if (order.shopId) {
-      await writeLedger({
-        userId: order.shopId,
-        role: "shop",
-        kind: "ESCROW_CREDIT",
-        amount: hold.shopShareAmount,
+      /* بیلد 023 — کیف پول یکپارچه فروشگاه: pending → available + دفتر با walletId */
+      await releasePendingToAvailable(order.shopId, "SHOP", hold.shopShareAmount, {
         orderId: order.id,
-        description: `درآمد فروش محصول — سفارش ${order.orderNumber} (پس از کارمزد پلتفرم)`,
-        balanceAfter: hold.shopShareAmount,
+        description: `${WALLET_LEDGER_KIND_FA.ESCROW_CREDIT} — سفارش ${order.orderNumber} (پس از کارمزد پلتفرم)`,
       });
+      /* بیلد 023 — بخش ۴.۲: کمیسیون معرف فروشگاه هنگام آزادسازی escrow */
+      const { issueReferralEarning } = await import("./referral");
+      await issueReferralEarning(order.id);
     }
     /* افزایش salesCount محصولات این سفارش — آمار پرفروش */
     const items = await db.orderItem.findMany({ where: { orderId: order.id }, select: { productId: true, quantity: true } });
@@ -277,22 +277,10 @@ async function releaseEscrowInternal(order: {
     data: { status: "RELEASED", amountReleased: hold.amountCaptured, releasedAt: new Date() },
   });
 
-  const wallet = await getOrCreateInstallerWallet(order.installerId);
-  const newPending = Math.max(0, wallet.pendingBalance - hold.installerShareAmount);
-  const newAvailable = wallet.availableBalance + hold.installerShareAmount;
-  await db.installerWallet.update({
-    where: { installerId: order.installerId },
-    data: { pendingBalance: newPending, availableBalance: newAvailable, totalEarned: wallet.totalEarned + hold.installerShareAmount },
-  });
-
-  await writeLedger({
-    userId: order.installerId,
-    role: "installer",
-    kind: "ESCROW_CREDIT",
-    amount: hold.installerShareAmount,
+  /* بیلد 023 — کیف پول یکپارچه نصاب */
+  await releasePendingToAvailable(order.installerId, "INSTALLER", hold.installerShareAmount, {
     orderId: order.id,
     description: `${WALLET_LEDGER_KIND_FA.ESCROW_CREDIT} — سفارش ${order.orderNumber}`,
-    balanceAfter: newAvailable,
   });
 
   return hold.installerShareAmount;
@@ -674,23 +662,12 @@ export async function settleCustomerCancellation(
       },
     });
 
-    // سهم نصاب به کیف پول
+    // سهم نصاب به کیف پول — بیلد 023 (کیف یکپارچه)
     if (order.installerId) {
-      const wallet = await getOrCreateInstallerWallet(order.installerId);
-      const newPending = Math.max(0, wallet.pendingBalance - hold.installerShareAmount);
-      const newAvailable = wallet.availableBalance + installerShare;
-      await db.installerWallet.update({
-        where: { installerId: order.installerId },
-        data: { pendingBalance: newPending, availableBalance: newAvailable, totalEarned: wallet.totalEarned + installerShare },
-      });
-      await writeLedger({
-        userId: order.installerId,
-        role: "installer",
-        kind: "FORFEIT_CREDIT",
-        amount: installerShare,
+      await releasePendingToAvailable(order.installerId, "INSTALLER", installerShare, {
         orderId: order.id,
+        kind: "FORFEIT_CREDIT",
         description: `${WALLET_LEDGER_KIND_FA.FORFEIT_CREDIT} — لغو سفارش ${order.orderNumber} توسط مشتری`,
-        balanceAfter: newAvailable,
       });
     }
 
@@ -735,12 +712,7 @@ export async function settleCustomerCancellation(
     }
 
     if (order.installerId) {
-      const wallet = await getOrCreateInstallerWallet(order.installerId);
-      const newPending = Math.max(0, wallet.pendingBalance - hold.installerShareAmount);
-      await db.installerWallet.update({
-        where: { installerId: order.installerId },
-        data: { pendingBalance: newPending },
-      });
+      await dropPendingBalance(order.installerId, "INSTALLER", hold.installerShareAmount);
     }
 
     await writeLedger({
@@ -809,12 +781,7 @@ export async function settleInstallerCancellation(
     }
 
     if (order.installerId) {
-      const wallet = await getOrCreateInstallerWallet(order.installerId);
-      const newPending = Math.max(0, wallet.pendingBalance - hold.installerShareAmount);
-      await db.installerWallet.update({
-        where: { installerId: order.installerId },
-        data: { pendingBalance: newPending },
-      });
+      await dropPendingBalance(order.installerId, "INSTALLER", hold.installerShareAmount);
     }
 
     await writeLedger({

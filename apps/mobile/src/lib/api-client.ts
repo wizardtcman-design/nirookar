@@ -1,7 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 
 /**
- * کلاینت HTTP اپ موبایل نیروکار — بیلد 014 (دستور مالک).
+ * کلاینت HTTP اپ موبایل نیروکار — بیلد 023 (هم‌ترازی کیف پول یکپارچه).
  *
  *  - توکن نشست در expo-secure-store با کلیدهای «nirookar_token» و
  *    «nirookar_role» نگه‌داری می‌شود و در همه درخواست‌ها به‌صورت
@@ -115,7 +115,13 @@ export async function clearSessionToken(): Promise<void> {
 
 async function request<T>(
   path: string,
-  init: { method: string; body?: unknown; timeoutMs?: number },
+  init: {
+    method: string;
+    body?: unknown;
+    timeoutMs?: number;
+    /** بیلد 023 — هدرهای اضافه (مثل X-Idempotency-Key)؛ توکن نشست همیشه آخر و برنده است */
+    headers?: Record<string, string>;
+  },
 ): Promise<T> {
   const base = await getApiBaseUrl();
   if (!base) {
@@ -140,6 +146,7 @@ async function request<T>(
       method: init.method,
       headers: {
         "Content-Type": "application/json",
+        ...(init.headers ?? {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
@@ -175,24 +182,39 @@ async function request<T>(
   }
 }
 
-export function apiGet<T>(path: string, timeoutMs?: number): Promise<T> {
-  return request<T>(path, { method: "GET", timeoutMs });
+export function apiGet<T>(path: string, timeoutMs?: number, headers?: Record<string, string>): Promise<T> {
+  return request<T>(path, { method: "GET", timeoutMs, headers });
 }
 
-export function apiPost<T>(path: string, body?: unknown, timeoutMs?: number): Promise<T> {
-  return request<T>(path, { method: "POST", body, timeoutMs });
+export function apiPost<T>(
+  path: string,
+  body?: unknown,
+  timeoutMs?: number,
+  headers?: Record<string, string>,
+): Promise<T> {
+  return request<T>(path, { method: "POST", body, timeoutMs, headers });
 }
 
-export function apiPatch<T>(path: string, body?: unknown, timeoutMs?: number): Promise<T> {
-  return request<T>(path, { method: "PATCH", body, timeoutMs });
+export function apiPatch<T>(
+  path: string,
+  body?: unknown,
+  timeoutMs?: number,
+  headers?: Record<string, string>,
+): Promise<T> {
+  return request<T>(path, { method: "PATCH", body, timeoutMs, headers });
 }
 
-export function apiPut<T>(path: string, body?: unknown, timeoutMs?: number): Promise<T> {
-  return request<T>(path, { method: "PUT", body, timeoutMs });
+export function apiPut<T>(
+  path: string,
+  body?: unknown,
+  timeoutMs?: number,
+  headers?: Record<string, string>,
+): Promise<T> {
+  return request<T>(path, { method: "PUT", body, timeoutMs, headers });
 }
 
-export function apiDelete<T>(path: string, timeoutMs?: number): Promise<T> {
-  return request<T>(path, { method: "DELETE", timeoutMs });
+export function apiDelete<T>(path: string, timeoutMs?: number, headers?: Record<string, string>): Promise<T> {
+  return request<T>(path, { method: "DELETE", timeoutMs, headers });
 }
 
 /* ─────────── تست اتصال (تنظیمات توسعه‌دهنده) ─────────── */

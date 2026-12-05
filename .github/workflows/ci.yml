@@ -145,6 +145,58 @@ jobs:
           APKSIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)
           $APKSIGNER verify --print-certs apps/mobile/android/app/build/outputs/apk/release/app-release.apk
 
+      # بیلد 023 — قانون سخت حجم (بخش ۰ آدیت حجم):
+      # ۱) سقف مطلق 20MB؛ ۲) رشد حداکثر +3MB نسبت به آخرین APK منتشرشده؛
+      # ۳) اندازه دقیق APK در متن Release با فرمت «📦 Size».
+      # همچنین فهرست وابستگی‌های Native Gradle به‌عنوان Artifact ذخیره می‌شود
+      # تا آدیت حجم کتابخانه‌های سنگین بدون اجرای محلی هم ممکن باشد.
+      - name: آدیت حجم — قانون سخت APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APK=apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          APK_SIZE_BYTES=$(stat -c%s "$APK")
+          APK_SIZE_MB=$(awk "BEGIN{printf \"%.2f\", $APK_SIZE_BYTES/1048576}")
+          APK_SIZE_INT=$(stat -c%s "$APK" | awk '{print int($1/1048576)}')
+          echo "APK_SIZE_MB=$APK_SIZE_MB" >> "$GITHUB_ENV"
+          echo "APK حجم: ${APK_SIZE_MB} MB"
+          if [ "$APK_SIZE_INT" -gt 20 ]; then
+            echo "❌ APK over 20MB hard limit: ${APK_SIZE_MB}MB"
+            exit 1
+          fi
+          echo "✅ APK size OK: ${APK_SIZE_MB}MB (سقف سخت 20MB)"
+          # قانون رشد: حداکثر +3MB نسبت به آخرین انتشار
+          PREV_URL=$(gh api "repos/${{ github.repository }}/releases/latest" --jq '.assets[] | select(.name | endswith(".apk")) | .url' 2>/dev/null | head -1 || true)
+          if [ -n "$PREV_URL" ]; then
+            gh api "$PREV_URL" > /tmp/prev.apk 2>/dev/null || true
+            if [ -s /tmp/prev.apk ]; then
+              PREV_SIZE_BYTES=$(stat -c%s /tmp/prev.apk)
+              PREV_SIZE_MB=$(awk "BEGIN{printf \"%.2f\", $PREV_SIZE_BYTES/1048576}")
+              GROWTH=$(awk "BEGIN{printf \"%.2f\", ($APK_SIZE_BYTES - $PREV_SIZE_BYTES)/1048576}")
+              echo "APK قبلی: ${PREV_SIZE_MB}MB — رشد: ${GROWTH}MB"
+              FAIL=$(awk "BEGIN{print ($APK_SIZE_BYTES - $PREV_SIZE_BYTES) > 3145728 ? 1 : 0}")
+              if [ "$FAIL" = "1" ]; then
+                echo "❌ APK grew more than 3MB vs previous release: +${GROWTH}MB"
+                exit 1
+              fi
+              echo "✅ رشد حجم OK"
+            fi
+          fi
+
+      - name: dump وابستگی‌های Gradle (آدیت حجم)
+        working-directory: apps/mobile/android
+        run: |
+          ./gradlew :app:dependencies --no-daemon > /tmp/gradle-deps.txt || true
+          ls -la /tmp/gradle-deps.txt
+
+      - name: ذخیره وابستگی‌های Gradle (آدیت حجم)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-dependencies-${{ github.run_number }}
+          path: /tmp/gradle-deps.txt
+          if-no-files-found: ignore
+
       - name: آماده‌سازی فایل APK با نام خوانا
         run: |
           mkdir -p dist
@@ -172,6 +224,8 @@ jobs:
             <!-- versionCode: ${{ env.APK_VERSION_CODE }} -->
             فایل نصبی اندروید (APK) اپلیکیشن نیروکار — بیلد ${{ github.run_number }}.
             نسخه ${{ env.APP_VERSION }} (بیلد ${{ env.APP_BUILD }}) — versionCode: ${{ env.APK_VERSION_CODE }}
+
+            📦 Size: ${{ env.APK_SIZE_MB }} MB
 
             **نصب:** فایل `nirookar-mobile-build-*.apk` را دانلود و روی دستگاه اندروید نصب کنید
             (برای نصب، اجازه «منابع ناشناس» را فعال کنید).

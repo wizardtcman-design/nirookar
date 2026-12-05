@@ -43,6 +43,7 @@ import { PromoBanner } from "@/components/nirookar/showcase/promo-banner";
 import { CustomerOrdersTab } from "@/components/nirookar/orders/customer-orders-tab";
 import { OrderWizardModal, type OrderWizardPreset } from "@/components/nirookar/orders/order-wizard-modal";
 import { ChatThreadsTab } from "@/components/nirookar/chat/chat-threads-tab";
+import { CustomerWalletTab } from "@/components/nirookar/wallet/customer-wallet-tab";
 import { formatJalaliDateTime } from "@/components/nirookar/orders/order-bits";
 import {
   confirmOrderReceipt,
@@ -87,7 +88,7 @@ import type { CustomerWalletData, ShowcaseInstallerCard } from "@/types/showcase
  * همه امکانات قبلی حفظ شده؛ هیچ داده جعلی نمایش داده نمی‌شود.
  */
 
-type CustomerPanelTab = "home" | "discover" | "posts" | "showcase" | "favorites" | "chat" | "orders-wallet" | "profile";
+type CustomerPanelTab = "home" | "discover" | "posts" | "showcase" | "favorites" | "chat" | "orders-wallet" | "wallet" | "profile";
 
 interface PanelTabItem {
   key: CustomerPanelTab;
@@ -103,6 +104,7 @@ const PANEL_TABS: readonly PanelTabItem[] = [
   { key: "favorites", label: "منتخب‌های من", icon: Bookmark },
   { key: "chat", label: "گفتگوهای من", icon: MessagesSquare },
   { key: "orders-wallet", label: "سفارش‌ها و کیف پول", icon: Wallet },
+  { key: "wallet", label: "کیف پول", icon: Wallet },
   { key: "profile", label: "پروفایل من", icon: UserRound },
 ] as const;
 
@@ -658,9 +660,14 @@ export function CustomerPanelView() {
         </section>
       ) : null}
 
+      {/* ── تب «کیف پول» — بیلد 023: کیف پول یکپارچه مشتری (BNPL + دفتر تراکنش) ── */}
+      {activeTab === "wallet" ? <CustomerWalletTab /> : null}
+
       {/* ── تب ۴: پروفایل من ── */}
       {activeTab === "profile" ? (
-        <section aria-label="پروفایل من">
+        <section aria-label="پروفایل من" className="space-y-4">
+          {/* بیلد 023 — کارت معرفی فروشگاه از کوکی nr_ref (بخش ۴.۵؛ بدون کوکی رندر نمی‌شود) */}
+          {!loading && !loadError ? <ReferralAttributionCard /> : null}
           {loading ? (
             <div
               aria-busy="true"
@@ -1298,5 +1305,48 @@ function SummaryRowInline({ label, value, valueClass }: { label: string; value: 
       <span className="font-bold text-slate-600">{label}</span>
       <span className={cn("font-extrabold text-brand-navy", valueClass)}>{value}</span>
     </p>
+  );
+}
+
+/* ═══════════════ بیلد 023 — کارت معرفی فروشگاه (بخش ۴.۵ دستور مالک) ═══════════════ */
+
+/**
+ * خواندن سمت کلاینت کوکی nr_ref (که از لینک معرف فروشگاه ست شده است).
+ * صادقانه: API کیف پول مشتری اطلاعات attribution برنمی‌گرداند و افزودن API جدید
+ * خارج از این گام است — تنها منبع در دسترس، همین کوکی است.
+ */
+function readReferralCookie(): string | null {
+  if (typeof document === "undefined") return null;
+  const match = document.cookie.match(/(?:^|;\s*)nr_ref=([^;]*)/);
+  const value = match?.[1]?.trim();
+  return value ? decodeURIComponent(value) : null;
+}
+
+/** کارت سپاس attribution — اگر کوکی nr_ref نباشد هیچ رندر نمی‌شود */
+function ReferralAttributionCard() {
+  /* خواندن یک‌باره کوکی در اولین رندر کلاینت — نمای پنل هرگز روی سرور رندر نمی‌شود */
+  const [refCode] = useState<string | null>(() => readReferralCookie());
+
+  if (!refCode) return null;
+
+  return (
+    <section
+      aria-label="معرفی از طریق فروشگاه"
+      className="rounded-3xl border border-emerald-200 bg-emerald-50 p-4 shadow-sm sm:p-5"
+    >
+      <p className="text-[12.5px] font-black leading-6 text-emerald-900">
+        🛍️ شما از طریق لینک معرف یک فروشگاه به نیروکار پیوستید — با خرید از آن فروشگاه، معرف شما کمیسیون دریافت
+        می‌کند.
+      </p>
+      <p className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-emerald-800">
+        کد معرف ثبت‌شده شما:
+        <span
+          dir="ltr"
+          className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1 font-mono text-[11.5px] font-bold text-emerald-900"
+        >
+          {refCode}
+        </span>
+      </p>
+    </section>
   );
 }

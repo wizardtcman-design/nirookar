@@ -596,8 +596,27 @@ export const PAYMENT_STATUS_BADGE_CLASS: Record<PaymentIntentStatus, string> = {
   CANCELLED: "border-slate-200 bg-slate-50 text-slate-600",
 };
 
-/** انواع دفتر تراکنش کیف پول */
-export const WALLET_LEDGER_KINDS = ["ESCROW_CREDIT", "FORFEIT_CREDIT", "WITHDRAWAL", "REFUND", "ADJUSTMENT"] as const;
+/** انواع دفتر تراکنش کیف پول — بیلد 023 با انواع تسویه/کمیسیون/معرف/BNPL توسعه یافت */
+export const WALLET_LEDGER_KINDS = [
+  "ESCROW_CREDIT",
+  "FORFEIT_CREDIT",
+  "WITHDRAWAL",
+  "REFUND",
+  "ADJUSTMENT",
+  // ── بیلد 023 — کیف پول یکپارچه + تسویه شبا + معرف + BNPL ──
+  "WITHDRAWAL_REQUEST",
+  "WITHDRAWAL_COMPLETED",
+  "WITHDRAWAL_REJECTED",
+  "ADJUSTMENT_ADMIN",
+  "REFERRAL_BONUS_PLATFORM_SHARE",
+  "REFERRAL_BONUS_SHOP_SHARE",
+  "COMMISSION_PLATFORM",
+  "COMMISSION_SHOP_REFERRAL",
+  "ESCROW_HOLD_ADD",
+  "ESCROW_REFUND",
+  "BNPL_CREDIT_ISSUED",
+  "BNPL_REPAYMENT",
+] as const;
 export type WalletLedgerKind = (typeof WALLET_LEDGER_KINDS)[number];
 
 export const WALLET_LEDGER_KIND_FA: Record<WalletLedgerKind, string> = {
@@ -606,6 +625,45 @@ export const WALLET_LEDGER_KIND_FA: Record<WalletLedgerKind, string> = {
   WITHDRAWAL: "برداشت",
   REFUND: "بازگشت وجه",
   ADJUSTMENT: "اصلاح حساب",
+  WITHDRAWAL_REQUEST: "درخواست تسویه (قفل موجودی)",
+  WITHDRAWAL_COMPLETED: "تسویه انجام شد",
+  WITHDRAWAL_REJECTED: "تسویه رد شد — برگشت مبلغ",
+  ADJUSTMENT_ADMIN: "اصلاح حساب توسط ادمین",
+  REFERRAL_BONUS_PLATFORM_SHARE: "سهم معرف پلتفرم",
+  REFERRAL_BONUS_SHOP_SHARE: "درآمد از معرفی",
+  COMMISSION_PLATFORM: "کمیسیون پلتفرم",
+  COMMISSION_SHOP_REFERRAL: "کمیسیون معرفی فروشگاه",
+  ESCROW_HOLD_ADD: "افزایش مبلغ امانی",
+  ESCROW_REFUND: "بازگشت مبلغ امانی",
+  BNPL_CREDIT_ISSUED: "اعتبار اقساطی مصوب شد",
+  BNPL_REPAYMENT: "بازپرداخت اقساط",
+};
+
+/** جهت ردیف دفتر — بیلد 023 */
+export const WALLET_LEDGER_DIRECTIONS = ["CREDIT", "DEBIT"] as const;
+export type WalletLedgerDirection = (typeof WALLET_LEDGER_DIRECTIONS)[number];
+
+/** انواعی که به موجودی کیف اضافه می‌شوند (بقیه DEBIT محسوب می‌شوند) */
+export const WALLET_LEDGER_CREDIT_KINDS: readonly WalletLedgerKind[] = [
+  "ESCROW_CREDIT",
+  "FORFEIT_CREDIT",
+  "REFUND",
+  "WITHDRAWAL_REJECTED",
+  "REFERRAL_BONUS_PLATFORM_SHARE",
+  "REFERRAL_BONUS_SHOP_SHARE",
+  "ESCROW_REFUND",
+  "BNPL_CREDIT_ISSUED",
+  "BNPL_REPAYMENT",
+];
+
+/** نقش‌های کیف پول یکپارچه — بیلد 023 */
+export const WALLET_ROLES = ["CUSTOMER", "INSTALLER", "SHOP"] as const;
+export type WalletRole = (typeof WALLET_ROLES)[number];
+
+export const WALLET_ROLE_FA: Record<WalletRole, string> = {
+  CUSTOMER: "مشتری",
+  INSTALLER: "نصاب",
+  SHOP: "فروشگاه",
 };
 
 /** انواع اعلان درون‌برنامه‌ای — بیلد 017 + بیلد 018: CHAT_MESSAGE */
@@ -633,6 +691,16 @@ export const NOTIFICATION_TYPES = [
   "PRODUCT_LOW_STOCK",
   "PRODUCT_OUT_OF_STOCK",
   "PRODUCT_STATUS_UPDATED",
+  // ── بیلد 023 — مالی: تسویه/شبا/معرف/پرداخت ──
+  "WITHDRAWAL_REQUEST_SUBMITTED",
+  "WITHDRAWAL_APPROVED",
+  "WITHDRAWAL_REJECTED",
+  "WITHDRAWAL_SENT",
+  "SHEBA_VERIFIED",
+  "SHEBA_REJECTED",
+  "REFERRAL_EARNING_ADDED",
+  "PAYMENT_FAILED",
+  "PAYMENT_SUCCESS",
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -659,6 +727,16 @@ export const NOTIFICATION_TYPE_FA: Record<NotificationType, { emoji: string; tit
   CANCELLED_BY_INSTALLER: { emoji: "🚫", title: "لغو سفارش توسط نصاب" },
   ESCROW_REFUNDED: { emoji: "↩️", title: "بازگشت مبلغ امانی" },
   CHAT_MESSAGE: { emoji: "💬", title: "پیام جدید در گفتگو" },
+  // ── بیلد 023 — مالی ──
+  WITHDRAWAL_REQUEST_SUBMITTED: { emoji: "💳", title: "درخواست تسویه جدید" },
+  WITHDRAWAL_APPROVED: { emoji: "✅", title: "درخواست تسویه تأیید شد" },
+  WITHDRAWAL_REJECTED: { emoji: "❌", title: "درخواست تسویه رد شد" },
+  WITHDRAWAL_SENT: { emoji: "🏦", title: "مبلغ تسویه به بانک ارسال شد" },
+  SHEBA_VERIFIED: { emoji: "✔️", title: "شماره شبا تأیید شد" },
+  SHEBA_REJECTED: { emoji: "⚠️", title: "شماره شبا تأیید نشد" },
+  REFERRAL_EARNING_ADDED: { emoji: "🎁", title: "درآمد جدید از معرفی" },
+  PAYMENT_FAILED: { emoji: "⚠️", title: "پرداخت ناموفق بود" },
+  PAYMENT_SUCCESS: { emoji: "🎉", title: "پرداخت موفق" },
 };
 
 /**
@@ -707,8 +785,8 @@ export const PHOTOS_BEFORE_REQUIRED_FA =
 export const PHOTOS_AFTER_REQUIRED_FA =
   "بدون عکس «پایان کار» نمی‌توانید سفارش را به «تحویل‌شده» ببرید — ابتدا حداقل تعداد عکس لازم را بارگذاری کنید.";
 
-/** برچسب رزرو صادقانه کیف پول — دکمه تسویه شبا (بیلد 019) */
-export const WALLET_PAYOUT_LOCKED_FA = "🚧 تسویه به شبا در بیلد 019 فعال می‌شود";
+/** برچسب تسویه شبا — از بیلد 023 فعال (بیلد 019 رزرو صادقانه بود) */
+export const WALLET_PAYOUT_LOCKED_FA = "💳 تسویه به شبا فعال است — با تأیید ادمین";
 
 /** محدودیت حداکثر عکس قبل/بعد هر سفارش (سقف ثبت؛ حداقل از تنظیمات) */
 export const ORDER_PHOTOS_MAX = 5;
