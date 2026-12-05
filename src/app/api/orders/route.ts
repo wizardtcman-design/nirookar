@@ -49,6 +49,8 @@ interface CreateOrderBody {
   photoVisit?: { description?: string; photos?: string[]; videoUrl?: string | null };
   inPersonVisit?: { address?: string; timeWindow?: string; description?: string };
   bnplRequested?: boolean;
+  /** بیلد 016 — سفارش از طریق لینک/پروفایل فروشگاه خاص (اولویت ۲ ساعته) */
+  referringShopId?: string | null;
 }
 
 export async function POST(request: Request) {
@@ -108,6 +110,35 @@ export async function POST(request: Request) {
   if (method === "CALCULATOR" && !installerId) {
     return NextResponse.json({ ok: false, error: "برای ثبت سفارش با ماشین‌حساب، ابتدا نصاب را از ویترین انتخاب کنید." }, { status: 400 });
   }
+
+  /* ── بیلد 016 — قانون ۲ ساعته اولویت فروشگاه ──
+     منبع فروشگاه معرف: صریح از بدنه (لینک فروشگاه) یا خودکار از اتصال APPROVED
+     نصاب منتخب. اگر پنجره اولویت فعال باشد، سفارش SHOP_EXCLUSIVE می‌شود و تا
+     پایان پنجره فقط نصاب‌های منتخب همان فروشگاه می‌بینند/قبول می‌کنند. */
+  let referringShopId: string | null = null;
+  const explicitShopId = String(body.referringShopId ?? "").trim();
+  if (explicitShopId) {
+    const shopProfile = await db.shopProfile.findUnique({
+      where: { userId: explicitShopId },
+      select: { userId: true, shopName: true, status: true },
+    });
+    if (!shopProfile || shopProfile.status !== "ACTIVE") {
+      return NextResponse.json({ ok: false, error: "فروشگاه معرف یافت نشد یا فعال نیست." }, { status: 400 });
+    }
+    referringShopId = shopProfile.userId;
+  } else if (installerId) {
+    const affiliated = await db.affiliationRequest.findFirst({
+      where: { installerId, status: "APPROVED" },
+      select: { shopProfile: { select: { userId: true } } },
+      orderBy: { createdAt: "desc" },
+    });
+    referringShopId = affiliated?.shopProfile.userId ?? null;
+  }
+  const priorityMinutes = settings.orderPriority.shopPriorityMinutes;
+  const priorityStatus = referringShopId ? "SHOP_EXCLUSIVE" : "ALL";
+  const shopPriorityUntil = referringShopId
+    ? new Date(Date.now() + priorityMinutes * 60_000)
+    : null;
 
   /* ── ساخت payload و مبالغ به‌ازای هر روش — فقط روی سرور ── */
   let pricingPayloadJson: string;
@@ -206,6 +237,9 @@ export async function POST(request: Request) {
       orderNumber,
       customerId: session.id,
       installerId,
+      referringShopId,
+      shopPriorityUntil,
+      priorityStatus,
       tradeCode,
       pricingMethod: method,
       pricingPayload: pricingPayloadJson,
@@ -221,10 +255,14 @@ export async function POST(request: Request) {
     orderId: order.id,
     fromStatus: null,
     toStatus: "AWAITING_INSTALLER",
+    eventType: "CREATED",
     actorId: session.id,
     actorName: session.displayName,
     actorRole: session.role,
-    note: "سفارش ثبت شد و در کارتابل نصاب قرار گرفت",
+    note: referringShopId
+      ? `سفارش ثبت شد — ${priorityMinutes.toLocaleString("fa-IR")} دقیقه اول فقط برای نصاب‌های منتخب فروشگاه معرف`
+      : "سفارش ثبت شد و در کارتابل نصاب قرار گرفت",
+    metadata: JSON.stringify({ referringShopId, priorityStatus, priorityMinutes }),
   });
 
   await writeAudit({

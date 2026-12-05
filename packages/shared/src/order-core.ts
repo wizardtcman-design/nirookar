@@ -218,15 +218,15 @@ export function installmentAmount(total: number, installments: number): number {
 
 /* ─────────── رزرو صادقانه بیلدهای بعد ─────────── */
 
-/** قفل آدرس مشتری در پنل نصاب — تا پرداخت امانی (بیلد 016) */
+/** قفل آدرس مشتری در پنل نصاب — تا پرداخت امانی (بیلد 017) */
 export const ESCROW_LOCK_ADDRESS_FA = "🔒 آدرس پس از پرداخت امانی باز می‌شود";
 
-/** قفل شماره تماس مشتری در پنل نصاب — تا پرداخت امانی (بیلد 016) */
+/** قفل شماره تماس مشتری در پنل نصاب — تا پرداخت امانی (بیلد 017) */
 export const ESCROW_LOCK_PHONE_FA = "🔒 شماره تماس پس از پرداخت امانی باز می‌شود";
 
 /** یادداشت صادقانه projections کارتابل نصاب */
 export const ORDER_016_PROJECTION_FA =
-  "قانون ۲ ساعته، پیشنهاد قیمت جایگزین و تقویم کاری — بیلد 016";
+  "پرداخت امانی و عکس قبل/بعد — بیلد 017 (طبق نقشه راه مالک)";
 
 /**
  * پیام هشدار پیش از ثبت سفارش بازدید حضوری (عیناً طبق دستور مالک — بیلد 015).
@@ -243,7 +243,7 @@ export function inPersonDepositNotice(depositAmount: number, split: { platform: 
 
 /** پیام جای‌نگهدار صادقانه بخش‌های ساخته‌نشده در جزئیات سفارش */
 export const ORDER_PAYMENT_PENDING_FA =
-  "پرداخت امانی و پرداخت مبلغ سفارش در بیلد 016 فعال می‌شود — فعلاً فقط ثبت و پذیرش سفارش انجام می‌شود.";
+  "پرداخت امانی و پرداخت مبلغ سفارش در بیلد 017 فعال می‌شود — فعلاً ثبت سفارش، پیشنهاد قیمت و پذیرش انجام می‌شود.";
 
 /* ─────────── تایم‌لاین وضعیت ─────────── */
 
@@ -268,3 +268,206 @@ export const ORDER_STATUS_TIMELINE_EMOJI: Record<OrderStatus, string> = {
   COMPLETED: "✅",
   CANCELLED: "⛔",
 };
+
+/* ═══════════ بیلد 016 — قانون ۲ ساعته اولویت فروشگاه ═══════════ */
+
+/** وضعیت اولویت سفارش — ALL بدون فروشگاه معرف / SHOP_EXCLUSIVE داخل پنجره / CITY_WIDE آزادشده */
+export const ORDER_PRIORITY_STATUSES = ["ALL", "SHOP_EXCLUSIVE", "CITY_WIDE"] as const;
+
+export type OrderPriorityStatus = (typeof ORDER_PRIORITY_STATUSES)[number];
+
+export const ORDER_PRIORITY_FA: Record<OrderPriorityStatus, string> = {
+  ALL: "بدون اولویت فروشگاه",
+  SHOP_EXCLUSIVE: "اولویت فروشگاه",
+  CITY_WIDE: "آزادشده برای شهر",
+};
+
+/** برچسب Badge کارت نصاب — اولویت فعال فیروزه‌ای / آزادشده سبز */
+export const ORDER_PRIORITY_BADGE_CLASS: Record<OrderPriorityStatus, string> = {
+  ALL: "hidden",
+  SHOP_EXCLUSIVE: "border-teal-200 bg-teal-50 text-teal-700",
+  CITY_WIDE: "border-emerald-200 bg-emerald-50 text-emerald-700",
+};
+
+/**
+ * محاسبه وضعیت اولویت لحظه‌ای سفارش (computed at read — بدون cron):
+ * اگر داخل پنجره ۲ ساعته است SHOP_EXCLUSIVE، اگر پنجره گذشته CITY_WIDE؛
+ * سفارش بدون فروشگاه معرف همیشه ALL است.
+ */
+export function computePriorityStatus(
+  referringShopId: string | null,
+  shopPriorityUntil: Date | string | null,
+  now: Date = new Date(),
+): OrderPriorityStatus {
+  if (!referringShopId) return "ALL";
+  if (!shopPriorityUntil) return "CITY_WIDE";
+  const until = typeof shopPriorityUntil === "string" ? new Date(shopPriorityUntil) : shopPriorityUntil;
+  return now.getTime() < until.getTime() ? "SHOP_EXCLUSIVE" : "CITY_WIDE";
+}
+
+/** دقیقه باقیمانده پنجره اولویت فروشگاه — منفی یعنی پنجره گذشته */
+export function priorityMinutesLeft(shopPriorityUntil: Date | string | null, now: Date = new Date()): number {
+  if (!shopPriorityUntil) return 0;
+  const until = typeof shopPriorityUntil === "string" ? new Date(shopPriorityUntil) : shopPriorityUntil;
+  return Math.ceil((until.getTime() - now.getTime()) / 60_000);
+}
+
+/** برچسب باقیمانده پنجره ۲ ساعته — «تا ۴۵ دقیقه دیگر» / «پنجره به پایان رسیده» */
+export function priorityTimeLeftFA(shopPriorityUntil: Date | string | null, now: Date = new Date()): string {
+  const minutes = priorityMinutesLeft(shopPriorityUntil, now);
+  if (minutes <= 0) return "پنجره به پایان رسیده";
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours > 0 && rest > 0) {
+    return `تا ${hours.toLocaleString("fa-IR")} ساعت و ${rest.toLocaleString("fa-IR")} دقیقه دیگر`;
+  }
+  if (hours > 0) return `تا ${hours.toLocaleString("fa-IR")} ساعت دیگر`;
+  return `تا ${minutes.toLocaleString("fa-IR")} دقیقه دیگر`;
+}
+
+/* ═══════════ بیلد 016 — پیشنهاد قیمت جایگزین (Counter-Offer) ═══════════ */
+
+export const PRICE_PROPOSAL_STATUSES = ["PENDING", "ACCEPTED", "REJECTED", "EXPIRED", "WITHDRAWN"] as const;
+
+export type PriceProposalStatus = (typeof PRICE_PROPOSAL_STATUSES)[number];
+
+export const PRICE_PROPOSAL_STATUS_FA: Record<PriceProposalStatus, string> = {
+  PENDING: "در انتظار انتخاب مشتری",
+  ACCEPTED: "پذیرفته‌شده",
+  REJECTED: "رد‌شده",
+  EXPIRED: "منقضی‌شده",
+  WITHDRAWN: "پس‌گرفته‌شده",
+};
+
+/** رنگ Badge وضعیت پیشنهاد — کلاس‌های Tailwind؛ بدون آبی/ایندگو */
+export const PRICE_PROPOSAL_STATUS_BADGE_CLASS: Record<PriceProposalStatus, string> = {
+  PENDING: "border-amber-200 bg-amber-50 text-amber-700",
+  ACCEPTED: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  REJECTED: "border-rose-200 bg-rose-50 text-rose-700",
+  EXPIRED: "border-slate-200 bg-slate-50 text-slate-500",
+  WITHDRAWN: "border-slate-200 bg-slate-50 text-slate-500",
+};
+
+/** وضعیت سفارش پس از پذیرش پیشنهاد — مشتری انتخاب کرد؛ پرداخت امانی بیلد 017 */
+export const PROPOSAL_ACCEPT_NEXT_STEP_FA =
+  "مرحله بعد: پرداخت امانی (بیلد 017 — به‌زودی)";
+
+/* ═══════════ بیلد 016 — تقویم ظرفیت و شیفت‌ها ═══════════ */
+
+export const AVAILABILITY_SLOT_STATUSES = ["AVAILABLE", "BOOKED", "BLOCKED"] as const;
+
+export type AvailabilitySlotStatus = (typeof AVAILABILITY_SLOT_STATUSES)[number];
+
+export const AVAILABILITY_SLOT_STATUS_FA: Record<AvailabilitySlotStatus, string> = {
+  AVAILABLE: "آزاد",
+  BOOKED: "رزروشده",
+  BLOCKED: "مسدود",
+};
+
+/** رنگ Badge وضعیت شیفت */
+export const AVAILABILITY_SLOT_STATUS_BADGE_CLASS: Record<AvailabilitySlotStatus, string> = {
+  AVAILABLE: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  BOOKED: "border-teal-200 bg-teal-50 text-teal-700",
+  BLOCKED: "border-slate-200 bg-slate-100 text-slate-500",
+};
+
+/**
+ * برچسب فارسی روز هفته از تاریخ میلادی YYYY-MM-DD — بدون هاردکد تقویم
+ * (Intl با تقویم فارسی). نام روز برای «شنبه تا جمعه» و نمایش شیفت‌ها.
+ */
+export function slotDateWeekdayFA(dateIso: string): string {
+  const date = new Date(`${dateIso.slice(0, 10)}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("fa-IR", { weekday: "long" }).format(date);
+}
+
+/** برچسب فارسی تاریخ شمسی از تاریخ YYYY-MM-DD — «۱۲ آبان» */
+export function slotDateJalaliFA(dateIso: string): string {
+  const date = new Date(`${dateIso.slice(0, 10)}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("fa-IR", { day: "numeric", month: "long" }).format(date);
+}
+
+/** برچسب کامل شیفت برای کارت‌ها — «📅 شنبه ۱۲ آبان — صبح ۸ تا ۱۲» */
+export function slotLabelFA(dateIso: string, startTime: string, endTime: string): string {
+  return `${slotDateWeekdayFA(dateIso)} ${slotDateJalaliFA(dateIso)} — ساعت ${toFaDigits(startTime)} تا ${toFaDigits(endTime)}`;
+}
+
+/** تبدیل ارقام انگلیسی ساعت به فارسی — «08:30» → «۰۸:۳۰» */
+function toFaDigits(value: string): string {
+  return value.replace(/[0-9]/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
+}
+
+/** تاریخ امروز با فرمت YYYY-MM-DD در ساعت محلی سرور */
+export function todayDateIso(now: Date = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+/** تاریخ +n روز آینده با فرمت YYYY-MM-DD */
+export function addDaysIso(days: number, now: Date = new Date()): string {
+  const date = new Date(now.getTime() + days * 86_400_000);
+  return todayDateIso(date);
+}
+
+/** فرمت HH:mm دو رقمی */
+export function hhmm(hours: number, minutes: number): string {
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
+/**
+ * پیش‌فرض‌های سریع شیفت (دستور مالک): «صبح (۸-۱۲)»، «عصر (۱۴-۱۸)»، «شب (۱۹-۲۲)».
+ * ساخت شیفت با یک کلیک — برچسب‌ها نمایشی‌اند و ساعت‌های واقعی را تعیین می‌کنند.
+ */
+export const SLOT_QUICK_PRESETS: readonly { key: string; label: string; emoji: string; start: string; end: string }[] = [
+  { key: "morning", label: "صبح", emoji: "🌅", start: "08:00", end: "12:00" },
+  { key: "afternoon", label: "عصر", emoji: "🌤️", start: "14:00", end: "18:00" },
+  { key: "night", label: "شب", emoji: "🌙", start: "19:00", end: "22:00" },
+];
+
+/* ═══════════ بیلد 016 — رویدادهای تایم‌لاین ═══════════ */
+
+/** انواع رویداد OrderEvent — Append-Only */
+export const ORDER_EVENT_TYPES = [
+  "CREATED",
+  "STATUS_CHANGED",
+  "PROPOSAL_SUBMITTED",
+  "PROPOSAL_ACCEPTED",
+  "PROPOSAL_REJECTED",
+  "PROPOSAL_WITHDRAWN",
+  "INSTALLER_ACCEPTED",
+  "PRIORITY_EXPIRED",
+  "SLOT_ASSIGNED",
+  "CANCELLED",
+] as const;
+
+export type OrderEventType = (typeof ORDER_EVENT_TYPES)[number];
+
+/** ایموجی و برچسب فارسی رویدادهای تایم‌لاین زنده مشتری */
+export const ORDER_EVENT_FA: Record<OrderEventType, { emoji: string; label: string }> = {
+  CREATED: { emoji: "📝", label: "سفارش ثبت شد" },
+  STATUS_CHANGED: { emoji: "ℹ️", label: "بروزرسانی وضعیت" },
+  PROPOSAL_SUBMITTED: { emoji: "📬", label: "پیشنهاد قیمت دریافت شد" },
+  PROPOSAL_ACCEPTED: { emoji: "✅", label: "پیشنهاد پذیرفته شد" },
+  PROPOSAL_REJECTED: { emoji: "🚫", label: "پیشنهاد رد شد" },
+  PROPOSAL_WITHDRAWN: { emoji: "↩️", label: "پیشنهاد پس گرفته شد" },
+  INSTALLER_ACCEPTED: { emoji: "🤝", label: "نصاب انتخاب شد" },
+  PRIORITY_EXPIRED: { emoji: "🌐", label: "اولویت فروشگاه به پایان رسید" },
+  SLOT_ASSIGNED: { emoji: "📅", label: "زمان‌بندی ثبت شد" },
+  CANCELLED: { emoji: "⛔", label: "سفارش لغو شد" },
+};
+
+/** خط راهنمای ۲ ساعته پنل مشتری — نام فروشگاه پویا از تنظیمات/دیتای سفارش */
+export function shopPriorityCustomerHintFA(shopName: string | null, minutes: number): string {
+  const shopLabel = shopName ? `«${shopName}»` : "فروشگاه مرتبط";
+  return (
+    `اگر سفارش شما به ${shopLabel} مرتبط است، ${minutes.toLocaleString("fa-IR")} دقیقه اول فقط به نصاب‌های آن فروشگاه ارسال می‌شود. ` +
+    `اگر تا پایان این پنجره قبول نکردند، برای همه نصاب‌های شهر باز می‌شود.`
+  );
+}
+
+/** پیام هشدار نصاب بدون شیفت آزاد */
+export const NO_SLOT_WARNING_FA =
+  "برای قبول سفارش، حداقل یک شیفت آزاد در تقویم ظرفیت داشته باشید — ابتدا از تب «تقویم ظرفیت» شیفت تعریف کنید.";

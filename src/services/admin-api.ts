@@ -50,12 +50,65 @@ export interface AdminOverview {
     ordersAccepted: number;
     ordersCompleted: number;
     ordersCancelled: number;
+    /** بیلد 016 — قانون ۲ ساعته و پیشنهاد قیمت */
+    ordersPriorityActive: number;
+    ordersPriorityReleased24h: number;
+    proposalsLast24h: number;
   };
   recentAudit: AuditEntryView[];
 }
 
 export function fetchAdminOverview(): Promise<AdminOverview> {
   return getJson<AdminOverview>("/api/admin/overview");
+}
+
+/* ── بیلد 016 — گزارش‌های زنده + تقویم ظرفیت ادمین ── */
+export interface AdminBuild016Reports {
+  reports: {
+    proposalsLast24h: number;
+    acceptedProposalsLast24h: number;
+    averageProposalByTrade: { tradeCode: string; averageAmount: number; count: number }[];
+    priority: { activeShopPriority: number; releasedTotal: number; releasedLast24h: number };
+    availability: { activeInstallers: number; withSlotsThisWeek: number; withoutSlotsThisWeek: number };
+    ordersTotal: number;
+    generatedAt: string;
+  };
+}
+
+export function fetchBuild016Reports(): Promise<AdminBuild016Reports> {
+  return getJson<AdminBuild016Reports>("/api/admin/reports");
+}
+
+export interface AdminAvailabilityOverview {
+  stats: {
+    activeInstallers: number;
+    withSlotsThisWeek: number;
+    withoutSlotsThisWeek: number;
+    withoutSlotsNames: string[];
+  };
+}
+
+export interface AdminAvailabilitySlot {
+  id: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  status: string;
+  orderNumber: string | null;
+  note: string | null;
+}
+
+export interface AdminInstallerCalendar {
+  installer: { id: string; displayName: string; fullName: string; mainTrade: string | null; city: string; status: string };
+  slots: AdminAvailabilitySlot[];
+}
+
+export function fetchAdminAvailabilityOverview(): Promise<AdminAvailabilityOverview> {
+  return getJson<AdminAvailabilityOverview>("/api/admin/availability");
+}
+
+export function fetchAdminInstallerCalendar(installerUserId: string): Promise<AdminInstallerCalendar> {
+  return getJson<AdminInstallerCalendar>(`/api/admin/availability?installerId=${encodeURIComponent(installerUserId)}`);
 }
 
 /* ── کاربران ── */

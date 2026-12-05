@@ -2,6 +2,7 @@
 
 import {
   BadgeCheck,
+  CalendarDays,
   CircleCheck,
   ClipboardList,
   FileCheck2,
@@ -47,6 +48,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { navigateToView } from "@/lib/navigation";
 import { installerApi, type PortfolioItemData } from "@/services/installer-api";
 import { InstallerOrdersTab } from "@/components/nirookar/orders/installer-orders-tab";
+import { InstallerCalendarTab } from "@/components/nirookar/orders/installer-calendar-tab";
 import { authRepository } from "@/services";
 import type { InstallerOwnProfile } from "@/types/auth";
 import { cn } from "@/lib/utils";
@@ -69,12 +71,13 @@ interface FormErrors {
   [key: string]: string | undefined;
 }
 
-type InstallerPanelTab = "profile" | "portfolio" | "shop" | "orders" | "wallet";
+type InstallerPanelTab = "profile" | "portfolio" | "shop" | "calendar" | "orders" | "wallet";
 
 const PANEL_TABS: readonly { key: InstallerPanelTab; label: string; icon: LucideIcon }[] = [
   { key: "profile", label: "پروفایل من", icon: HardHat },
   { key: "portfolio", label: "نمونه‌کارهای من", icon: ImageUp },
   { key: "shop", label: "فروشگاه وابسته", icon: Store },
+  { key: "calendar", label: "تقویم ظرفیت", icon: CalendarDays },
   { key: "orders", label: "درخواست‌های مشتری", icon: ClipboardList },
   { key: "wallet", label: "کیف پول و تسویه", icon: ScrollText },
 ];
@@ -156,6 +159,8 @@ export function InstallerPanelView() {
       {activeTab === "portfolio" ? <PortfolioTab /> : null}
 
       {activeTab === "shop" ? <ShopTab /> : null}
+
+      {activeTab === "calendar" ? <InstallerCalendarTab /> : null}
 
       {activeTab === "orders" ? (
         <div className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">

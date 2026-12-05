@@ -51,9 +51,11 @@ interface AdminOrdersFilters {
   pricingMethod: OrderPricingMethod | "";
   from: string;
   to: string;
+  /** بیلد 016 — اولویت فروشگاه: در پنجره / آزاد شده / بدون معرف */
+  priorityStatus: "SHOP_EXCLUSIVE" | "CITY_WIDE" | "ALL" | "";
 }
 
-const EMPTY_FILTERS: AdminOrdersFilters = { status: "", tradeCode: "", pricingMethod: "", from: "", to: "" };
+const EMPTY_FILTERS: AdminOrdersFilters = { status: "", tradeCode: "", pricingMethod: "", from: "", to: "", priorityStatus: "" };
 
 const COUNT_LABEL_FA: Record<string, string> = {
   AWAITING_INSTALLER: "در انتظار پذیرش",
@@ -88,6 +90,7 @@ export function OrdersSection() {
         pricingMethod: current.pricingMethod,
         from: current.from,
         to: current.to,
+        priorityStatus: current.priorityStatus,
       });
       setOrders(result.orders);
       setCounts(result.counts);
@@ -146,7 +149,7 @@ export function OrdersSection() {
           <Filter className="size-4 text-brand-teal" aria-hidden="true" />
           <h2 className="text-sm font-extrabold text-brand-navy">فیلتر سفارش‌ها</h2>
         </div>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
           <div>
             <label htmlFor="f-status" className="text-[11.5px] font-bold text-slate-500">وضعیت</label>
             <select
@@ -209,6 +212,20 @@ export function OrdersSection() {
               className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-[12.5px] outline-none focus:border-brand-teal"
             />
           </div>
+          <div>
+            <label htmlFor="f-priority" className="text-[11.5px] font-bold text-slate-500">اولویت فروشگاه</label>
+            <select
+              id="f-priority"
+              value={filters.priorityStatus}
+              onChange={(event) => setFilters((previous) => ({ ...previous, priorityStatus: event.target.value as AdminOrdersFilters["priorityStatus"] }))}
+              className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-[12.5px] outline-none focus:border-brand-teal"
+            >
+              <option value="">همه</option>
+              <option value="SHOP_EXCLUSIVE">در اولویت فروشگاه</option>
+              <option value="CITY_WIDE">آزاد شده</option>
+              <option value="ALL">بدون فروشگاه معرف</option>
+            </select>
+          </div>
         </div>
         <div className="mt-3 flex items-center gap-2">
           <Button
@@ -270,6 +287,7 @@ export function OrdersSection() {
                   <TableHead>روش</TableHead>
                   <TableHead>مبلغ</TableHead>
                   <TableHead>وضعیت</TableHead>
+                  <TableHead>اولویت</TableHead>
                   <TableHead>تاریخ ثبت</TableHead>
                   <TableHead className="sr-only">جزئیات</TableHead>
                 </TableRow>
@@ -287,6 +305,20 @@ export function OrdersSection() {
                       {order.bnplRequested ? <span className="mr-1">💳</span> : null}
                     </TableCell>
                     <TableCell><OrderStatusBadge status={order.status} /></TableCell>
+                    <TableCell>
+                      {order.priorityStatus === "SHOP_EXCLUSIVE" ? (
+                        <span className="inline-flex items-center rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[10.5px] font-extrabold text-teal-700">
+                          🎯 اولویت فروشگاه
+                        </span>
+                      ) : order.priorityStatus === "CITY_WIDE" ? (
+                        <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10.5px] font-extrabold text-emerald-700">
+                          🌐 آزادشده
+                        </span>
+                      ) : (
+                        <span className="text-xs text-slate-400">—</span>
+                      )}
+                      {order.referredShopName ? <p className="mt-1 text-[10px] text-slate-400">🏪 {order.referredShopName}</p> : null}
+                    </TableCell>
                     <TableCell className="whitespace-nowrap text-xs text-slate-500">{formatJalaliDateTime(order.createdAt)}</TableCell>
                     <TableCell>
                       <Button
@@ -333,6 +365,16 @@ export function OrdersSection() {
                 <OrderStatusBadge status={detail.status} />
                 <OrderMethodBadge method={detail.pricingMethod} />
                 {detail.bnplRequested ? <OrderBnplChip /> : null}
+                {detail.priorityStatus === "SHOP_EXCLUSIVE" ? (
+                  <span className="inline-flex items-center rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-extrabold text-teal-700">
+                    🎯 اولویت فروشگاه{detail.priorityTimeLeft ? ` — ${detail.priorityTimeLeft}` : ""}
+                  </span>
+                ) : null}
+                {detail.priorityStatus === "CITY_WIDE" && detail.referredShopName ? (
+                  <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold text-emerald-700">
+                    🌐 آزادشده برای شهر
+                  </span>
+                ) : null}
               </div>
 
               <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-brand-slate-light/40 p-3.5 text-[12.5px]">
@@ -350,6 +392,18 @@ export function OrdersSection() {
                 <span className="text-left font-extrabold text-brand-navy">{detail.installerName ?? "در انتظار پذیرش"}</span>
                 <span className="font-bold text-slate-600">شغل</span>
                 <span className="text-left font-extrabold text-brand-navy">{detail.tradeLabel}</span>
+                {detail.referredShopName ? (
+                  <>
+                    <span className="font-bold text-slate-600">فروشگاه معرف</span>
+                    <span className="text-left font-extrabold text-teal-700">🏪 {detail.referredShopName}</span>
+                  </>
+                ) : null}
+                {detail.scheduledSlotLabel ? (
+                  <>
+                    <span className="font-bold text-slate-600">شیفت رزروشده</span>
+                    <span className="text-left font-extrabold text-brand-navy">📅 {detail.scheduledSlotLabel}</span>
+                  </>
+                ) : null}
                 {detail.estimatedAmount != null ? (
                   <>
                     <span className="font-bold text-slate-600">مبلغ تخمینی</span>

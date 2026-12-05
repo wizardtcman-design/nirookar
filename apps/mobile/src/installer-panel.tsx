@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState, type ComponentProps, type Re
 
 import { AppTextField, ConnectionBanner, HonestNotice, PrimaryButton, SegmentedTabs, SkeletonList, StatusChip, type ProfileStatus } from "./ui";
 import { InstallerOrdersInbox } from "./orders-inbox";
+import { AvailabilityCalendarTab } from "./availability-calendar";
 import { COLORS, RADII, SPACING } from "./theme";
 import { tradeLabels } from "./use-auth-form";
 import { compressImageTo200KB } from "./image-compressor";
@@ -27,19 +28,21 @@ import { TRUST_SCORE_FA, type TrustScoreKey } from "@shared/rating";
  *  ۲) نمونه‌کارهای من — GET/POST/DELETE /api/installer/portfolio واقعی
  *     (فشرده‌ساز تضمینی ۲۰۰KB سمت کلاینت پیش از ارسال)
  *  ۳) فروشگاه وابسته — GET/POST /api/installer/affiliation واقعی
- *  ۴) درخواست‌های مشتری — کارتابل پایه سفارش (بیلد ۰۱۵): سه تب با API واقعی
- *     + پذیرش/رد سفارش؛ قانون ۲ ساعته و پیشنهاد قیمت جایگزین — بیلد ۰۱۶
- *  ۵) کیف پول و تسویه — صادقانه: 🚧 در گام ۹ (کیف پول دفتری) فعال می‌شود
+ *  ۴) تقویم ظرفیت — بیلد ۰۱۶: مدیریت شیفت‌های آزاد (سریع صبح/عصر/شب + دلخواه)
+ *  ۵) درخواست‌های مشتری — کارتابل (بیلد ۰۱۶): قانون ۲ ساعته + پیشنهاد قیمت +
+ *     پذیرش با شیفت الزامی + پس گرفتن پیشنهاد
+ *  ۶) کیف پول و تسویه — صادقانه: 🚧 در گام ۹ (کیف پول دفتری) فعال می‌شود
  */
 
 type IoniconName = ComponentProps<typeof Ionicons>["name"];
 
-type InstallerPanelTab = "profile" | "portfolio" | "shop" | "orders" | "wallet";
+type InstallerPanelTab = "profile" | "portfolio" | "shop" | "calendar" | "orders" | "wallet";
 
 const INSTALLER_TABS: readonly { key: InstallerPanelTab; label: string; icon: IoniconName }[] = [
   { key: "profile", label: "پروفایل من", icon: "person-outline" },
   { key: "portfolio", label: "نمونه‌کارهای من", icon: "images-outline" },
   { key: "shop", label: "فروشگاه وابسته", icon: "storefront-outline" },
+  { key: "calendar", label: "تقویم ظرفیت", icon: "calendar-outline" },
   { key: "orders", label: "درخواست‌های مشتری", icon: "receipt-outline" },
   { key: "wallet", label: "کیف پول و تسویه", icon: "wallet-outline" },
 ] as const;
@@ -66,6 +69,7 @@ export function InstallerDashboard({ user, docStatus, documentsCard }: Installer
       {activeTab === "profile" ? <ProfileTab user={user} docStatus={docStatus} documentsCard={documentsCard} /> : null}
       {activeTab === "portfolio" ? <PortfolioTab /> : null}
       {activeTab === "shop" ? <ShopTab /> : null}
+      {activeTab === "calendar" ? <AvailabilityCalendarTab /> : null}
       {activeTab === "orders" ? <InstallerOrdersInbox /> : null}
       {activeTab === "wallet" ? (
         <View style={styles.placeholderCard}>

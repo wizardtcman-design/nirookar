@@ -1,6 +1,6 @@
 "use client";
 
-import { ClipboardList, HardHat, Inbox, PackageCheck, Store, UsersRound, XCircle } from "lucide-react";
+import { CalendarCheck2, ClipboardList, HardHat, Inbox, Mailbox, PackageCheck, Store, Timer, UsersRound, XCircle, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { toPersianDigits } from "@shared/installer-catalog";
@@ -97,7 +97,7 @@ export function OverviewSection() {
           <h2 className="text-sm font-extrabold text-brand-navy">وضعیت سفارش‌ها (موتور سفارش بیلد 015)</h2>
           <LiveBadge />
         </div>
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
           <div className="rounded-xl border border-amber-200/80 bg-amber-50/60 p-4">
             <p className="flex items-center gap-2 text-xl font-black text-brand-navy">
               <Inbox className="size-4.5 text-amber-600" aria-hidden="true" />
@@ -125,6 +125,28 @@ export function OverviewSection() {
               {toPersianDigits(stats.ordersCancelled)}
             </p>
             <p className="mt-1 text-[11px] leading-5 text-slate-500">لغو شده (CANCELLED)</p>
+          </div>
+          {/* بیلد 016 — قانون ۲ ساعته اولویت فروشگاه و پیشنهاد قیمت */}
+          <div className="rounded-xl border border-teal-200/80 bg-teal-50/60 p-4">
+            <p className="flex items-center gap-2 text-xl font-black text-brand-navy">
+              <Timer className="size-4.5 text-teal-600" aria-hidden="true" />
+              {toPersianDigits(stats.ordersPriorityActive)}
+            </p>
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">سفارش در اولویت فروشگاه (پنجره ۲ ساعته)</p>
+          </div>
+          <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/60 p-4">
+            <p className="flex items-center gap-2 text-xl font-black text-brand-navy">
+              <Zap className="size-4.5 text-emerald-600" aria-hidden="true" />
+              {toPersianDigits(stats.ordersPriorityReleased24h)}
+            </p>
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">آزادشده از اولویت فروشگاه (۲۴ ساعت اخیر)</p>
+          </div>
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4">
+            <p className="flex items-center gap-2 text-xl font-black text-brand-navy">
+              <Mailbox className="size-4.5 text-slate-500" aria-hidden="true" />
+              {toPersianDigits(stats.proposalsLast24h)}
+            </p>
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">پیشنهاد قیمت ارسالی (۲۴ ساعت اخیر)</p>
           </div>
         </div>
       </section>

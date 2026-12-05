@@ -52,6 +52,10 @@ export async function GET() {
         },
       },
       bnpl: settings.bnpl,
+      // بیلد 016 — قانون ۲ ساعته + پیشنهاد قیمت + تقویم ظرفیت (پویا از پنل ادمین)
+      orderPriority: settings.orderPriority,
+      proposal: settings.proposal,
+      availability: settings.availability,
     },
   });
 }

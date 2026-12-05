@@ -462,6 +462,105 @@ export function SettingsSection({ role }: { role: AdminRole }) {
         />
       </SettingsCard>
 
+      {/* ── بیلد 016 — قانون ۲ ساعته اولویت فروشگاه ── */}
+      <SettingsCard title="سفارش و اولویت فروشگاه (قانون ۲ ساعته — بیلد 016)" live>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <NumberField
+            id="shop-priority-minutes"
+            label="پنجره اولویت فروشگاه (دقیقه)"
+            value={settings.orderPriority.shopPriorityMinutes}
+            range={PLATFORM_SETTINGS_LIMITS.shopPriorityMinutes}
+            disabled={!canManage}
+            onChange={(value) => patch({ orderPriority: { ...settings.orderPriority, shopPriorityMinutes: value } })}
+          />
+          <ToggleRow
+            id="customer-override-priority"
+            label="مشتری بتواند در پنجره اولویت، پیشنهاد نصاب غیروابسته را هم بپذیرد"
+            checked={settings.orderPriority.customerCanOverridePriority}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patch({ orderPriority: { ...settings.orderPriority, customerCanOverridePriority: checked } })}
+          />
+        </div>
+        <p className="mt-3 rounded-xl bg-slate-50 p-3 text-[11px] leading-5 text-slate-500">
+          اگر سفارش مشتری از طریق فروشگاه معرفی ثبت شود، در این پنجره فقط نصاب‌های منتخب همان فروشگاه آن را می‌بینند و می‌پذیرند؛
+          پس از پایان پنجره، سفارش خودکار برای همه نصاب‌های شهر آزاد می‌شود (رویداد PRIORITY_EXPIRED در تایم‌لاین ثبت می‌شود).
+        </p>
+      </SettingsCard>
+
+      {/* ── بیلد 016 — پیشنهاد قیمت جایگزین ── */}
+      <SettingsCard title="پیشنهاد قیمت جایگزین (Counter-Offer — بیلد 016)" live>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <ToggleRow
+            id="proposal-enabled"
+            label="موتور پیشنهاد قیمت برای سفارش‌های بازدید تصویری"
+            checked={settings.proposal.enabled}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patch({ proposal: { ...settings.proposal, enabled: checked } })}
+          />
+          <NumberField
+            id="proposal-max-active"
+            label="حداکثر پیشنهاد فعال روی هر سفارش"
+            value={settings.proposal.maxActivePerOrder}
+            range={PLATFORM_SETTINGS_LIMITS.proposalMaxActivePerOrder}
+            disabled={!canManage}
+            onChange={(value) => patch({ proposal: { ...settings.proposal, maxActivePerOrder: value } })}
+          />
+          <NumberField
+            id="proposal-validity"
+            label="مدت اعتبار هر پیشنهاد (ساعت)"
+            value={settings.proposal.validityHours}
+            range={PLATFORM_SETTINGS_LIMITS.proposalValidityHours}
+            disabled={!canManage}
+            onChange={(value) => patch({ proposal: { ...settings.proposal, validityHours: value } })}
+          />
+          <NumberField
+            id="proposal-spread"
+            label="حداقل اختلاف قیمت نسبت به پایین‌ترین پیشنهاد (٪ — ضد قیمت‌شکنی)"
+            value={settings.proposal.minAmountSpreadPercent}
+            range={PLATFORM_SETTINGS_LIMITS.proposalMinAmountSpreadPercent}
+            disabled={!canManage}
+            onChange={(value) => patch({ proposal: { ...settings.proposal, minAmountSpreadPercent: value } })}
+          />
+        </div>
+        <p className="mt-3 rounded-xl bg-slate-50 p-3 text-[11px] leading-5 text-slate-500">
+          هر نصاب فقط یک پیشنهاد فعال روی هر سفارش دارد و تا انتخاب مشتری می‌تواند آن را پس بگیرد. پیام معرفی هر پیشنهاد با
+          پلیس ضد تبانی فیلتر می‌شود (شماره تلفن و آیدی شبکه‌های اجتماعی ممنوع است).
+        </p>
+      </SettingsCard>
+
+      {/* ── بیلد 016 — تقویم ظرفیت ── */}
+      <SettingsCard title="تقویم ظرفیت نصاب (بیلد 016)" live>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <NumberField
+            id="availability-max-per-day"
+            label="حداکثر شیفت در هر روز"
+            value={settings.availability.maxSlotsPerDay}
+            range={PLATFORM_SETTINGS_LIMITS.maxSlotsPerDay}
+            disabled={!canManage}
+            onChange={(value) => patch({ availability: { ...settings.availability, maxSlotsPerDay: value } })}
+          />
+          <NumberField
+            id="availability-duration"
+            label="مدت هر شیفت (دقیقه)"
+            value={settings.availability.slotDurationMinutes}
+            range={PLATFORM_SETTINGS_LIMITS.slotDurationMinutes}
+            disabled={!canManage}
+            onChange={(value) => patch({ availability: { ...settings.availability, slotDurationMinutes: value } })}
+          />
+          <NumberField
+            id="availability-advance"
+            label="حداکثر روزهای قابل تعریف شیفت در آینده"
+            value={settings.availability.advanceBookingDays}
+            range={PLATFORM_SETTINGS_LIMITS.advanceBookingDays}
+            disabled={!canManage}
+            onChange={(value) => patch({ availability: { ...settings.availability, advanceBookingDays: value } })}
+          />
+        </div>
+        <p className="mt-3 rounded-xl bg-slate-50 p-3 text-[11px] leading-5 text-slate-500">
+          هر قبول سفارش یا پیشنهاد قیمت باید به یک شیفت آزاد تقویم نصاب گره بخورد؛ شیفت رزروشده تا لغو سفارش قابل حذف نیست.
+        </p>
+      </SettingsCard>
+
       {/* ── شهرها ── */}
       <SettingsCard title="شهرهای فعال پلتفرم" live>
         <p className="mb-3 text-[11px] leading-5 text-slate-500">

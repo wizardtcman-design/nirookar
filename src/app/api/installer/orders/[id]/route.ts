@@ -1,14 +1,24 @@
 import { NextResponse } from "next/server";
+import { todayDateIso } from "@shared/order-core";
 import { db } from "@/lib/db";
-import { installerTrades, serializeOrderDetail } from "@/server/orders";
+import {
+  canInstallerSeeOrder,
+  expireStaleProposals,
+  loadInstallerAffiliatedShop,
+  loadPlatformSettings,
+} from "@/server/build016";
+import { installerTrades, serializeOrderCard, serializeOrderDetail } from "@/server/orders";
 import { getSessionUser } from "@/server/session";
 
 /**
- * GET /api/installer/orders/[id] — جزئیات سفارش در کارتابل نصاب (بیلد 015).
+ * GET /api/installer/orders/[id] — جزئیات سفارش در کارتابل نصاب (بیلد 016).
  *
  * ⚠️ قفل امنیتی طبق دستور مالک: آدرس و شماره تماس مشتری تا پرداخت امانی
- * (بیلد 016) در پاسخ این مسیر هرگز ارسال نمی‌شود — سرور رشته قفل صادقانه
- * جایگزین می‌کند. پس از بیلد 016 همین مسیر با باز شدن قفل ادامه می‌دهد.
+ * (بیلد 017) در پاسخ این مسیر هرگز ارسال نمی‌شود — سرور رشته قفل صادقانه
+ * جایگزین می‌کند.
+ *
+ * بیلد 016: پاسخ شامل پیشنهاد فعال خود نصاب، ظرفیت پیشنهاد سفارش، شیفت‌های
+ * آزاد تقویم (برای ارسال پیشنهاد یا قبول سفارش) و وضعیت اولویت فروشگاه است.
  */
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   const session = await getSessionUser();
@@ -23,7 +33,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
 
   const profile = await db.installerProfile.findUnique({
     where: { userId: session.id },
-    select: { mainTrade: true, secondaryTrades: true },
+    select: { id: true, mainTrade: true, secondaryTrades: true, city: true },
   });
   if (!profile) {
     return NextResponse.json({ ok: false, error: "پروفایل نصاب یافت نشد." }, { status: 404 });
@@ -32,22 +42,56 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   const order = await db.order.findUnique({
     where: { id },
     include: {
-      customer: { select: { displayName: true, phone: true } },
+      customer: { select: { displayName: true, phone: true, customerProfile: { select: { city: true } } } },
       events: true,
+      referringShop: { select: { shopProfile: { select: { shopName: true } } } },
+      scheduledSlot: { select: { date: true, startTime: true, endTime: true } },
     },
   });
   if (!order) {
     return NextResponse.json({ ok: false, error: "سفارش یافت نشد." }, { status: 404 });
   }
 
-  // دسترسی: نصابِ اختصاصی سفارش یا نصابی که سفارش عمومی در شغل اوست
+  /* دسترسی بر اساس قانون ۲ ساعته + شغل */
+  await expireStaleProposals();
   const myTrades = installerTrades(profile.mainTrade, profile.secondaryTrades);
+  const affiliatedShop = await loadInstallerAffiliatedShop(session.id);
   const canView =
-    order.installerId === session.id ||
-    (order.installerId === null && myTrades.includes(order.tradeCode));
+    canInstallerSeeOrder(
+      {
+        installerId: order.installerId,
+        tradeCode: order.tradeCode,
+        priorityStatus: order.priorityStatus,
+        referringShopId: order.referringShopId,
+        shopPriorityUntil: order.shopPriorityUntil,
+        customerCity: order.customer.customerProfile?.city ?? null,
+      },
+      {
+        installerUserId: session.id,
+        affiliatedShopUserId: affiliatedShop?.shopUserId ?? null,
+        installerCity: profile.city,
+        myTrades,
+      },
+    ) || (order.installerId === session.id && order.status !== "AWAITING_INSTALLER");
   if (!canView) {
     return NextResponse.json({ ok: false, error: "این سفارش در کارتابل شما نیست." }, { status: 403 });
   }
+
+  const settings = await loadPlatformSettings();
+
+  const [myProposal, pendingCount, freeSlots] = await Promise.all([
+    db.priceProposal.findFirst({
+      where: { orderId: order.id, installerId: session.id, status: "PENDING" },
+      select: { id: true, amount: true, estimatedDurationMinutes: true, slotId: true, introMessage: true, status: true, expiresAt: true },
+    }),
+    db.priceProposal.count({ where: { orderId: order.id, status: "PENDING" } }),
+    db.availabilitySlot.findMany({
+      where: { installerId: session.id, status: "AVAILABLE", date: { gte: todayDateIso() } },
+      orderBy: [{ date: "asc" }, { startTime: "asc" }],
+      take: 60,
+      select: { id: true, date: true, startTime: true, endTime: true, status: true },
+    }),
+  ]);
 
   const detail = serializeOrderDetail(
     {
@@ -57,13 +101,40 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     "installer",
   );
 
-  const canAct = order.status === "AWAITING_INSTALLER";
+  const awaiting = order.status === "AWAITING_INSTALLER" && order.installerId === null;
+  const canPropose =
+    awaiting &&
+    order.pricingMethod === "PHOTO_VISIT" &&
+    settings.proposal.enabled &&
+    pendingCount < settings.proposal.maxActivePerOrder &&
+    myProposal === null;
 
   return NextResponse.json({
     ok: true,
     order: detail,
     myTrades,
-    canAccept: canAct,
-    canReject: canAct,
+    canAccept: awaiting && order.pricingMethod !== "PHOTO_VISIT",
+    canReject: awaiting,
+    canPropose,
+    /** پیشنهاد فعال خود نصاب — دکمه کارت «دیدن پیشنهاد ارسالی / پس گرفتن» */
+    myProposal: myProposal
+      ? {
+          id: myProposal.id,
+          amount: myProposal.amount,
+          estimatedDurationMinutes: myProposal.estimatedDurationMinutes,
+          slotId: myProposal.slotId,
+          introMessage: myProposal.introMessage,
+          status: myProposal.status,
+          expiresAt: myProposal.expiresAt.toISOString(),
+        }
+      : null,
+    /** ظرفیت پیشنهاد سفارش — شفاف برای نصاب */
+    pendingProposalCount: pendingCount,
+    proposalMaxActivePerOrder: settings.proposal.maxActivePerOrder,
+    proposalEnabled: settings.proposal.enabled,
+    /** شیفت‌های آزاد تقویم — الزامی برای پیشنهاد/قبول */
+    freeSlots,
+    /** فروشگاه معرف سفارش — برای Badge وابستگی */
+    referredShopName: order.referringShop?.shopProfile?.shopName ?? null,
   });
 }

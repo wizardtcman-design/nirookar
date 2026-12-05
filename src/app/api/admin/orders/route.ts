@@ -2,21 +2,23 @@ import { NextResponse } from "next/server";
 import { ORDER_STATUSES, ORDER_PRICING_METHODS, type OrderPricingMethod, type OrderStatus } from "@shared/order-core";
 import { TRADES_REGISTRY } from "@shared/trades";
 import { db } from "@/lib/db";
+import { expireShopPriorities } from "@/server/build016";
 import { requireAdmin } from "@/server/guards";
 import { serializeOrderCard } from "@/server/orders";
 import { ensureSeed } from "@/server/seed";
 
 /**
- * GET /api/admin/orders — همه سفارش‌ها با فیلتر (بیلد 015 — دستور مالک).
+ * GET /api/admin/orders — همه سفارش‌ها با فیلتر (بیلد 015 + بیلد 016).
  *
- * فیلترها: status، tradeCode، pricingMethod، from/to (ISO تاریخ ثبت).
- * پاسخ برای نقش ادمین سریال می‌شود — یعنی آدرس و شماره مشتری بدون قفل
- * (فقط در مسیر جزئیات؛ کارت‌ها داده تماسی ندارند).
+ * فیلترها: status، tradeCode، pricingMethod، from/to (ISO تاریخ ثبت) و
+ * priorityStatus (بیلد 016): SHOP_EXCLUSIVE «در اولویت فروشگاه» / CITY_WIDE «آزاد شده».
  */
 export async function GET(request: Request) {
   await ensureSeed();
   const guard = await requireAdmin("orders.view");
   if (!guard.ok) return guard.response;
+
+  await expireShopPriorities();
 
   const url = new URL(request.url);
   const status = url.searchParams.get("status") ?? "";
@@ -24,11 +26,13 @@ export async function GET(request: Request) {
   const pricingMethod = url.searchParams.get("pricingMethod") ?? "";
   const from = url.searchParams.get("from") ?? "";
   const to = url.searchParams.get("to") ?? "";
+  const priorityStatus = url.searchParams.get("priorityStatus") ?? "";
 
   const where: Record<string, unknown> = {};
   if ((ORDER_STATUSES as readonly string[]).includes(status)) where.status = status;
   if (TRADES_REGISTRY.some((trade) => trade.key === tradeCode)) where.tradeCode = tradeCode;
   if ((ORDER_PRICING_METHODS as readonly string[]).includes(pricingMethod)) where.pricingMethod = pricingMethod;
+  if (["SHOP_EXCLUSIVE", "CITY_WIDE", "ALL"].includes(priorityStatus)) where.priorityStatus = priorityStatus;
   const createdAt: { gte?: Date; lte?: Date } = {};
   if (from) {
     const fromDate = new Date(`${from}T00:00:00`);
@@ -49,6 +53,8 @@ export async function GET(request: Request) {
       installer: {
         select: { displayName: true, installerProfile: { select: { fullName: true } } },
       },
+      referringShop: { select: { shopProfile: { select: { shopName: true } } } },
+      scheduledSlot: { select: { date: true, startTime: true, endTime: true } },
     },
   });
 

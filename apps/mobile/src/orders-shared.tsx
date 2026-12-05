@@ -4,15 +4,22 @@ import { toPersianDigits } from "@shared/installer-catalog";
 import { formatJalaliDate } from "@shared/membership";
 import type { CalculatorTradePricing } from "@shared/platform-settings";
 import {
+  AVAILABILITY_SLOT_STATUS_FA,
   CALCULATOR_UNIT_FA,
   ORDER_PRICING_METHOD_SHORT_FA,
   ORDER_STATUS_FA,
   ORDER_STATUS_TIMELINE_EMOJI,
+  slotDateJalaliFA,
+  slotDateWeekdayFA,
+  type AvailabilitySlotStatus,
   type OrderPricingMethod,
   type OrderPricingPayload,
+  type OrderPriorityStatus,
   type OrderStatus,
   type OrderTimelineEvent,
+  type PriceProposalStatus,
 } from "@shared/order-core";
+import { PRICE_PROPOSAL_STATUS_FA } from "@shared/order-core";
 
 import { COLORS, RADII, SPACING } from "./theme";
 
@@ -48,6 +55,99 @@ export interface OrderCardData {
   addressLocked: boolean;
   phoneLocked: boolean;
   paymentPendingNotice: string;
+
+  /* ── بیلد 016 — قانون ۲ ساعته + تقویم ── */
+  priorityStatus: OrderPriorityStatus;
+  priorityUntil: string | null;
+  priorityTimeLeft: string | null;
+  referredShopName: string | null;
+  referringShopId: string | null;
+  scheduledSlotLabel: string | null;
+  scheduledSlotId: string | null;
+}
+
+/* ─────────── بیلد 016 — تقویم ظرفیت ─────────── */
+
+export interface AvailabilitySlotData {
+  id: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  status: "AVAILABLE" | "BOOKED" | "BLOCKED";
+  orderId: string | null;
+  orderNumber: string | null;
+  note: string | null;
+}
+
+export interface InstallerAvailabilityData {
+  slots: AvailabilitySlotData[];
+  settings: { maxSlotsPerDay: number; slotDurationMinutes: number; advanceBookingDays: number };
+  today: string;
+  lastBookableDay: string;
+  hasFreeSlotNext7Days: boolean;
+}
+
+/* ─────────── بیلد 016 — پیشنهاد قیمت ─────────── */
+
+export interface MyProposalData {
+  id: string;
+  amount: number;
+  status: string;
+}
+
+/** کارت کارتابل نصاب — بیلد 016 */
+export interface InstallerAwaitingOrderData extends OrderCardData {
+  myProposal: MyProposalData | null;
+  pendingProposalCount: number;
+  isFromMyShop: boolean;
+  hasPhotos: boolean;
+}
+
+export interface InstallerOrderDetailData extends OrderDetailData {
+  canPropose: boolean;
+  myProposal: {
+    id: string;
+    amount: number;
+    estimatedDurationMinutes: number | null;
+    slotId: string | null;
+    introMessage: string | null;
+    status: string;
+    expiresAt: string;
+  } | null;
+  pendingProposalCount: number;
+  proposalMaxActivePerOrder: number;
+  proposalEnabled: boolean;
+  freeSlots: AvailabilitySlotData[];
+  referredShopName: string | null;
+}
+
+/** پیشنهاد از دید مشتری — با شاخص‌های اعتبار نصاب (بدون داده تماسی) */
+export interface CustomerProposalData {
+  id: string;
+  orderId: string;
+  installerId: string;
+  installerName: string | null;
+  installerProfileId: string | null;
+  rating: number | null;
+  ratingCount: number | null;
+  membershipDays: number | null;
+  affiliatedShopName: string | null;
+  completedJobs: number | null;
+  punctualityScore: number | null;
+  satisfactionScore: number | null;
+  qualityScore: number | null;
+  amount: number;
+  estimatedDurationMinutes: number | null;
+  slotLabel: string | null;
+  slotId: string | null;
+  introMessage: string | null;
+  status: string;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+export interface CustomerOrderCardData extends OrderCardData {
+  pendingProposalCount: number;
 }
 
 /** جزئیات کامل سفارش — پاسخ GET .../orders/[id] */
@@ -236,7 +336,7 @@ export function OrderPayloadDetails({ payload }: { payload: OrderPricingPayload 
         </Text>
         <View style={styles.payloadInfoBox}>
           <Text style={styles.payloadInfoText}>
-            مبلغ تخمینی پس از بازدید تصویری و قیمت‌دهی نصاب مشخص می‌شود (پیشنهاد قیمت — بیلد 016).
+            مبلغ تخمینی پس از پیشنهاد قیمت نصاب و انتخاب مشتری مشخص می‌شود (موتور پیشنهاد — فعال).
           </Text>
         </View>
       </View>
@@ -254,7 +354,7 @@ export function OrderPayloadDetails({ payload }: { payload: OrderPricingPayload 
       {payload.description ? <Text style={styles.payloadDescription}>{payload.description}</Text> : null}
       <View style={styles.payloadAmberBox}>
         <Text style={styles.payloadAmberText}>
-          پرداخت بیعانه امانی در بیلد 016 انجام می‌شود؛ تا آن زمان آدرس در پنل نصاب قفل می‌ماند.
+          پرداخت بیعانه امانی در بیلد 017 انجام می‌شود؛ تا آن زمان آدرس در پنل نصاب قفل می‌ماند.
         </Text>
       </View>
     </View>
@@ -267,6 +367,63 @@ function PayloadRow({ label, value, highlight = false }: { label: string; value:
       <Text style={styles.payloadRowLabel}>{label}</Text>
       <Text style={[styles.payloadRowValue, highlight && styles.payloadRowValueHighlight]}>{value}</Text>
     </>
+  );
+}
+
+/* ─────────── بیلد 016 — چیپ‌های اولویت، شیفت و پیشنهاد ─────────── */
+
+/** برچسب فارسی شیفت — «شنبه ۱۲ آبان — ساعت ۰۸:۰۰ تا ۱۲:۰۰» */
+export function slotLabelFa(dateIso: string, startTime: string, endTime: string): string {
+  return `${slotDateWeekdayFA(dateIso)} ${slotDateJalaliFA(dateIso)} — ساعت ${toPersianDigits(startTime)} تا ${toPersianDigits(endTime)}`;
+}
+
+/** Badge اولویت فروشگاه — 🎯 فیروزه‌ای داخل پنجره / 🌐 سبز آزادشده */
+export function OrderPriorityChip({ status, timeLeft }: { status: OrderPriorityStatus; timeLeft?: string | null }) {
+  if (status === "ALL") return null;
+  const colors =
+    status === "SHOP_EXCLUSIVE"
+      ? { bg: "#f0fdfa", color: "#0f766e", border: "#99f6e4" }
+      : { bg: "#ecfdf5", color: "#047857", border: "#a7f3d0" };
+  const label = status === "SHOP_EXCLUSIVE" ? "🎯 اولویت فروشگاه" : "🌐 سفارش آزادشده";
+  return (
+    <View style={[styles.priorityChip, { backgroundColor: colors.bg, borderColor: colors.border }]}>
+      <Text style={[styles.priorityChipText, { color: colors.color }]}>
+        {label}
+        {status === "SHOP_EXCLUSIVE" && timeLeft ? ` — ${timeLeft}` : ""}
+      </Text>
+    </View>
+  );
+}
+
+/** Badge وضعیت شیفت — آزاد/رزروشده/مسدود */
+export function SlotStatusChip({ status }: { status: AvailabilitySlotStatus }) {
+  const colors =
+    status === "AVAILABLE"
+      ? { bg: "#ecfdf5", color: "#047857", border: "#a7f3d0" }
+      : status === "BOOKED"
+        ? { bg: "#f0fdfa", color: "#0f766e", border: "#99f6e4" }
+        : { bg: "#f8fafc", color: "#64748b", border: COLORS.border };
+  return (
+    <View style={[styles.priorityChip, { backgroundColor: colors.bg, borderColor: colors.border }]}>
+      <Text style={[styles.priorityChipText, { color: colors.color }]}>{AVAILABILITY_SLOT_STATUS_FA[status]}</Text>
+    </View>
+  );
+}
+
+/** Badge وضعیت پیشنهاد قیمت */
+export function ProposalStatusChip({ status }: { status: string }) {
+  const key = (status as PriceProposalStatus) ?? "PENDING";
+  const isPending = key === "PENDING";
+  const isAccepted = key === "ACCEPTED";
+  const colors = isPending
+    ? { bg: "#fffbeb", color: "#b45309", border: "#fcd34d" }
+    : isAccepted
+      ? { bg: "#ecfdf5", color: "#047857", border: "#a7f3d0" }
+      : { bg: "#f8fafc", color: "#64748b", border: COLORS.border };
+  return (
+    <View style={[styles.priorityChip, { backgroundColor: colors.bg, borderColor: colors.border }]}>
+      <Text style={[styles.priorityChipText, { color: colors.color }]}>{PRICE_PROPOSAL_STATUS_FA[key] ?? status}</Text>
+    </View>
   );
 }
 
@@ -301,6 +458,14 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   bnplChipText: { fontSize: 10.5, fontWeight: "800", color: "#047857" },
+  priorityChip: {
+    alignSelf: "flex-start",
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  priorityChipText: { fontSize: 10.5, fontWeight: "800" },
   orderNumber: {
     fontSize: 13,
     fontWeight: "900",

@@ -312,7 +312,7 @@ export const FEATURE_MATRIX: readonly FeatureMatrixRow[] = [
     phase: "۲",
     status: "done",
     needsBackend: true,
-    note: "بیلد 015: قبول → INSTALLER_ACCEPTED؛ قفل صادقانه «🔒 پس از پرداخت امانی باز می‌شود» (اعمال سمت سرور هم)؛ قانون ۲ ساعته، پیشنهاد قیمت جایگزین و تقویم — بیلد 016",
+    note: "بیلد 015: قبول → INSTALLER_ACCEPTED؛ قفل صادقانه «🔒 پس از پرداخت امانی باز می‌شود» (اعمال سمت سرور هم)؛ بیلد 016: پذیرش مستقیم با انتخاب شیفت الزامی از تقویم ظرفیت — بدون شیفت آزاد پیام هدایت به تقویم",
   },
   {
     id: "orders-admin",
@@ -342,17 +342,37 @@ export const FEATURE_MATRIX: readonly FeatureMatrixRow[] = [
     phase: "۲",
     status: "planned",
     needsBackend: true,
-    note: "🚧 بیلد 016 — در بیلد 015 همه قفل‌ها صادقانه با پیام «پس از پرداخت امانی باز می‌شود» رزرو شده‌اند",
+    note: "🚧 بیلد 017 — در بیلد 016 همه قفل‌ها صادقانه با پیام «پس از پرداخت امانی باز می‌شود» رزرو شده‌اند",
   },
   {
     id: "two-hour-rule",
-    feature: "قانون ۲ ساعته پاسخ نصاب + پیشنهاد قیمت جایگزین + تقویم کاری",
-    mobile: "no",
-    web: "no",
+    feature: "قانون ۲ ساعته اولویت فروشگاه + رقابت شفاف (سفارش فروشگاه‌محور ۲ ساعت اول فقط برای نصاب‌های منتخب، سپس آزاد برای شهر)",
+    mobile: "yes",
+    web: "yes",
     phase: "۲",
-    status: "planned",
+    status: "done",
     needsBackend: true,
-    note: "🚧 بیلد 016 — projection صادقانه در کارتابل نصاب نمایش داده می‌شود",
+    note: "بیلد 016: پنجره shopPriorityMinutes از تنظیمات ادمین (پیش‌فرض ۱۲۰ دقیقه)؛ آزادسازی خودکار CITY_WIDE computed-at-read با رویداد Append-Only PRIORITY_EXPIRED (بدون cron)؛ Badge 🎯 اولویت فروشگاه برای نصاب وابسته و 🌐 سفارش آزادشده برای بقیه + فیلتر مخصوص فروشگاه من در کارتابل + خط راهنمای پنل مشتری",
+  },
+  {
+    id: "installer-availability-calendar",
+    feature: "تقویم ظرفیت خالی نصاب: شیفت سریع صبح/عصر/شب با یک کلیک + شیفت دلخواه + ویرایش/مسدود/حذف (حذف شیفت BOOKED ممنوع)",
+    mobile: "yes",
+    web: "yes",
+    phase: "۲",
+    status: "done",
+    needsBackend: true,
+    note: "بیلد 016: مدل AvailabilitySlot با یکتایی (نصاب، تاریخ، ساعت شروع)؛ سقف‌ها (شیفت در روز/مدت شیفت/روزهای آینده) همه از تنظیمات ادمین + نمای هفتگی شنبه تا جمعه + ادمین تقویم هر نصاب را فقط-خواندنی می‌بیند با آمار «X نصاب این هفته شیفت دارند، Y بدون شیفت»",
+  },
+  {
+    id: "price-proposal",
+    feature: "پیشنهاد قیمت جایگزین (Counter-Offer) برای بازدید تصویری + رقابت شفاف مشتری بین پیشنهادها",
+    mobile: "yes",
+    web: "yes",
+    phase: "۲",
+    status: "done",
+    needsBackend: true,
+    note: "بیلد 016: مدل PriceProposal (یک پیشنهاد فعال از هر نصاب؛ سقف maxActivePerOrder و مهلت validityHours از تنظیمات)؛ ارسال پیشنهاد با شیفت آزاد الزامی (شیفت hold می‌شود و در پذیرش BOOKED می‌شود) + پیام معرفی با پلیس ضد تبانی (شماره تلفن/آیدی شبکه‌های اجتماعی ممنوع) + پس گرفتن تا انتخاب مشتری + کارت پیشنهاد مشتری با ستاره/روزشمار عضویت/خوش‌قولی/رضایت/کیفیت و برچسب «نصاب منتخب فروشگاه» + پذیرش → INSTALLER_ACCEPTED و رد بقیه پیشنهادها (رویدادهای PROPOSAL_* در تایم‌لاین)؛ ضد قیمت‌شکنی minAmountSpreadPercent از تنظیمات",
   },
   {
     id: "chat",
@@ -362,7 +382,7 @@ export const FEATURE_MATRIX: readonly FeatureMatrixRow[] = [
     phase: "۲",
     status: "planned",
     needsBackend: true,
-    note: "🚧 بیلد 017 — سوئیچ chatPoliceEnabled از قبل در تنظیمات آماده است",
+    note: "🚧 بیلد 018 — سوئیچ chatPoliceEnabled از قبل در تنظیمات آماده است؛ فیلتر شماره/آیدی بیلد 016 در پیام معرفی پیشنهاد اعمال می‌شود (packages/shared/contact-guard.ts)",
   },
   {
     id: "shop-products",
@@ -420,7 +440,7 @@ export const FEATURE_MATRIX: readonly FeatureMatrixRow[] = [
     phase: "۳",
     status: "backend",
     needsBackend: true,
-    note: "🚧 بیلد 016 (پرداخت امانی) و گام ۹ (تسویه) — در بیلد 015 فقط ثبت estimatedAmount/depositAmount/finalAmount خالی است",
+    note: "🚧 بیلد 017 (پرداخت امانی) و گام ۹ (تسویه) — در بیلد 016 فقط ثبت estimatedAmount/depositAmount/finalAmount خالی است",
   },
   {
     id: "commission",
@@ -644,8 +664,26 @@ export const BUILD015_ORDER_ENGINE_DONE: readonly string[] = [
   "قفل ضد تبانی در API: GET سفارش‌های نصاب آدرس و شماره مشتری را هرگز نمی‌فرستد — «🔒 آدرس پس از پرداخت امانی باز می‌شود»؛ ادمین بدون قفل می‌بیند",
   "toggle خرید اقساطی: فقط وقتی bnpl.enabled و مبلغ تخمینی در بازه min/max تنظیمات باشد، با توضیح «با اتصال به تارا، اسنپ‌پی، دیجی‌پی»؛ در این بیلد فقط bnplRequested=true ثبت می‌شود (گام ۹ تسویه واقعی) + برچسب «💳 اقساطی» روی کارت سفارش مشتری و نصاب",
   "سفارش‌های من مشتری (وب و موبایل): دو تب فعال/تاریخی + کارت (شماره، شغل، نصاب، تخمین، Badge رنگی وضعیت) + جزئیات با پاسخ متناسب هر روش قیمت‌گذاری + تایم‌لاین + لغو سفارش تا قبل از پذیرش نصاب",
-  "کارتابل پایه نصاب (وب و موبایل — تب ۴ قبلاً placeholder بود): لیست AWAITING_INSTALLER (سفارش اختصاصی + عمومی همان شغل‌های نصاب) + جزئیات + قبول/رد؛ قبول → INSTALLER_ACCEPTED؛ projection صادقانه «قانون ۲ ساعته و پیشنهاد قیمت و تقویم — بیلد 016»",
+  "کارتابل نصاب (وب و موبایل): لیست AWAITING_INSTALLER با قانون ۲ ساعته + فیلترها (همه/مخصوص فروشگاه من/با نمونه‌کار فوری) + قبول با شیفت + پیشنهاد قیمت بازدید تصویری + پس گرفتن پیشنهاد",
   "پنل ادمین: بخش «سفارش‌ها» واقعی با فیلتر وضعیت/شغل/روش/بازه تاریخ + تایم‌لاین + شمارنده‌های واقعی داشبورد (در انتظار پذیرش/پذیرفته‌شده/انجام‌شده) از دیتابیس",
   "هسته مشترک order-core.ts: وضعیت‌ها و برچسب‌های فارسی، payload سه روش، موتور ماشین‌حساب (total = تعداد × (پایه + extras))، واجد شرط BNPL و پیام‌های قفل — وب، موبایل و سرور همه از یک منبع می‌خوانند",
   "API سفارش: POST /api/orders + /api/customer/orders(+/[id]+/cancel) + /api/installer/orders(+/[id]+/accept|reject) + /api/admin/orders(+/[id]) — RBAC کامل و Audit Log همه تغییرها",
+];
+
+/**
+ * اقلام گام ۶ — بیلد 016 (دستور مالک):
+ * قانون ۲ ساعته اولویت فروشگاه + تقویم ظرفیت خالی نصاب + پیشنهاد قیمت جایگزین
+ * (Counter-Offer) برای بازدید تصویری + رقابت شفاف مشتری.
+ */
+export const BUILD016_PRIORITY_CALENDAR_DONE: readonly string[] = [
+  "مدل داده بیلد 016 در Prisma: فیلدهای جدید Order (referringShopId / shopPriorityUntil / priorityStatus ALL|SHOP_EXCLUSIVE|CITY_WIDE / scheduledSlotId / acceptedProposalId) + جدول PriceProposal (مبلغ، مدت تخمینی، شیفت، پیام معرفی ≤۳۰۰ کاراکتر، PENDING|ACCEPTED|REJECTED|EXPIRED|WITHDRAWN با expiresAt از تنظیمات) + جدول AvailabilitySlot (date YYYY-MM-DD، HH:mm، AVAILABLE|BOOKED|BLOCKED، یکتایی نصاب+تاریخ+ساعت شروع) + توسعه OrderEvent با eventType و metadata JSON — همه Append-Only",
+  "تنظیمات پویا جدید (صفر هاردکد): orderPriority.shopPriorityMinutes و customerCanOverridePriority + proposal.enabled / maxActivePerOrder / validityHours / minAmountSpreadPercent + availability.maxSlotsPerDay / slotDurationMinutes / advanceBookingDays — سه کارت جدید در پنل ادمین → تنظیمات، ویرایش زنده",
+  "قانون ۲ ساعته (مسیر API — بدون cron): هر سفارش با فروشگاه معرف SHOP_EXCLUSIVE می‌شود؛ در GET کارتابل نصاب، هر سفارش داخل پنجره فقط برای نصاب وابسته به همان فروشگاه می‌آید و بعد از پنجره در همان لحظه خواندن به CITY_WIDE آزاد می‌شود با رویداد PRIORITY_EXPIRED؛ Badge 🎯 فیروزه‌ای و 🌐 سبز + فیلتر «مخصوص فروشگاه من» + خط راهنمای پنل مشتری",
+  "تقویم ظرفیت نصاب (وب و موبایل): نمای هفتگی شنبه تا جمعه + دکمه سریع «صبح (۸-۱۲) / عصر (۱۴-۱۸) / شب (۱۹-۲۲)» با یک کلیک + شیفت دلخواه (تاریخ تا advanceBookingDays روز آینده + ساعت ۲۴ ساعته + حداقل مدت slotDurationMinutes) + ویرایش/مسدود/حذف (حذف شیفت BOOKED ممنوع با پیام «⛔ این شیفت برای سفارش [شماره] رزرو شده») + هشدار صادقانه «برای قبول سفارش حداقل یک شیفت آزاد در ۷ روز آینده داشته باشید» + ادمین تقویم هر نصاب را فقط-خواندنی می‌بیند با آمار «X نصاب این هفته شیفت دارند، Y بدون شیفت هستند»",
+  "پیشنهاد قیمت جایگزین (Counter-Offer) نصاب: فقط سفارش‌های بازدید تصویری؛ مبلغ با جداکننده هزارگان + مدت تخمینی + انتخاب شیفت آزاد الزامی (شیفت لحظه ارسال hold می‌شود) + پیام معرفی ≤۳۰۰ کاراکتر با پلیس ضد تبانی (فیلتر شماره تلفن فارسی/انگلیسی و آیدی تلگرام/واتساپ/اینستاگرام/ایتا/روبیکا و ...) + پس گرفتن پیشنهاد تا انتخاب مشتری (شیفت آزاد می‌شود) + ضد قیمت‌شکنی با minAmountSpreadPercent",
+  "رقابت شفاف مشتری: بخش «📬 پیشنهادهای دریافتی» در جزئیات سفارش هر دو پلتفرم — کارت هر پیشنهاد با نام نصاب + ستاره + روزشمار عضویت + شاخص‌های خوش‌قولی/رضایت/کیفیت (بیلد 013) + برچسب «🏪 نصاب منتخب [فروشگاه]» + مبلغ و مدت + «📅 شنبه ۱۲ آبان — صبح ۸ تا ۱۲» + پیام معرفی + دکمه‌های «✅ انتخاب این پیشنهاد» و «👁️ مشاهده پروفایل کامل» و «رد کردن»؛ پذیرش در تراکنش: بقیه پیشنهادها REJECTED، سفارش INSTALLER_ACCEPTED با acceptedProposalId (finalAmount خالی برای بیلد 017)، شیفت BOOKED و گره به سفارش + پیام تأیید «مرحله بعد: پرداخت امانی (بیلد 017 — به‌زودی)»",
+  "پذیرش مستقیم با شیفت (ماشین‌حساب و حضوری): بدون انتخاب شیفت آزاد پذیرش رد می‌شود با پیام هدایت به تقویم؛ شیفت BOOKED می‌شود و رویداد SLOT_ASSIGNED در تایم‌لاین ثبت می‌شود",
+  "تایم‌لاین زنده سفارش از OrderEvent با eventType (CREATED / PROPOSAL_SUBMITTED / PROPOSAL_ACCEPTED / INSTALLER_ACCEPTED / PRIORITY_EXPIRED / SLOT_ASSIGNED / CANCELLED ...) + نمایش پاسخ ۲ ساعته فروشگاه در پنل مشتری",
+  "گزارش‌های زنده ادمین (پنل → گزارش‌ها): تعداد پیشنهادهای ارسالی ۲۴ ساعت، میانگین قیمت پیشنهادی هر شغل، تعداد سفارش‌های آزادشده از اولویت فروشگاه (کل و ۲۴ ساعت)، سفارش‌های داخل پنجره + آمار داشبورد جدید + فیلتر «در اولویت فروشگاه / آزاد شده» در بخش سفارش‌ها",
+  "APIهای بیلد 016: GET/POST /api/installer/availability + PATCH/DELETE /api/installer/availability/[id] + GET /api/admin/availability(+?installerId) + POST /api/installer/orders/[id]/proposal + POST /api/proposals/[id]/withdraw + POST /api/customer/proposals/[id]/accept|reject + /api/admin/reports — همه با RBAC و Audit Log؛ پیشنهاد منقضی و پنجره اولویت همگی computed-at-read",
 ];

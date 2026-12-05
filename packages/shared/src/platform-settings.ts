@@ -69,6 +69,42 @@ export interface BnplSettings {
   label: string;
 }
 
+/** تنظیمات قانون ۲ ساعته اولویت فروشگاه — بیلد 016 (دستور مالک) */
+export interface OrderPrioritySettings {
+  /** پنجره اولویت فروشگاه به دقیقه — پیش‌فرض ۱۲۰ (طبق سند مادر) */
+  shopPriorityMinutes: number;
+  /**
+   * اگر true شد، مشتری می‌تواند بلافاصله کاری از نصاب غیروابسته هم قبول کند
+   * (سایر پیشنهادها قفل پنجره ۲ ساعته نمی‌مانند). پیش‌فرض false.
+   */
+  customerCanOverridePriority: boolean;
+}
+
+/** تنظیمات پیشنهاد قیمت جایگزین (Counter-Offer) — بیلد 016 */
+export interface ProposalSettings {
+  /** کل موتور پیشنهاد روشن/خاموش — پیش‌فرض روشن */
+  enabled: boolean;
+  /** حداکثر پیشنهاد فعال روی هر سفارش — پیش‌فرض ۱۰ */
+  maxActivePerOrder: number;
+  /** مدت اعتبار هر پیشنهاد به ساعت — پیش‌فرض ۲۴ */
+  validityHours: number;
+  /**
+   * حداقل اختلاف قیمت نسبت به پایین‌ترین پیشنهاد فعال (درصد) — ضد قیمت‌شکنی؛
+   * پیش‌فرض ۰ یعنی آزاد. اگر ۵ شود، نصاب نمی‌تواند کمتر از ۵٪ پایین‌تر بدهد.
+   */
+  minAmountSpreadPercent: number;
+}
+
+/** تنظیمات تقویم ظرفیت نصاب — بیلد 016 */
+export interface AvailabilitySettings {
+  /** حداکثر شیفت در هر روز — پیش‌فرض ۴ */
+  maxSlotsPerDay: number;
+  /** مدت هر شیفت به دقیقه — پیش‌فرض ۱۲۰ */
+  slotDurationMinutes: number;
+  /** حداکثر روزهای قابل تعریف شیفت در آینده — پیش‌فرض ۳۰ */
+  advanceBookingDays: number;
+}
+
 /** پیکربندی گارانتی برای یک دسته شغلی */
 export interface WarrantyCategoryConfig {
   /** کلید دسته شغلی — همان کلیدهای تخصص‌ها (specialties) */
@@ -182,6 +218,14 @@ export interface PlatformSettings {
   pricing: OrderPricingSettings;
   /** خرید اقساطی — در این بیلد فقط ثبت درخواست مشتری؛ تسویه واقعی گام ۹ */
   bnpl: BnplSettings;
+
+  // ── قانون ۲ ساعته + پیشنهاد قیمت + تقویم ظرفیت — بیلد 016 (گام ۶) ──
+  /** قانون ۲ ساعته اولویت فروشگاه */
+  orderPriority: OrderPrioritySettings;
+  /** پیشنهاد قیمت جایگزین (Counter-Offer) برای بازدید تصویری */
+  proposal: ProposalSettings;
+  /** تقویم ظرفیت خالی نصاب */
+  availability: AvailabilitySettings;
 }
 
 /** مقادیر پیش‌فرض — فقط مقدار اولیه سیستم؛ ادمین می‌تواند همه را زنده تغییر دهد */
@@ -256,6 +300,12 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
     maxAmount: 100_000_000,
     label: "۴ قسط بدون چک و ضامن",
   },
+
+  // ── بیلد 016 — قانون ۲ ساعته + پیشنهاد قیمت + تقویم ظرفیت (گام ۶)؛
+  //    همه از پنل ادمین زنده قابل ویرایش‌اند (صفر هاردکد).
+  orderPriority: { shopPriorityMinutes: 120, customerCanOverridePriority: false },
+  proposal: { enabled: true, maxActivePerOrder: 10, validityHours: 24, minAmountSpreadPercent: 0 },
+  availability: { maxSlotsPerDay: 4, slotDurationMinutes: 120, advanceBookingDays: 30 },
 };
 
 /**
@@ -359,6 +409,17 @@ export const PLATFORM_SETTINGS_LIMITS = {
   bnplAmount: { min: 0, max: 10_000_000_000 },
   calculatorQuantity: { min: 1, max: 100_000 },
   photoDescriptionLength: { min: 1, max: 500 },
+  // ── بیلد 016 — اولویت فروشگاه / پیشنهاد قیمت / تقویم ظرفیت ──
+  shopPriorityMinutes: { min: 15, max: 2880 },
+  proposalMaxActivePerOrder: { min: 1, max: 50 },
+  proposalValidityHours: { min: 1, max: 168 },
+  proposalMinAmountSpreadPercent: { min: 0, max: 50 },
+  maxSlotsPerDay: { min: 1, max: 12 },
+  slotDurationMinutes: { min: 30, max: 600 },
+  advanceBookingDays: { min: 1, max: 90 },
+  proposalAmount: { min: 0, max: 10_000_000_000 },
+  proposalDurationMinutes: { min: 15, max: 2880 },
+  proposalIntroLength: { min: 0, max: 300 },
 } as const;
 
 /** محدود کردن عدد ورودی به بازه مجاز — در پنل ادمین و سرور یکسان استفاده می‌شود */
@@ -464,7 +525,48 @@ export function sanitizePlatformSettings(input: Partial<PlatformSettings>): Plat
     //    قدیمی تخت (bnplEnabled، videoMaxSeconds، visitDeposit* و
     //    pricingMethodsEnabled) برای سازگاری با UIهای موجود از همان‌ها همگام می‌شوند.
     ...sanitizeOrderEngine(input, base),
+
+    // ── بیلد 016 — قانون ۲ ساعته + پیشنهاد قیمت + تقویم ظرفیت ──
+    ...sanitizeBuild016Settings(input, base),
   };
+}
+
+/** پاک‌سازی سه بلوک تنظیمات بیلد 016 — همه اعداد clamp به بازه مجاز */
+function sanitizeBuild016Settings(
+  input: Partial<PlatformSettings>,
+  base: PlatformSettings,
+): Pick<PlatformSettings, "orderPriority" | "proposal" | "availability"> {
+  const limits = PLATFORM_SETTINGS_LIMITS;
+  const orderPriority: OrderPrioritySettings = {
+    shopPriorityMinutes: Math.round(
+      clampToRange(Number(input.orderPriority?.shopPriorityMinutes ?? base.orderPriority.shopPriorityMinutes), limits.shopPriorityMinutes),
+    ),
+    customerCanOverridePriority: Boolean(input.orderPriority?.customerCanOverridePriority ?? base.orderPriority.customerCanOverridePriority),
+  };
+  const proposal: ProposalSettings = {
+    enabled: Boolean(input.proposal?.enabled ?? base.proposal.enabled),
+    maxActivePerOrder: Math.round(
+      clampToRange(Number(input.proposal?.maxActivePerOrder ?? base.proposal.maxActivePerOrder), limits.proposalMaxActivePerOrder),
+    ),
+    validityHours: Math.round(
+      clampToRange(Number(input.proposal?.validityHours ?? base.proposal.validityHours), limits.proposalValidityHours),
+    ),
+    minAmountSpreadPercent: Math.round(
+      clampToRange(Number(input.proposal?.minAmountSpreadPercent ?? base.proposal.minAmountSpreadPercent), limits.proposalMinAmountSpreadPercent),
+    ),
+  };
+  const availability: AvailabilitySettings = {
+    maxSlotsPerDay: Math.round(
+      clampToRange(Number(input.availability?.maxSlotsPerDay ?? base.availability.maxSlotsPerDay), limits.maxSlotsPerDay),
+    ),
+    slotDurationMinutes: Math.round(
+      clampToRange(Number(input.availability?.slotDurationMinutes ?? base.availability.slotDurationMinutes), limits.slotDurationMinutes),
+    ),
+    advanceBookingDays: Math.round(
+      clampToRange(Number(input.availability?.advanceBookingDays ?? base.availability.advanceBookingDays), limits.advanceBookingDays),
+    ),
+  };
+  return { orderPriority, proposal, availability };
 }
 
 /**

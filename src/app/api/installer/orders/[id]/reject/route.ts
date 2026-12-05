@@ -9,7 +9,7 @@ import { getSessionUser } from "@/server/session";
  *
  * پایه و صادقانه: رد سفارش AWAITING_INSTALLER آن را لغو می‌کند (cancelBy=installer)
  * تا در کارتابل مشتری با دلیل شفاف دیده شود. بازگرداندن سفارش به صف دیگر نصاب‌ها
- * و «پیشنهاد قیمت جایگزین» در بیلد 016 پیاده می‌شود.
+ * و «پیشنهاد قیمت جایگزین» در بیلد 016 پیاده شد (این فایل پایه باقی است).
  */
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const session = await getSessionUser();
@@ -67,7 +67,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     actorId: session.id,
     actorName: profile.fullName || session.displayName,
     actorRole: session.role,
-    note: `نصاب سفارش را رد کرد — ${reason} (پیشنهاد قیمت جایگزین در بیلد 016)`,
+    note: `نصاب سفارش را رد کرد — ${reason}`,
   });
 
   await writeAudit({

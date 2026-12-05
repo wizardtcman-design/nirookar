@@ -158,7 +158,7 @@ export function OrderPayloadDetails({ payload }: { payload: OrderPricingPayload 
           </p>
         )}
         <p className="rounded-xl bg-slate-50 p-3 text-[11.5px] leading-6 text-slate-500">
-          مبلغ تخمینی پس از بازدید تصویری و قیمت‌دهی نصاب مشخص می‌شود (بیلد 016 — پیشنهاد قیمت).
+          مبلغ پس از انتخاب مشتری از میان پیشنهادهای دریافتی مشخص می‌شود (موتور پیشنهاد — فعال).
         </p>
       </div>
     );

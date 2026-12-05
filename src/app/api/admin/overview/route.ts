@@ -7,13 +7,15 @@ import { ADMIN_ROLES } from "@/server/session";
 
 /**
  * GET /api/admin/overview — آمار واقعی داشبورد از دیتابیس (بدون داده نمایشی).
- * بیلد 015: شمارنده‌های سفارش واقعی (در انتظار پذیرش/پذیرفته‌شده/انجام‌شده/کل) اضافه شد.
+ * بیلد 015: شمارنده‌های سفارش واقعی اضافه شد.
+ * بیلد 016: آمار قانون ۲ ساعته (X سفارش اولویت فروشگاه فعال، Y آزادشده در ۲۴ ساعت) + شمار پیشنهادها.
  */
 export async function GET() {
   await ensureSeed();
   const guard = await requireAdmin("dashboard.view");
   if (!guard.ok) return guard.response;
 
+  const since24h = new Date(Date.now() - 24 * 3_600_000);
   const [
     totalUsers,
     customers,
@@ -29,6 +31,9 @@ export async function GET() {
     ordersCompleted,
     ordersCancelled,
     ordersTotal,
+    priorityActive,
+    priorityReleased24h,
+    proposals24h,
   ] = await Promise.all([
     db.user.count({ where: { role: { notIn: [...ADMIN_ROLES] } } }),
     db.user.count({ where: { role: "customer" } }),
@@ -44,6 +49,9 @@ export async function GET() {
     db.order.count({ where: { status: "COMPLETED" } }),
     db.order.count({ where: { status: "CANCELLED" } }),
     db.order.count(),
+    db.order.count({ where: { priorityStatus: "SHOP_EXCLUSIVE", shopPriorityUntil: { gt: new Date() } } }),
+    db.orderEvent.count({ where: { eventType: "PRIORITY_EXPIRED", createdAt: { gte: since24h } } }),
+    db.priceProposal.count({ where: { createdAt: { gte: since24h } } }),
   ]);
 
   return NextResponse.json({
@@ -63,6 +71,10 @@ export async function GET() {
       ordersAccepted,
       ordersCompleted,
       ordersCancelled,
+      // بیلد 016 — قانون ۲ ساعته و پیشنهاد قیمت
+      ordersPriorityActive: priorityActive,
+      ordersPriorityReleased24h: priorityReleased24h,
+      proposalsLast24h: proposals24h,
     },
     recentAudit,
   });

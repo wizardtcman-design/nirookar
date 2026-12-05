@@ -15,6 +15,9 @@ import {
   isBnplEligible,
   type OrderEstimateResult,
   type OrderPricingMethod,
+  PRICE_PROPOSAL_STATUS_FA,
+  PROPOSAL_ACCEPT_NEXT_STEP_FA,
+  shopPriorityCustomerHintFA,
 } from "@shared/order-core";
 import { PLATFORM_SETTINGS_LIMITS, type CalculatorTradePricing } from "@shared/platform-settings";
 import { AVAILABLE_TRADES } from "@shared/trades";
@@ -36,6 +39,10 @@ import {
   type OrderDetailData,
   type OrdersPublicConfig,
   type WizardInstallerCard,
+  OrderPriorityChip,
+  ProposalStatusChip,
+  type CustomerOrderCardData,
+  type CustomerProposalData,
 } from "./orders-shared";
 
 /**
@@ -48,7 +55,7 @@ import {
  *  ۳) ویزارد ثبت سفارش — سه روش قیمت‌گذاری با پیکربندی ۱۰۰٪ از تنظیمات ادمین
  *     (GET /api/platform/config) و ثبت واقعی روی POST /api/orders
  *
- * صادقانه رزرو شده: پرداخت امانی حضوری و پرداخت مبلغ سفارش (بیلد 016) و
+ * صادقانه رزرو شده: پرداخت امانی حضوری و پرداخت مبلغ سفارش (بیلد 017) و
  * تسویه واقعی اقساط (گام ۹) — پیام‌های شفاف سرور (paymentPendingNotice) نشان
  * داده می‌شود و هیچ دکمه پرداخت جعلی‌ای وجود ندارد.
  */
@@ -113,7 +120,7 @@ export function CustomerOrdersSection() {
 type OrdersListTab = "active" | "history";
 
 interface OrdersListData {
-  active: OrderCardData[];
+  active: CustomerOrderCardData[];
   history: OrderCardData[];
 }
 
@@ -135,7 +142,7 @@ function CustomerOrdersList({
     setLoading(true);
     setError(null);
     try {
-      const result = await apiGet<{ ok: boolean; active: OrderCardData[]; history: OrderCardData[] }>(
+      const result = await apiGet<{ ok: boolean; active: CustomerOrderCardData[]; history: OrderCardData[] }>(
         "/api/customer/orders",
       );
       setData({ active: result.active, history: result.history });
@@ -150,7 +157,7 @@ function CustomerOrdersList({
     void load();
   }, [load, refreshKey]);
 
-  const rows = data ? (tab === "active" ? data.active : data.history) : [];
+  const rows: CustomerOrderCardData[] = data ? (tab === "active" ? data.active : (data.history as CustomerOrderCardData[])) : [];
 
   return (
     <View style={styles.sectionCard}>
@@ -205,7 +212,7 @@ function CustomerOrdersList({
   );
 }
 
-function CustomerOrderCard({ order, onOpen }: { order: OrderCardData; onOpen: () => void }) {
+function CustomerOrderCard({ order, onOpen }: { order: CustomerOrderCardData; onOpen: () => void }) {
   const amountText = order.estimatedAmount != null
     ? formatToman(order.estimatedAmount)
     : order.depositAmount != null
@@ -225,12 +232,18 @@ function CustomerOrderCard({ order, onOpen }: { order: OrderCardData; onOpen: ()
       <View style={styles.orderCardChipRow}>
         <OrderMethodChip method={order.pricingMethod} />
         {order.bnplRequested ? <OrderBnplChip /> : null}
+        {order.pendingProposalCount > 0 ? (
+          <View style={styles.proposalCountChip}>
+            <Text style={styles.proposalCountText}>📬 {toPersianDigits(order.pendingProposalCount)} پیشنهاد</Text>
+          </View>
+        ) : null}
       </View>
       <Text style={styles.orderCardTrade}>{order.tradeLabel}</Text>
       <Text style={styles.orderCardInstaller}>
-        {order.installerName ? `🔧 نصاب: ${order.installerName}` : "⏳ در انتظار پذیرش نصاب"}
+        {order.installerName ? `🔧 نصاب: ${order.installerName}` : "⏳ در انتظار پیشنهاد نصاب‌ها"}
       </Text>
       <Text style={styles.orderCardAmount}>{amountText}</Text>
+      {order.scheduledSlotLabel ? <Text style={styles.slotLine}>📅 شیفت: {order.scheduledSlotLabel}</Text> : null}
       <View style={styles.orderCardFooter}>
         <Text style={styles.orderCardDate}>{formatJalaliDateTime(order.createdAt)}</Text>
         <View style={styles.detailLink}>
@@ -254,8 +267,11 @@ function CustomerOrderDetail({
   onChanged: () => void;
 }) {
   const [order, setOrder] = useState<OrderDetailData | null>(null);
+  const [proposals, setProposals] = useState<CustomerProposalData[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** بیلد ۰۱۶ — انتخاب/رد پیشنهاد قیمت (بازدید تصویری) */
+  const [proposalBusyId, setProposalBusyId] = useState<string | null>(null);
 
   // لغو سفارش — فقط تا قبل از پذیرش نصاب (canCancel از سرور)
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -267,8 +283,14 @@ function CustomerOrderDetail({
     setLoading(true);
     setError(null);
     try {
-      const result = await apiGet<{ ok: boolean; order: OrderDetailData }>(`/api/customer/orders/${orderId}`);
+      const result = await apiGet<{
+        ok: boolean;
+        order: OrderDetailData;
+        proposals?: CustomerProposalData[];
+        proposalsActiveCount?: number;
+      }>(`/api/customer/orders/${orderId}`);
       setOrder(result.order);
+      setProposals(result.proposals ?? []);
     } catch (err) {
       setError(connectionErrorMessage(err));
     } finally {
@@ -279,6 +301,37 @@ function CustomerOrderDetail({
   useEffect(() => {
     void load();
   }, [load]);
+
+  /* ── بیلد ۰۱۶ — انتخاب/رد پیشنهاد قیمت ── */
+  async function acceptProposal(proposal: CustomerProposalData) {
+    setProposalBusyId(proposal.id);
+    try {
+      const result = await apiPost<{ ok: boolean; message: string }>(
+        `/api/customer/proposals/${proposal.id}/accept`,
+      );
+      Alert.alert("پیشنهاد پذیرفته شد", result.message || PROPOSAL_ACCEPT_NEXT_STEP_FA);
+      await load();
+      onChanged();
+    } catch (err) {
+      Alert.alert("خطا", connectionErrorMessage(err));
+    } finally {
+      setProposalBusyId(null);
+    }
+  }
+
+  async function rejectProposal(proposal: CustomerProposalData) {
+    setProposalBusyId(proposal.id);
+    try {
+      await apiPost(`/api/customer/proposals/${proposal.id}/reject`);
+      Alert.alert("پیشنهاد رد شد", "سایر پیشنهادها پابرجا هستند.");
+      await load();
+      onChanged();
+    } catch (err) {
+      Alert.alert("خطا", connectionErrorMessage(err));
+    } finally {
+      setProposalBusyId(null);
+    }
+  }
 
   function confirmCancel() {
     Alert.alert("لغو سفارش", "این سفارش لغو شود؟ لغو سفارش قابل بازگشت نیست.", [
@@ -335,11 +388,21 @@ function CustomerOrderDetail({
           <View style={styles.orderCardChipRow}>
             <OrderMethodChip method={order.pricingMethod} />
             {order.bnplRequested ? <OrderBnplChip /> : null}
+            <OrderPriorityChip status={order.priorityStatus} timeLeft={order.priorityTimeLeft} />
           </View>
+
+          {/* ⏱️ خط راهنمای قانون ۲ ساعته — بیلد ۰۱۶ */}
+          {order.status === "AWAITING_INSTALLER" ? (
+            <View style={styles.priorityHintBox}>
+              <Text style={styles.priorityHintText}>⏱️ {shopPriorityCustomerHintFA(order.referredShopName, 120)}</Text>
+            </View>
+          ) : null}
 
           <View style={styles.infoGrid}>
             <InfoRow label="شغل" value={order.tradeLabel} />
-            <InfoRow label="نصاب" value={order.installerName ?? "در انتظار پذیرش نصاب"} />
+            <InfoRow label="نصاب" value={order.installerName ?? "در انتظار انتخاب پیشنهاد"} />
+            {order.referredShopName ? <InfoRow label="🏪 فروشگاه مرتبط" value={order.referredShopName} /> : null}
+            {order.scheduledSlotLabel ? <InfoRow label="📅 شیفت زمان‌بندی" value={order.scheduledSlotLabel} /> : null}
             <InfoRow label="تاریخ ثبت" value={formatJalaliDateTime(order.createdAt)} />
             {order.acceptedAt ? <InfoRow label="تاریخ پذیرش" value={formatJalaliDateTime(order.acceptedAt)} /> : null}
             {order.completedAt ? <InfoRow label="تاریخ اتمام" value={formatJalaliDateTime(order.completedAt)} /> : null}
@@ -348,6 +411,33 @@ function CustomerOrderDetail({
           </View>
 
           <HonestNotice title="وضعیت پرداخت" body={order.paymentPendingNotice || ORDER_PAYMENT_PENDING_FA} />
+
+          {/* ── 📬 پیشنهادهای دریافتی — بیلد ۰۱۶ ── */}
+          {proposals.length > 0 ? (
+            <View style={styles.blockBox}>
+              <Text style={styles.blockTitle}>
+                📬 پیشنهادهای دریافتی ({toPersianDigits(proposals.filter((p) => p.status === "PENDING").length)} فعال از {toPersianDigits(proposals.length)})
+              </Text>
+              <View style={styles.proposalList}>
+                {proposals.map((proposal) => (
+                  <ProposalCardView
+                    key={proposal.id}
+                    proposal={proposal}
+                    canDecide={proposal.status === "PENDING" && order.status === "AWAITING_INSTALLER"}
+                    busy={proposalBusyId === proposal.id}
+                    onAccept={() => void acceptProposal(proposal)}
+                    onReject={() => void rejectProposal(proposal)}
+                  />
+                ))}
+              </View>
+            </View>
+          ) : order.pricingMethod === "PHOTO_VISIT" && order.status === "AWAITING_INSTALLER" ? (
+            <View style={styles.emptyProposalsBox}>
+              <Text style={styles.emptyProposalsText}>
+                هنوز پیشنهادی دریافت نکرده‌اید — نصاب‌های شغل موردنظر پس از دیدن عکس‌های شما قیمت می‌دهند.
+              </Text>
+            </View>
+          ) : null}
 
           {order.payload ? (
             <View style={styles.blockBox}>
@@ -402,6 +492,90 @@ function CustomerOrderDetail({
               </Text>
             </View>
           ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** کارت پیشنهاد قیمت مشتری موبایل — بیلد ۰۱۶؛ با شاخص‌های اعتبار نصاب (بدون داده تماسی) */
+function ProposalCardView({
+  proposal,
+  canDecide,
+  busy,
+  onAccept,
+  onReject,
+}: {
+  proposal: CustomerProposalData;
+  canDecide: boolean;
+  busy: boolean;
+  onAccept: () => void;
+  onReject: () => void;
+}) {
+  const accepted = proposal.status === "ACCEPTED";
+  return (
+    <View style={[styles.proposalCard, accepted && styles.proposalCardAccepted]}>
+      <View style={styles.proposalTopRow}>
+        <Text style={styles.proposalName}>
+          👷 {proposal.installerName ?? "نصاب"}
+          {proposal.affiliatedShopName ? ` 🏪 منتخب ${proposal.affiliatedShopName}` : ""}
+        </Text>
+        <ProposalStatusChip status={proposal.status} />
+      </View>
+      <Text style={styles.proposalMeta}>
+        ⭐ {proposal.rating != null ? toPersianDigits(proposal.rating.toFixed(1)) : "—"}
+        {proposal.ratingCount != null ? ` (${toPersianDigits(proposal.ratingCount)} نظر)` : ""}
+        {proposal.membershipDays != null ? ` — عضو نیروکار از ${toPersianDigits(proposal.membershipDays)} روز پیش` : ""}
+      </Text>
+      <View style={styles.trustRow}>
+        {proposal.punctualityScore != null ? (
+          <Text style={styles.trustText}>خوش‌قولی {toPersianDigits(proposal.punctualityScore)}٪</Text>
+        ) : null}
+        {proposal.satisfactionScore != null ? (
+          <Text style={styles.trustText}>رضایت {toPersianDigits(proposal.satisfactionScore)}٪</Text>
+        ) : null}
+        {proposal.qualityScore != null ? (
+          <Text style={styles.trustText}>کیفیت {toPersianDigits(proposal.qualityScore)}٪</Text>
+        ) : null}
+        {proposal.completedJobs != null && proposal.completedJobs > 0 ? (
+          <Text style={styles.trustText}>{toPersianDigits(proposal.completedJobs)} کار موفق</Text>
+        ) : null}
+      </View>
+      <View style={styles.proposalAmountBox}>
+        <Text style={styles.proposalAmountLabel}>مبلغ پیشنهادی</Text>
+        <Text style={styles.proposalAmountValue}>{formatToman(proposal.amount)}</Text>
+      </View>
+      {proposal.estimatedDurationMinutes ? (
+        <Text style={styles.proposalMeta}>مدت تخمینی: حدود {toPersianDigits(Math.round(proposal.estimatedDurationMinutes / 60))} ساعت</Text>
+      ) : null}
+      {proposal.slotLabel ? <Text style={styles.proposalSlot}>📅 شیفت پیشنهادی: {proposal.slotLabel}</Text> : null}
+      {proposal.expiresAt ? <Text style={styles.proposalMeta}>اعتبار تا {formatJalaliDateTime(proposal.expiresAt)}</Text> : null}
+      {proposal.introMessage ? <Text style={styles.proposalMessage}>{proposal.introMessage}</Text> : null}
+      {accepted ? (
+        <View style={styles.acceptedBox}>
+          <Text style={styles.acceptedText}>✅ این پیشنهاد پذیرفته شد. {PROPOSAL_ACCEPT_NEXT_STEP_FA}</Text>
+        </View>
+      ) : canDecide ? (
+        <View style={styles.proposalActionsRow}>
+          <PrimaryButton
+            label={busy ? "..." : "✅ انتخاب این پیشنهاد"}
+            color={COLORS.teal}
+            onPress={() => {
+              Alert.alert("پذیرش پیشنهاد", `پیشنهاد ${proposal.installerName ?? ""} به مبلغ ${formatToman(proposal.amount)} پذیرفته شود؟`, [
+                { text: "انصراف", style: "cancel" },
+                { text: "پذیرش", style: "default", onPress: onAccept },
+              ]);
+            }}
+            disabled={busy}
+            style={styles.flexButton}
+          />
+          <PrimaryButton
+            label="رد کردن"
+            color={COLORS.coral}
+            onPress={onReject}
+            disabled={busy}
+            style={styles.flexButton}
+          />
         </View>
       ) : null}
     </View>
@@ -749,7 +923,7 @@ function CustomerOrderWizard({ onClose, onCreated }: { onClose: () => void; onCr
                       ) : null}
                       {key === "IN_PERSON_VISIT" && enabled ? (
                         <Text style={styles.methodDepositNote}>
-                          بیعانه {formatToman(config.pricing.inPersonVisit.depositDefault)} — پرداخت واقعی در بیلد 016
+                          بیعانه {formatToman(config.pricing.inPersonVisit.depositDefault)} — پرداخت واقعی در بیلد 017
                         </Text>
                       ) : null}
                     </View>
@@ -993,7 +1167,7 @@ function CustomerOrderWizard({ onClose, onCreated }: { onClose: () => void; onCr
                       )}
                     </Text>
                   </View>
-                  <Text style={styles.hintText}>پرداخت واقعی بیعانه در بیلد 016 (پرداخت امانی) فعال می‌شود.</Text>
+                  <Text style={styles.hintText}>پرداخت واقعی بیعانه در بیلد 017 (پرداخت امانی) فعال می‌شود.</Text>
                 </View>
               ) : null}
 
@@ -1469,4 +1643,80 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.sm,
   },
   successButton: { alignSelf: "stretch" },
+
+  /* ── بیلد ۰۱۶ — پیشنهادهای دریافتی مشتری ── */
+  proposalCountChip: {
+    alignSelf: "flex-start",
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: COLORS.teal,
+    backgroundColor: COLORS.tealLight,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  proposalCountText: { fontSize: 10.5, fontWeight: "800", color: COLORS.tealDark },
+  slotLine: { fontSize: 11, fontWeight: "800", color: COLORS.tealDark, textAlign: "right" },
+  priorityHintBox: {
+    backgroundColor: "#f0fdfa",
+    borderColor: "#99f6e4",
+    borderWidth: 1,
+    borderRadius: RADII.md,
+    padding: SPACING.md,
+  },
+  priorityHintText: { fontSize: 11, lineHeight: 19, fontWeight: "700", color: "#0f766e", textAlign: "right" },
+  proposalList: { gap: SPACING.sm },
+  proposalCard: {
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.slateLight,
+    borderRadius: RADII.lg,
+    padding: SPACING.md,
+    gap: 6,
+  },
+  proposalCardAccepted: { backgroundColor: "#ecfdf5", borderColor: "#a7f3d0" },
+  proposalTopRow: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" },
+  proposalName: { fontSize: 12.5, fontWeight: "900", color: COLORS.navy, textAlign: "right", flexShrink: 1 },
+  proposalMeta: { fontSize: 10.5, color: COLORS.textSecondary, textAlign: "right" },
+  trustRow: { flexDirection: "row-reverse", flexWrap: "wrap", gap: 6 },
+  trustText: {
+    fontSize: 10,
+    fontWeight: "800",
+    color: COLORS.textSecondary,
+    backgroundColor: COLORS.white,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    overflow: "hidden",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  proposalAmountBox: {
+    flexDirection: "row-reverse",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: COLORS.tealLight,
+    borderRadius: RADII.md,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 10,
+  },
+  proposalAmountLabel: { fontSize: 12, fontWeight: "800", color: COLORS.navy },
+  proposalAmountValue: { fontSize: 13, fontWeight: "900", color: COLORS.tealDark },
+  proposalSlot: { fontSize: 11.5, fontWeight: "800", color: COLORS.navy, textAlign: "right" },
+  proposalMessage: { fontSize: 11.5, lineHeight: 19, color: COLORS.textSecondary, textAlign: "right" },
+  proposalActionsRow: { flexDirection: "row-reverse", gap: SPACING.sm },
+  acceptedBox: {
+    backgroundColor: "#d1fae5",
+    borderRadius: RADII.md,
+    padding: SPACING.md,
+  },
+  acceptedText: { fontSize: 11.5, lineHeight: 19, fontWeight: "800", color: "#047857", textAlign: "right" },
+  emptyProposalsBox: {
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.slateLight,
+    borderRadius: RADII.lg,
+    padding: SPACING.lg,
+  },
+  emptyProposalsText: { fontSize: 11.5, lineHeight: 19, color: COLORS.textSecondary, textAlign: "center" },
 });

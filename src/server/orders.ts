@@ -2,9 +2,13 @@ import { db } from "@/lib/db";
 import {
   ORDER_PAYMENT_PENDING_FA,
   canCustomerCancel,
+  computePriorityStatus,
   parseOrderPayload,
+  priorityTimeLeftFA,
+  slotLabelFA,
   type OrderPricingMethod,
   type OrderPricingPayload,
+  type OrderPriorityStatus,
   type OrderStatus,
   type OrderTimelineEvent,
 } from "@shared/order-core";
@@ -53,6 +57,10 @@ export interface AppendOrderEventInput {
   actorName?: string | null;
   actorRole?: string | null;
   note?: string | null;
+  /** بیلد 016 — نوع رویداد صریح (CREATED / PROPOSAL_SUBMITTED / PRIORITY_EXPIRED / ...) */
+  eventType?: string | null;
+  /** بیلد 016 — متادیتا JSON (مثلاً مبلغ پیشنهاد) */
+  metadata?: string | null;
 }
 
 /** ثبت رویداد تایم‌لاین — فقط افزودنی؛ ویرایش/حذف وجود ندارد */
@@ -66,6 +74,8 @@ export async function appendOrderEvent(input: AppendOrderEventInput): Promise<vo
       actorName: input.actorName ?? null,
       actorRole: input.actorRole ?? null,
       note: input.note ?? null,
+      eventType: input.eventType ?? "STATUS_CHANGED",
+      metadata: input.metadata ?? null,
     },
   });
 }
@@ -90,12 +100,12 @@ export function readOrderTimeline(
 /* ─────────── سریال‌سازی ایمن ─────────── */
 
 /**
- * ⚠️ قانون ضد تبانی بیلد 015: تا فعال شدن پرداخت امانی (بیلد 016)، آدرس و
+ * ⚠️ قانون ضد تبانی بیلد 015: تا فعال شدن پرداخت امانی (بیلد 017)، آدرس و
  * شماره تماس مشتری در پاسخِ مسیرهای نصاب هرگز خارج نمی‌شود — رشته‌های قفل
  * صادقانه جایگزین می‌شوند. ادمین و خودِ مشتری محدود نیستند.
  */
-export const ORDER_ADDRESS_LOCK_FA = "🔒 آدرس پس از پرداخت امانی باز می‌شود (بیلد 016)";
-export const ORDER_PHONE_LOCK_FA = "🔒 شماره تماس پس از پرداخت امانی باز می‌شود (بیلد 016)";
+export const ORDER_ADDRESS_LOCK_FA = "🔒 آدرس پس از پرداخت امانی باز می‌شود (بیلد 017)";
+export const ORDER_PHONE_LOCK_FA = "🔒 شماره تماس پس از پرداخت امانی باز می‌شود (بیلد 017)";
 
 /** نمای کارت سفارش — پایه مشترک مشتری/نصاب/ادمین */
 export interface OrderCardView {
@@ -115,11 +125,26 @@ export interface OrderCardView {
   completedAt: string | null;
   /** لغو تا قبل از پذیرش نصاب ممکن است */
   canCancel: boolean;
-  /** true فقط در نمای نصاب — پرداخت امانی هنوز در بیلد 016 است */
+  /** true فقط در نمای نصاب — پرداخت امانی هنوز در بیلد 017 است */
   addressLocked: boolean;
   phoneLocked: boolean;
   /** یادداشت صادقانه پرداخت — همه نماها */
   paymentPendingNotice: string;
+
+  /* ── بیلد 016 — قانون ۲ ساعته + تقویم + پیشنهاد ── */
+  /** وضعیت اولویت لحظه‌ای (ALL / SHOP_EXCLUSIVE / CITY_WIDE) */
+  priorityStatus: OrderPriorityStatus;
+  /** پایان پنجره اولویت فروشگاه (ISO) — null اگر بدون فروشگاه معرف */
+  priorityUntil: string | null;
+  /** برچسب باقیمانده پنجره — «تا ۴۵ دقیقه دیگر» */
+  priorityTimeLeft: string | null;
+  /** نام فروشگاه معرف — برای Badge «نصاب منتخب» و خط راهنمای مشتری */
+  referredShopName: string | null;
+  /** شناسه User فروشگاه معرف */
+  referringShopId: string | null;
+  /** شیفت رزروشده سفارش — برچسب کامل فارسی */
+  scheduledSlotLabel: string | null;
+  scheduledSlotId: string | null;
 }
 
 interface OrderRowInput {
@@ -134,6 +159,13 @@ interface OrderRowInput {
   createdAt: Date;
   acceptedAt: Date | null;
   completedAt: Date | null;
+  /* ── بیلد 016 — اولویت فروشگاه و شیفت ── */
+  referringShopId?: string | null;
+  shopPriorityUntil?: Date | null;
+  priorityStatus?: string | null;
+  scheduledSlotId?: string | null;
+  scheduledSlot?: { date: string; startTime: string; endTime: string } | null;
+  referringShop?: { shopProfile?: { shopName: string } | null } | null;
   customer?: { displayName: string | null } | null;
   installer?: { displayName: string | null; fullName?: string | null } | null;
 }
@@ -144,6 +176,7 @@ export function serializeOrderCard(
   viewer: "customer" | "installer" | "admin",
 ): OrderCardView {
   const method = (order.pricingMethod as OrderPricingMethod) ?? "CALCULATOR";
+  const priority = computePriorityStatus(order.referringShopId ?? null, order.shopPriorityUntil ?? null);
   return {
     id: order.id,
     orderNumber: order.orderNumber,
@@ -163,10 +196,103 @@ export function serializeOrderCard(
     addressLocked: viewer === "installer",
     phoneLocked: viewer === "installer",
     paymentPendingNotice: ORDER_PAYMENT_PENDING_FA,
+
+    priorityStatus: priority,
+    priorityUntil: order.shopPriorityUntil?.toISOString() ?? null,
+    priorityTimeLeft: priority === "SHOP_EXCLUSIVE" ? priorityTimeLeftFA(order.shopPriorityUntil ?? null) : null,
+    referredShopName: order.referringShop?.shopProfile?.shopName ?? null,
+    referringShopId: order.referringShopId ?? null,
+    scheduledSlotLabel: order.scheduledSlot ? slotLabelFA(order.scheduledSlot.date, order.scheduledSlot.startTime, order.scheduledSlot.endTime) : null,
+    scheduledSlotId: order.scheduledSlotId ?? null,
   };
 }
 
 const ORDER_PRICING_METHODS_SAFE = new Set<string>(["CALCULATOR", "PHOTO_VISIT", "IN_PERSON_VISIT"]);
+
+/**
+ * نمای پیشنهاد قیمتی برای مشتری — شامل اطلاعات اعتبار نصاب (بیلد 013) بدون
+ * هیچ داده تماسی (قانون ضد تبانی).
+ */
+export interface ProposalCustomerView {
+  id: string;
+  orderId: string;
+  installerId: string;
+  installerName: string | null;
+  /** شناسه پروفایل عمومی نصاب برای «مشاهده پروفایل کامل» */
+  installerProfileId: string | null;
+  rating: number | null;
+  ratingCount: number | null;
+  /** روزشمار عضویت — از createdAt پروفایل */
+  membershipDays: number | null;
+  affiliatedShopName: string | null;
+  completedJobs: number | null;
+  punctualityScore: number | null;
+  satisfactionScore: number | null;
+  qualityScore: number | null;
+  amount: number;
+  estimatedDurationMinutes: number | null;
+  /** برچسب کامل شیفت پیشنهادی — «شنبه ۱۲ آبان — ساعت ۰۸:۰۰ تا ۱۲:۰۰» */
+  slotLabel: string | null;
+  slotId: string | null;
+  introMessage: string | null;
+  status: string;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+/** سریال‌سازی پیشنهاد برای نمای مشتری — از ردیف join-شده دیتابیس */
+export function serializeProposalForCustomer(proposal: {
+  id: string;
+  orderId: string;
+  installerId: string;
+  amount: number;
+  estimatedDurationMinutes: number | null;
+  slotId: string | null;
+  slot?: { date: string; startTime: string; endTime: string } | null;
+  introMessage: string | null;
+  status: string;
+  expiresAt: Date | null;
+  createdAt: Date;
+  installer: {
+    installerProfile: {
+      id: string;
+      fullName: string;
+      rating: number | null;
+      ratingCount: number | null;
+      createdAt: Date;
+      affiliatedShopName: string | null;
+      completedJobs: number | null;
+      punctualityScore: number | null;
+      satisfactionScore: number | null;
+      qualityScore: number | null;
+    } | null;
+  } | null;
+}): ProposalCustomerView {
+  const profile = proposal.installer?.installerProfile ?? null;
+  return {
+    id: proposal.id,
+    orderId: proposal.orderId,
+    installerId: proposal.installerId,
+    installerName: profile?.fullName ?? null,
+    installerProfileId: profile?.id ?? null,
+    rating: profile?.rating ?? null,
+    ratingCount: profile?.ratingCount ?? null,
+    membershipDays: profile ? Math.max(0, Math.floor((Date.now() - profile.createdAt.getTime()) / 86_400_000)) : null,
+    affiliatedShopName: profile?.affiliatedShopName ?? null,
+    completedJobs: profile?.completedJobs ?? null,
+    punctualityScore: profile?.punctualityScore ?? null,
+    satisfactionScore: profile?.satisfactionScore ?? null,
+    qualityScore: profile?.qualityScore ?? null,
+    amount: proposal.amount,
+    estimatedDurationMinutes: proposal.estimatedDurationMinutes,
+    slotLabel: proposal.slot ? slotLabelFA(proposal.slot.date, proposal.slot.startTime, proposal.slot.endTime) : null,
+    slotId: proposal.slotId ?? null,
+    introMessage: proposal.introMessage ?? null,
+    status: proposal.status,
+    expiresAt: proposal.expiresAt?.toISOString() ?? null,
+    createdAt: proposal.createdAt.toISOString(),
+  };
+}
 
 /** نمای کامل سفارش — payload + تایم‌لاین + قفل‌های نقش‌محور */
 export function serializeOrderDetail(
