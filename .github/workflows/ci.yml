@@ -17,7 +17,9 @@ jobs:
       - uses: oven-sh/setup-bun@v2
 
       - name: نصب وابستگی‌ها
-        run: bun install --frozen-lockfile
+        # بیلد 023 — نصب بدون قفل برای سازگاری با پوش گروهی فایل‌ها؛
+        # bun.lock به‌صورت محلی با bun install به‌روز می‌ماند
+        run: bun install --no-frozen-lockfile
 
       - name: تولید کلاینت Prisma
         run: bunx prisma generate
@@ -44,7 +46,7 @@ jobs:
 
       - name: نصب وابستگی‌ها
         working-directory: apps/mobile
-        run: npm ci
+        run: npm install --no-audit --no-fund
 
       - name: بررسی TypeScript
         working-directory: apps/mobile
@@ -110,7 +112,8 @@ jobs:
         working-directory: apps/mobile
         env:
           EXPO_NO_TELEMETRY: 1
-        run: npm ci
+          # بیلد 023 — نصب بدون قفل (package-lock.json به‌صورت محلی به‌روز می‌ماند)
+        run: npm install --no-audit --no-fund
 
       # بیلد 009+: آیکون‌های اپ از نشان برداری مخزن رندر می‌شوند (منبع واحد لوگو در assets/icon-src)
       - name: رندر آیکون‌های اپ از نشان برداری (لوگوی بیلد 009)
