@@ -1,3 +1,4 @@
+import { subscribePanelTab } from "./panel-events";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { Pressable, ScrollView, StyleSheet, Text, View, Image } from "react-native";
@@ -65,6 +66,30 @@ export function InstallerDashboard({ user, docStatus, documentsCard, initialTab,
   useEffect(() => {
     onTabChange?.(activeTab);
   }, [activeTab, onTabChange]);
+
+  /* بیلد 026 — پیمایش منوی کشویی به تب داشبورد (همگام با وب) */
+  useEffect(() => {
+    return subscribePanelTab(({ tab }) => {
+      const mapping: Record<string, InstallerPanelTab> = {
+        profile: "profile",
+        portfolio: "portfolio",
+        calendar: "calendar",
+        orders: "orders",
+        proposals: "orders",
+        trips: "orders",
+        wallet: "wallet",
+        chats: "chat",
+        notifications: "orders",
+        showcase: "portfolio",
+        ratings: "profile",
+        complaints: "profile",
+        "complaint-list": "profile",
+        "complaint-chat": "profile",
+      };
+      const mapped = tab ? mapping[tab] : undefined;
+      if (mapped) setActiveTab(mapped);
+    });
+  }, []);
   const chatUnread = useChatUnreadCount(20);
 
   return (
@@ -79,6 +104,8 @@ export function InstallerDashboard({ user, docStatus, documentsCard, initialTab,
 
       {activeTab === "profile" ? (
         <View style={{ gap: SPACING.md }}>
+          {/* بیلد 026 — نشان نوع سرویس ارائه‌دهنده (نصاب خدمات / وانت بار) */}
+          <ProviderKindChipMobile />
           <ProfileTab user={user} docStatus={docStatus} documentsCard={documentsCard} />
           {/* بیلد 025 — بخش امتیازها (پاسخ‌دادن + روند) — بخشی از پروفایل */}
           {user?.id ? <PanelRatingsSectionMobile role="installer" userId={user.id} /> : null}
@@ -1093,4 +1120,39 @@ const styles = StyleSheet.create({
   placeholderEmoji: { fontSize: 26 },
   placeholderTitle: { fontSize: 13.5, fontWeight: "900", color: COLORS.navy, textAlign: "center" },
   placeholderBody: { fontSize: 11.5, lineHeight: 19, color: COLORS.textSecondary, textAlign: "center" },
+
+  /* بیلد 026 — نشان نوع سرویس ارائه‌دهنده */
+  providerChip: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    alignSelf: "flex-start",
+  },
+  providerChipText: { fontSize: 11.5, fontWeight: "800" },
 });
+
+
+/** بیلد 026 — نشان نوع سرویس ارائه‌دهنده (همگام با وب) */
+function ProviderKindChipMobile() {
+  const [providerKind, setProviderKind] = useState<string>("SERVICE");
+  useEffect(() => {
+    let cancelled = false;
+    apiGet<{ ok: boolean; context?: { providerKind?: string } }>("/api/me/panel-context")
+      .then((data) => {
+        if (!cancelled && data.ok && data.context?.providerKind) setProviderKind(data.context.providerKind);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const isTransport = providerKind === "TRANSPORT";
+  return (
+    <View style={[styles.providerChip, { backgroundColor: isTransport ? "#fffbeb" : "#ecfdf5", borderColor: isTransport ? "#fcd34d" : "#a7f3d0" }]}>
+      <Text style={[styles.providerChipText, { color: isTransport ? "#92400e" : "#047857" }]}>
+        {isTransport ? "🚚 وانت بار — پنل مستقل حمل بار (بیلد ۰۲۷)" : "نصاب خدمات"}
+      </Text>
+    </View>
+  );
+}

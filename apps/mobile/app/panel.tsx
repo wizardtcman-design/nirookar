@@ -42,6 +42,8 @@ import { apiGet, apiPut, connectionErrorMessage } from "../src/lib/api-client";
 import { compressImageTo200KB } from "../src/image-compressor";
 import { formatJalaliDateTime } from "../src/orders-shared";
 import { NotificationsBell } from "../src/notifications-bell";
+import { PanelDrawerMobile } from "../src/panel-drawer";
+import { subscribePanelTab } from "../src/panel-events";
 import { AdminAnalytics } from "../src/admin-analytics";
 import { AdminComplaintsMobile, AdminRatingsMobile, AdminReportsSummaryMobile } from "../src/ratings-complaints";
 import { AdminUsers } from "../src/admin-users";
@@ -209,6 +211,28 @@ function CustomerDashboard({ user, initialTab, initialQuery, initialCategory, on
   useEffect(() => {
     onTabChange?.(activeTab);
   }, [activeTab, onTabChange]);
+
+  /* بیلد 026 — پیمایش منوی کشویی به تب داشبورد (همگام با وب) */
+  useEffect(() => {
+    return subscribePanelTab(({ tab }) => {
+      const mapping: Record<string, CustomerPanelTab> = {
+        profile: "profile",
+        wallet: "wallet",
+        orders: "orders",
+        posts: "posts",
+        chats: "chat",
+        notifications: "profile",
+        complaints: "profile",
+        "complaint-new": "profile",
+        "complaint-list": "profile",
+        "complaint-chat": "profile",
+        "my-ratings": "orders",
+        referral: "profile",
+      };
+      const mapped = tab ? mapping[tab] : undefined;
+      if (mapped) setActiveTab(mapped);
+    });
+  }, []);
   const chatUnread = useChatUnreadCount(20);
   const [wallet, setWallet] = useState<WalletData | null>(null);
   const [walletLoading, setWalletLoading] = useState(true);
@@ -1029,6 +1053,24 @@ export default function PanelScreen() {
                           ? "panel-profile"
                           : "home",
   );
+  /* بیلد 026 — منوی کشویی سه‌خط (همگام با وب) + نوع سرویس ارائه‌دهنده */
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [providerKind, setProviderKind] = useState<string>("SERVICE");
+
+  useEffect(() => {
+    let cancelled = false;
+    apiGet<{ ok: boolean; context?: { providerKind?: string } }>("/api/me/panel-context")
+      .then((data) => {
+        if (!cancelled && data.ok && data.context?.providerKind) {
+          setProviderKind(data.context.providerKind);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const handlePanelTabChange = useCallback((tab: string) => {
     const mapped: Record<string, MainTabId> = {
       home: "home",
@@ -1053,6 +1095,30 @@ export default function PanelScreen() {
 
   return (
     <AppShell active={navTab} title={`پنل ${roleLabel}`}>
+      {/* بیلد 026 — ردیف منوی کشویی: نام + نقش، زیر آن دکمه سه‌خط */}
+      <View style={styles.drawerRow}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="باز کردن منو"
+          onPress={() => setDrawerOpen(true)}
+          style={({ pressed }) => [styles.drawerButton, pressed && { opacity: 0.8 }]}
+        >
+          <Ionicons name="menu" size={20} color={COLORS.navy} />
+        </Pressable>
+      </View>
+      <PanelDrawerMobile
+        visible={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        dashboardType={
+          isInstaller
+            ? (providerKind === "TRANSPORT" ? "VANETBAR" : "INSTALLER")
+            : user.role === "shop"
+              ? "SHOP"
+              : "CUSTOMER"
+        }
+        displayName={user.displayName}
+        roleLabel={roleLabel}
+      />
       <IdentityCard
         displayName={user.displayName}
         phone={user.phone}
@@ -1505,6 +1571,27 @@ const styles = StyleSheet.create({
   roleColorText: { flex: 1, fontSize: 11, fontWeight: "800", lineHeight: 17 },
 
   /* خروج و حذف حساب */
+  /* بیلد 026 — ردیف دکمه منوی کشویی */
+  drawerRow: {
+    flexDirection: "row-reverse",
+    justifyContent: "flex-start",
+    marginTop: SPACING.sm,
+  },
+  drawerButton: {
+    minWidth: 44,
+    minHeight: 44,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.white,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#0f172a",
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
+  },
   logoutWide: {
     flexDirection: "row-reverse",
     alignItems: "center",

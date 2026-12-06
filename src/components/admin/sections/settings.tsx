@@ -105,6 +105,14 @@ export function SettingsSection({ role }: { role: AdminRole }) {
   function patchShipping(update: Partial<PlatformSettings["shipping"]>) {
     setSettings((prev) => (prev ? { ...prev, shipping: { ...prev.shipping, ...update } } : prev));
   }
+
+  /* بیلد ۰۲۶ — patch تودرتوی احراز هویت OTP و پیامک + درخواست پذیرش مجدد قوانین */
+  function patchAuth(update: Partial<PlatformSettings["auth"]>) {
+    setSettings((prev) => (prev ? { ...prev, auth: { ...prev.auth, ...update } } : prev));
+  }
+  function patchSms(update: Partial<PlatformSettings["sms"]>) {
+    setSettings((prev) => (prev ? { ...prev, sms: { ...prev.sms, ...update } } : prev));
+  }
   function patchShopRevenueModel(update: Partial<PlatformSettings["shopRevenueModel"]>) {
     setSettings((prev) => (prev ? { ...prev, shopRevenueModel: { ...prev.shopRevenueModel, ...update } } : prev));
   }
@@ -167,31 +175,19 @@ export function SettingsSection({ role }: { role: AdminRole }) {
       <SectionBanner live extra="تمام اعداد تجاری پلتفرم فقط از همین بخش مدیریت می‌شوند (قانون صفر درصد هاردکد) و هر تغییر در Audit Log ثبت می‌شود." />
 
       {/* ── احراز هویت و ورود ── */}
-      <SettingsCard title="احراز هویت و ورود کاربران" live>
-        <div className="space-y-3">
-          <div className="flex items-start justify-between gap-4 rounded-xl bg-slate-50 p-4">
-            <div>
-              <Label htmlFor="otp-enabled" className="text-[13px] font-black text-brand-navy">
-                ورود با کد تأیید پیامکی (OTP)
-              </Label>
-              <p className="mt-1.5 max-w-xl text-[11.5px] leading-6 text-slate-500">
-                خاموش (پیش‌فرض): ورود و ثبت‌نام با «شماره موبایل + کد ملی یکتا + رمز عبور» — بدون نیاز به کد پیامکی،
-                مناسب تا زمان خرید پنل پیامک. روشن: جریان کد تأیید (الان Sandbox با کد آزمایشی؛ بعداً سرویس پیامک واقعی).
-              </p>
-            </div>
-            <Switch
-              id="otp-enabled"
-              checked={settings.otpEnabled}
-              disabled={!canManage}
-              onCheckedChange={(checked) => patch({ otpEnabled: checked })}
-              aria-label="سوئیچ ورود با کد تأیید پیامکی"
-            />
-          </div>
-          <p className="text-[11px] leading-6 text-slate-400">
-            توجه: حساب‌های قدیمی که با کد تأیید ساخته شده‌اند رمز عبور ندارند؛ برای ورود آن‌ها باید همین سوئیچ موقتاً روشن شود.
-          </p>
-        </div>
-      </SettingsCard>
+      {/* ── بیلد 026 — احراز هویت OTP کامل ── */}
+      <AuthOtpSettingsCard
+        settings={settings}
+        canManage={canManage}
+        patchAuth={patchAuth}
+        patch={patch}
+      />
+
+      {/* ── بیلد 026 — سرویس پیامک ── */}
+      <SmsSettingsCard settings={settings} canManage={canManage} patchSms={patchSms} />
+
+      {/* ── بیلد 026 — صفحات قانونی (CMS) ── */}
+      <LegalPagesCard canManage={canManage} />
 
       {/* ── درآمد از نصاب ── */}
       <SettingsCard title="درآمد پلتفرم از نصاب‌ها" live>
@@ -2515,21 +2511,27 @@ function NumberField({
 function ToggleRow({
   id,
   label,
+  description,
   checked,
   disabled,
   onCheckedChange,
 }: {
   id: string;
   label: string;
+  /** بیلد 026 — توضیح فارسی زیر برچسب (اختیاری) */
+  description?: string;
   checked: boolean;
   disabled?: boolean;
   onCheckedChange: (checked: boolean) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/60 p-3.5">
-      <Label htmlFor={id} className="cursor-pointer text-[12px] font-bold leading-5 text-slate-700">
-        {label}
-      </Label>
+    <div className="flex items-start justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/60 p-3.5">
+      <div className="min-w-0">
+        <Label htmlFor={id} className="cursor-pointer text-[12px] font-bold leading-5 text-slate-700">
+          {label}
+        </Label>
+        {description ? <p className="mt-1 text-[10.5px] leading-5 text-slate-400">{description}</p> : null}
+      </div>
       <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} />
     </div>
   );
@@ -3011,5 +3013,465 @@ function BannerCrudCard({ disabled }: { disabled?: boolean }) {
         هر تغییر بنر در Audit Log ثبت می‌شود. کلیک بنر با نوع SHOP/INSTALLER/POST به پروفایل مقصد در همان اپ می‌رود و EXTERNAL با تأیید کاربر باز می‌شود.
       </p>
     </section>
+  );
+}
+
+/* ────────────────────────────────────────────────
+ * بیلد 026 — احراز هویت OTP + سرویس پیامک + صفحات قانونی
+ * همه اعداد از PlatformSettings — صفر هاردکد
+ * ──────────────────────────────────────────────── */
+
+const AUTH_OTP_LENGTH_RANGE = { min: 4, max: 8 };
+const AUTH_TTL_RANGE = { min: 30, max: 600 };
+const AUTH_COOLDOWN_RANGE = { min: 15, max: 300 };
+const AUTH_ATTEMPTS_RANGE = { min: 2, max: 10 };
+const AUTH_RATE_HOUR_RANGE = { min: 1, max: 20 };
+const AUTH_RATE_DAY_RANGE = { min: 2, max: 50 };
+const AUTH_RATE_IP_RANGE = { min: 5, max: 100 };
+const AUTH_LOCKOUT_RANGE = { min: 1, max: 1440 };
+
+const RECOVERY_METHOD_LABELS: Record<string, string> = {
+  NATIONAL_ID: "کد ملی",
+  OTP: "کد تأیید پیامکی",
+  BOTH: "کد ملی یا کد پیامکی",
+};
+
+const SMS_PROVIDER_LABELS: Record<string, string> = {
+  NONE: "غیرفعال",
+  SANDBOX: "حالت آزمایشی",
+  KAVENEGAR: "کاوه‌نگار",
+  SMSIR: "اسمس‌آی‌آر",
+  FARAZSMS: "فراز اس‌ام‌اس",
+  CUSTOM: "سرویس سفارشی",
+};
+
+const SMS_STATUS_LABELS: Record<string, string> = {
+  UNCONFIGURED: "پیکربندی نشده — کلید API در متغیرهای محیطی نیست",
+  READY: "آماده — کلید API از متغیرهای محیطی خوانده شد",
+  SANDBOX: "حالت آزمایشی — کد در لاگ سرور چاپ می‌شود",
+};
+
+/** کارت تنظیمات کامل احراز هویت OTP — بیلد 026 */
+function AuthOtpSettingsCard({
+  settings,
+  canManage,
+  patchAuth,
+  patch,
+}: {
+  settings: PlatformSettings;
+  canManage: boolean;
+  patchAuth: (update: Partial<PlatformSettings["auth"]>) => void;
+  patch: (update: Partial<PlatformSettings>) => void;
+}) {
+  const auth = settings.auth;
+  return (
+    <SettingsCard title="احراز هویت با کد پیامکی (OTP) — بیلد ۰۲۶" live>
+      <div className="space-y-3">
+        <ToggleRow
+          id="otp-master"
+          label="ورود و ثبت‌نام با کد تأیید پیامکی (کلید سراسری)"
+          description="خاموش (پیش‌فرض): ورود/ثبت‌نام با «موبایل + کد ملی + رمز عبور». روشن: جریان کد تأیید — سوئیچ‌های زیر فقط وقتی این کلید روشن است اثر دارند."
+          checked={auth.otpEnabled}
+          disabled={!canManage}
+          onCheckedChange={(checked) => {
+            patchAuth({ otpEnabled: checked });
+            // همگام‌سازی با فیلد قدیمی otpEnabled (سازگاری UI)
+            patch({ otpEnabled: checked });
+          }}
+        />
+        <div className="grid gap-3 sm:grid-cols-3">
+          <ToggleRow id="otp-signup" label="OTP در ثبت‌نام" description="ثبت‌نام پس از تأیید کد پیامکی انجام شود" checked={auth.signupOtpEnabled} disabled={!canManage || !auth.otpEnabled} onCheckedChange={(checked) => patchAuth({ signupOtpEnabled: checked })} />
+          <ToggleRow id="otp-login" label="OTP در ورود" description="ورود با شماره + کد (انتخاب نقش برای حساب چندنقشی)" checked={auth.loginOtpEnabled} disabled={!canManage || !auth.otpEnabled} onCheckedChange={(checked) => patchAuth({ loginOtpEnabled: checked })} />
+          <ToggleRow id="otp-recovery" label="OTP در بازیابی رمز" description="بازیابی رمز با کد پیامکی — طبق روش انتخابی زیر" checked={auth.recoveryOtpEnabled} disabled={!canManage || !auth.otpEnabled} onCheckedChange={(checked) => patchAuth({ recoveryOtpEnabled: checked })} />
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="auth-recovery-method">روش بازیابی رمز عبور</Label>
+            <select
+              id="auth-recovery-method"
+              value={auth.recoveryMethod}
+              disabled={!canManage}
+              onChange={(event) => patchAuth({ recoveryMethod: event.target.value as "NATIONAL_ID" | "OTP" | "BOTH" })}
+              className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-[13px] outline-none focus:border-brand-teal"
+            >
+              {(Object.keys(RECOVERY_METHOD_LABELS) as Array<"NATIONAL_ID" | "OTP" | "BOTH">).map((method) => (
+                <option key={method} value={method}>{RECOVERY_METHOD_LABELS[method]}</option>
+              ))}
+            </select>
+            <p className="mt-1 text-[10px] leading-4 text-slate-400">
+              روش فعلی: {RECOVERY_METHOD_LABELS[auth.recoveryMethod]} — تغییر روش فوراً در وب و موبایل اعمال می‌شود
+            </p>
+          </div>
+          <ToggleRow
+            id="auth-terms-required"
+            label="پذیرش قوانین در ثبت‌نام اجباری باشد"
+            description="ثبت‌نام بدون تیک «قوانین را می‌پذیرم» رد می‌شود؛ نسخه و تاریخ پذیرش روی حساب ثبت می‌شود."
+            checked={auth.requireTermsAcceptance}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchAuth({ requireTermsAcceptance: checked })}
+          />
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <NumberField id="auth-otp-length" label="طول کد تأیید" value={auth.otpLength} range={AUTH_OTP_LENGTH_RANGE} disabled={!canManage} onChange={(value) => patchAuth({ otpLength: value })} suffix="رقم" />
+          <NumberField id="auth-ttl" label="اعتبار کد" value={auth.otpTtlSeconds} range={AUTH_TTL_RANGE} disabled={!canManage} onChange={(value) => patchAuth({ otpTtlSeconds: value })} suffix="ثانیه" />
+          <NumberField id="auth-cooldown" label="فاصله ارسال مجدد" value={auth.resendCooldownSeconds} range={AUTH_COOLDOWN_RANGE} disabled={!canManage} onChange={(value) => patchAuth({ resendCooldownSeconds: value })} suffix="ثانیه" />
+          <NumberField id="auth-attempts" label="حداکثر تلاش هر کد" value={auth.maxAttempts} range={AUTH_ATTEMPTS_RANGE} disabled={!canManage} onChange={(value) => patchAuth({ maxAttempts: value })} suffix="بار" />
+          <NumberField id="auth-rate-hour" label="سقف ارسال در ساعت هر شماره" value={auth.maxPerHourPerPhone} range={AUTH_RATE_HOUR_RANGE} disabled={!canManage} onChange={(value) => patchAuth({ maxPerHourPerPhone: value })} suffix="کد" />
+          <NumberField id="auth-rate-day" label="سقف ارسال در روز هر شماره" value={auth.maxPerDayPerPhone} range={AUTH_RATE_DAY_RANGE} disabled={!canManage} onChange={(value) => patchAuth({ maxPerDayPerPhone: value })} suffix="کد" />
+          <NumberField id="auth-rate-ip" label="سقف ارسال در ساعت هر IP" value={auth.maxPerHourPerIp} range={AUTH_RATE_IP_RANGE} disabled={!canManage} onChange={(value) => patchAuth({ maxPerHourPerIp: value })} suffix="کد" />
+          <NumberField id="auth-lockout" label="مدت قفل موقت پس از تلاش زیاد" value={auth.lockoutMinutes} range={AUTH_LOCKOUT_RANGE} disabled={!canManage} onChange={(value) => patchAuth({ lockoutMinutes: value })} suffix="دقیقه" />
+        </div>
+
+        <ToggleRow
+          id="auth-force-logout"
+          label="پس از بازیابی رمز، همه نشست‌های قبلی باطل شود"
+          description="پیش‌فرض روشن — امنیت حساب کاربر پس از هر بازیابی تضمین می‌شود."
+          checked={auth.forceLogoutAllSessionsOnReset}
+          disabled={!canManage}
+          onCheckedChange={(checked) => patchAuth({ forceLogoutAllSessionsOnReset: checked })}
+        />
+        <ToggleRow
+          id="legal-reaccept"
+          label="پذیرش مجدد قوانین پس از تغییر نسخه"
+          description="در صورت تغییر نسخه صفحات قانونی، در ورود بعدی از کاربر پذیرش مجدد خواسته شود."
+          checked={settings.requireTermsReAcceptanceOnVersionChange}
+          disabled={!canManage}
+          onCheckedChange={(checked) => patch({ requireTermsReAcceptanceOnVersionChange: checked })}
+        />
+        <p className="text-[11px] leading-6 text-slate-400">
+          امنیت: کد تأیید هرگز خام ذخیره نمی‌شود (هش scrypt + مقایسه امن)؛ پاسخ‌های عمومی ضد-شمارش؛ لاگ کامل OTP در Audit.
+        </p>
+      </div>
+    </SettingsCard>
+  );
+}
+
+/** کارت تنظیمات سرویس پیامک — بیلد 026؛ کلید API فقط از env */
+function SmsSettingsCard({
+  settings,
+  canManage,
+  patchSms,
+}: {
+  settings: PlatformSettings;
+  canManage: boolean;
+  patchSms: (update: Partial<PlatformSettings["sms"]>) => void;
+}) {
+  const sms = settings.sms;
+  const [testPhone, setTestPhone] = useState("");
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<string | null>(null);
+
+  async function handleTestSend() {
+    if (!/^09\d{9}$/.test(testPhone.replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/\D/g, ""))) {
+      setTestResult("شماره موبایل معتبر نیست");
+      return;
+    }
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const response = await fetch("/api/admin/settings/sms-test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: testPhone }),
+      });
+      const data = (await response.json()) as { ok: boolean; error?: string; message?: string; sandbox?: boolean };
+      setTestResult(data.ok ? (data.message ?? "تست ارسال انجام شد (کد در لاگ سرور)") : (data.error ?? "خطا در تست ارسال"));
+    } catch {
+      setTestResult("خطای ارتباط با سرور");
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  return (
+    <SettingsCard title="سرویس پیامک — بیلد ۰۲۶" live>
+      <div className="space-y-4">
+        <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11.5px] leading-6 text-amber-800">
+          🔒 امنیت: کلید API سرویس پیامک فقط از متغیرهای محیطی سرور (SMS_API_KEY و SMS_PROVIDER) خوانده می‌شود و هرگز
+          در دیتابیس یا پنل ذخیره/نمایش داده نمی‌شود. ادمین فقط سرویس، شماره فرستنده و قالب را انتخاب می‌کند.
+        </p>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="sms-mode">حالت پیامک</Label>
+            <select
+              id="sms-mode"
+              value={sms.smsMode}
+              disabled={!canManage}
+              onChange={(event) => patchSms({ smsMode: event.target.value as "SANDBOX" | "LIVE" })}
+              className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-[13px] outline-none focus:border-brand-teal"
+            >
+              <option value="SANDBOX">SANDBOX — کد ثابت آزمایشی، بدون ارسال واقعی</option>
+              <option value="LIVE">LIVE — ارسال واقعی با سرویس انتخابی</option>
+            </select>
+          </div>
+          <div>
+            <Label htmlFor="sms-provider">سرویس پیامک</Label>
+            <select
+              id="sms-provider"
+              value={sms.provider}
+              disabled={!canManage}
+              onChange={(event) => patchSms({ provider: event.target.value as PlatformSettings["sms"]["provider"] })}
+              className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-[13px] outline-none focus:border-brand-teal"
+            >
+              {(Object.keys(SMS_PROVIDER_LABELS) as Array<keyof typeof SMS_PROVIDER_LABELS>).map((provider) => (
+                <option key={provider} value={provider}>{SMS_PROVIDER_LABELS[provider]}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <Label htmlFor="sms-sender">شماره فرستنده</Label>
+            <Input
+              id="sms-sender"
+              dir="ltr"
+              value={sms.senderNumber}
+              disabled={!canManage}
+              onChange={(event) => patchSms({ senderNumber: event.target.value })}
+              className="mt-1.5 text-[13px]"
+              placeholder="مثلاً 10008663"
+            />
+          </div>
+          <div>
+            <Label htmlFor="sms-template">شناسه قالب کد تأیید (otpTemplateId)</Label>
+            <Input
+              id="sms-template"
+              dir="ltr"
+              value={sms.otpTemplateId}
+              disabled={!canManage}
+              onChange={(event) => patchSms({ otpTemplateId: event.target.value })}
+              className="mt-1.5 text-[13px]"
+              placeholder="شناسه قالب در سرویس پیامک"
+            />
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <p className="text-[11.5px] font-black text-brand-navy">
+            وضعیت سرویس (فقط-خواندنی):{" "}
+            <span className={sms.providerStatus === "READY" ? "text-emerald-600" : sms.providerStatus === "SANDBOX" ? "text-sky-600" : "text-rose-600"}>
+              {SMS_STATUS_LABELS[sms.providerStatus] ?? sms.providerStatus}
+            </span>
+          </p>
+          <p className="mt-1 text-[10.5px] leading-5 text-slate-400">
+            اگر سرویس انتخابی بدون کلید env باشد، ارسال واقعی با پیام روشن «سرویس پیامک پیکربندی نشده» رد می‌شود.
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-3">
+          <Label htmlFor="sms-test-phone">تست ارسال به شماره خودم</Label>
+          <div className="mt-1.5 flex gap-2">
+            <Input
+              id="sms-test-phone"
+              dir="ltr"
+              inputMode="tel"
+              value={testPhone}
+              disabled={!canManage || testing}
+              onChange={(event) => setTestPhone(event.target.value)}
+              className="text-[13px]"
+              placeholder="09xxxxxxxxx"
+            />
+            <button
+              type="button"
+              onClick={() => void handleTestSend()}
+              disabled={!canManage || testing}
+              className="min-h-[40px] shrink-0 rounded-xl bg-brand-teal px-4 text-[12px] font-black text-white disabled:opacity-60"
+            >
+              {testing ? "در حال ارسال..." : "تست ارسال"}
+            </button>
+          </div>
+          {testResult ? <p className="mt-2 text-[11.5px] font-bold text-slate-600">{testResult}</p> : null}
+        </div>
+      </div>
+    </SettingsCard>
+  );
+}
+
+/* ── بیلد 026 — کارت ویرایش صفحات قانونی (CMS) ── */
+
+interface LegalAdminPage {
+  slug: string;
+  title: string;
+  body: string;
+  version: string;
+  isPublished: boolean;
+  updatedAt: string | null;
+  updatedByName: string | null;
+  isNew: boolean;
+}
+
+const LEGAL_SLUG_LABELS: Record<string, string> = {
+  terms: "قوانین و شرایط استفاده",
+  privacy: "حریم خصوصی",
+  returns: "شرایط بازگشت کالا",
+  about: "درباره نیروکار",
+  faq: "پرسش‌های متداول",
+};
+
+/** ویرایشگر متن ساده — پاراگراف؛ بدون HTML خام (sanitize در سرور هم انجام می‌شود) */
+function LegalPagesCard({ canManage }: { canManage: boolean }) {
+  const [pages, setPages] = useState<LegalAdminPage[] | null>(null);
+  const [openSlug, setOpenSlug] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{ title: string; body: string; version: string; isPublished: boolean } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  function load() {
+    fetch("/api/admin/legal")
+      .then((response) => response.json())
+      .then((data: { ok: boolean; pages?: LegalAdminPage[] }) => {
+        if (data.ok && data.pages) setPages(data.pages);
+      })
+      .catch(() => setMessage("خطا در بارگذاری صفحات قانونی"));
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  function openEditor(page: LegalAdminPage) {
+    setOpenSlug(page.slug);
+    setDraft({ title: page.title, body: page.body, version: page.version, isPublished: page.isPublished });
+    setMessage(null);
+  }
+
+  async function save() {
+    if (!openSlug || !draft) return;
+    setSaving(true);
+    setMessage(null);
+    try {
+      const response = await fetch("/api/admin/legal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slug: openSlug, ...draft }),
+      });
+      const data = (await response.json()) as { ok: boolean; error?: string };
+      if (data.ok) {
+        setMessage("ذخیره شد — بلافاصله در وب و موبایل دیده می‌شود");
+        setOpenSlug(null);
+        setDraft(null);
+        load();
+      } else {
+        setMessage(data.error ?? "خطا در ذخیره");
+      }
+    } catch {
+      setMessage("خطای ارتباط با سرور");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <SettingsCard title="صفحات قانونی (CMS) — بیلد ۰۲۶" live>
+      <div className="space-y-3">
+        <p className="text-[11.5px] leading-6 text-slate-500">
+          ویرایشگر متن ساده (پاراگراف) — HTML خام پذیرفته نمی‌شود و سمت سرور هم sanitize می‌شود.
+          ویرایش بلافاصله در «قوانین» منوی همه نقش‌ها (وب و موبایل) دیده می‌شود.
+        </p>
+        {pages === null ? (
+          <p className="text-[12px] text-slate-400">در حال بارگذاری...</p>
+        ) : (
+          <ul className="space-y-2">
+            {pages.map((page) => (
+              <li key={page.slug} className="rounded-xl border border-slate-200 bg-white p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-black text-brand-navy">{page.title}</p>
+                    <p className="mt-0.5 text-[10.5px] text-slate-400">
+                      slug: <span dir="ltr">{page.slug}</span>
+                      {" — "}
+                      {page.isPublished ? "منتشر شده" : "پیش‌نویس"}
+                      {page.updatedAt ? ` — آخرین ویرایش: ${page.updatedByName ?? "-"}` : " — بدون ویرایش"}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openEditor(page)}
+                      className="min-h-[36px] rounded-lg border border-slate-200 bg-white px-3 text-[11.5px] font-extrabold text-brand-navy hover:bg-slate-50"
+                    >
+                      ویرایش
+                    </button>
+                    <a
+                      href={`#/legal/${page.slug}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex min-h-[36px] items-center rounded-lg border border-slate-200 bg-white px-3 text-[11.5px] font-extrabold text-brand-teal hover:bg-slate-50"
+                    >
+                      مشاهده
+                    </a>
+                  </div>
+                </div>
+                {openSlug === page.slug && draft ? (
+                  <div className="mt-3 space-y-2.5 border-t border-slate-100 pt-3">
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      <div>
+                        <Label htmlFor={`legal-title-${page.slug}`}>عنوان</Label>
+                        <Input
+                          id={`legal-title-${page.slug}`}
+                          value={draft.title}
+                          disabled={!canManage || saving}
+                          onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+                          className="mt-1 text-[13px]"
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor={`legal-version-${page.slug}`}>نسخه</Label>
+                        <Input
+                          id={`legal-version-${page.slug}`}
+                          dir="ltr"
+                          value={draft.version}
+                          disabled={!canManage || saving}
+                          onChange={(event) => setDraft({ ...draft, version: event.target.value })}
+                          className="mt-1 text-[13px]"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <Label htmlFor={`legal-body-${page.slug}`}>متن (هر خط خالی = پاراگراف جدید)</Label>
+                      <textarea
+                        id={`legal-body-${page.slug}`}
+                        rows={7}
+                        value={draft.body}
+                        disabled={!canManage || saving}
+                        onChange={(event) => setDraft({ ...draft, body: event.target.value })}
+                        className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-3 text-[13px] leading-7 outline-none focus:border-brand-teal"
+                      />
+                    </div>
+                    <ToggleRow
+                      id={`legal-published-${page.slug}`}
+                      label="منتشر شده باشد"
+                      description="غیرمنتشر در مسیر عمومی «صفحه هنوز منتشر نشده» می‌دهد."
+                      checked={draft.isPublished}
+                      disabled={!canManage || saving}
+                      onCheckedChange={(checked) => setDraft({ ...draft, isPublished: checked })}
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void save()}
+                        disabled={!canManage || saving}
+                        className="min-h-[40px] rounded-xl bg-brand-teal px-4 text-[12px] font-black text-white disabled:opacity-60"
+                      >
+                        {saving ? "در حال ذخیره..." : "ذخیره و انتشار"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setOpenSlug(null); setDraft(null); }}
+                        className="min-h-[40px] rounded-xl border border-slate-200 px-4 text-[12px] font-black text-slate-500"
+                      >
+                        انصراف
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+        {message ? <p className="text-[12px] font-bold text-brand-teal">{message}</p> : null}
+      </div>
+    </SettingsCard>
   );
 }

@@ -69,6 +69,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Textarea } from "@/components/ui/textarea";
 import { toPersianDigits } from "@shared/installer-catalog";
 import { navigateToView } from "@/lib/navigation";
+import { usePanelTabEvent } from "@/lib/panel-tab-events";
 import { authRepository } from "@/services";
 import { showcaseApi } from "@/services/showcase-api";
 import type { CustomerOwnProfile } from "@/types/auth";
@@ -113,6 +114,26 @@ const PANEL_TABS: readonly PanelTabItem[] = [
 export function CustomerPanelView() {
   // بیلد ۰۲۰ — تب اول پنل مشتری «🏠 خانه» است (دستور مالک، بخش ۴)
   const [activeTab, setActiveTab] = useState<CustomerPanelTab>("home");
+
+  /* بیلد 026 — پیمایش منوی کشویی به تب پنل (نگاشت کلید رجیستری → کلید تب) */
+  usePanelTabEvent(
+    "panel-customer",
+    {
+      profile: "profile",
+      wallet: "wallet",
+      referral: "profile",
+      orders: "orders-wallet",
+      posts: "posts",
+      chats: "chat",
+      notifications: "orders-wallet",
+      complaints: "profile",
+      "complaint-new": "profile",
+      "complaint-list": "profile",
+      "complaint-chat": "profile",
+      "my-ratings": "orders-wallet",
+    },
+    (tab) => setActiveTab(tab as CustomerPanelTab),
+  );
 
   /* بیلد 020 — ناوبری از خانه به کشف با متن/فیلتر (key باعث بازراه‌اندازی کامل تب کشف می‌شود) */
   const [discoverSeed, setDiscoverSeed] = useState<{ query: string; category: string; nonce: number }>({

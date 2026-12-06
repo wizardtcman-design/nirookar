@@ -10,6 +10,7 @@ import {
 import { installerTrades, serializeOrderCard } from "@/server/orders";
 import { runAutoApprovalSweep } from "@/server/escrow";
 import { getSessionUser } from "@/server/session";
+import { forbidTransportOnInstallerRoutes } from "@/server/provider-guard";
 
 /**
  * GET /api/installer/orders — کارتابل نصاب (بیلد 016 — گام ۶).
@@ -37,6 +38,10 @@ export async function GET(request: Request) {
   if (session.role !== "installer") {
     return NextResponse.json({ ok: false, error: "کارتابل سفارش‌ها فقط برای حساب نصاب فعال است." }, { status: 403 });
   }
+  /* بیلد 026 — وانت بار پنل مستقل خودش را دارد (بیلد 027) */
+  const transportBlock = await forbidTransportOnInstallerRoutes(session);
+  if (transportBlock) return transportBlock;
+
 
   /* قانون ۲ ساعته + انقضای پیشنهادها — computed at read (بدون cron) */
   await expireShopPriorities();

@@ -6,7 +6,7 @@ import { toast } from "sonner";
 
 import { specialtyKeysToLabels } from "@shared/specialties";
 import { toPersianDigits } from "@shared/installer-catalog";
-import { formatTradesLine } from "@shared/trades";
+import { formatTradesLine, PROVIDER_KIND_FA, getTradeKind } from "@shared/trades";
 
 import { LiveBadge, SectionBanner, StatusChip } from "@/components/admin/parts";
 import { Button } from "@/components/ui/button";
@@ -130,6 +130,11 @@ export function InstallersSection() {
               {installer.mainTrade ? (
                 <p className="mt-2 text-[11px] font-bold text-brand-teal-dark">
                   🔧 شغل: {formatTradesLine(installer.mainTrade, installer.secondaryTrades)}
+                  {/* بیلد 026 — نوع سرویس ارائه‌دهنده (وانت بار/نصاب) */}
+                  {" — "}
+                  <span className="rounded-md bg-brand-slate-light px-1.5 py-0.5 text-[10px] font-black text-brand-navy">
+                    {PROVIDER_KIND_FA[getTradeKind(installer.mainTrade)]}
+                  </span>
                 </p>
               ) : null}
               <p className="mt-1 text-[11px] text-slate-500">

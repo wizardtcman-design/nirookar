@@ -205,7 +205,7 @@ async function executeResolution(
     penaltyPoints: number;
     resolutionNotes: string;
   },
-  admin: { id: string; displayName: string; role: string; adminRole: string },
+  admin: { id: string; displayName: string; role: string; adminRole: string | null },
   complaintsSettings: {
     allowNegativeRecovery: boolean;
     penaltyRecipient: "CUSTOMER" | "PLATFORM";

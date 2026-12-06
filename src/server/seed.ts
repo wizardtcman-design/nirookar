@@ -80,6 +80,46 @@ async function runSeed(): Promise<void> {
     // داده خراب — دست نمی‌زنیم؛ ادمین از پنل اصلاح می‌کند
   }
 
+  // ── بیلد 026 — صفحات قانونی: پیش‌نویس پیش‌فرض منتشرشده تا لینک منوها همیشه کار کند ──
+  try {
+    const { LEGAL_PAGE_SLUGS, LEGAL_PAGE_TITLE_FA, LEGAL_DRAFT_BODY, CURRENT_TERMS_VERSION } =
+      await import("@shared/auth-core");
+    for (const slug of LEGAL_PAGE_SLUGS) {
+      const existing = await db.legalPage.findUnique({ where: { slug } });
+      if (!existing) {
+        await db.legalPage.create({
+          data: {
+            slug,
+            title: LEGAL_PAGE_TITLE_FA[slug] ?? slug,
+            body: LEGAL_DRAFT_BODY,
+            version: CURRENT_TERMS_VERSION,
+            isPublished: true,
+            updatedByName: "سیستم (پیش‌نویس اولیه)",
+          },
+        });
+      }
+    }
+  } catch {
+    // seed قانونی هرگز استارت را نمی‌شکند
+  }
+
+  // ── بیلد 026 — مهاجرت idempotent providerKind برای پرونده‌های نصاب موجود ──
+  try {
+    const { deriveProviderKind } = await import("@shared/trades");
+    const stale = await db.installerProfile.findMany({
+      where: { providerKind: "SERVICE" },
+      select: { id: true, mainTrade: true, providerKind: true },
+    });
+    for (const profile of stale) {
+      const derived = deriveProviderKind(profile.mainTrade);
+      if (derived !== profile.providerKind) {
+        await db.installerProfile.update({ where: { id: profile.id }, data: { providerKind: derived } });
+      }
+    }
+  } catch {
+    // مهاجرت هرگز استارت را نمی‌شکند
+  }
+
   const seedPasswordHash = hashPassword(SEED_DEFAULT_PASSWORD);
 
   // ۲) حساب‌های مدیریتی Sandbox — upsert تا تغییر نقش بعدی هم اعمال شود + رمز پیش‌فرض 123456

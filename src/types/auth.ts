@@ -89,7 +89,19 @@ export interface ShopRegistration {
   isTest?: boolean;
 }
 
-export type RegistrationData = CustomerRegistration | InstallerRegistration | ShopRegistration;
+/**
+ * بیلد 026 — فیلدهای مشترک جدید جریان ثبت‌نام:
+ * - acceptedTerms: تیک پذیرش قوانین (الزامی طبق auth.requireTermsAcceptance)؛
+ * - otpToken: توکن کد تأیید ثبت‌نام وقتی signupOtpEnabled روشن است.
+ */
+interface RegistrationCommon {
+  acceptedTerms?: boolean;
+  otpToken?: string;
+}
+
+export type RegistrationData = CustomerRegistration & RegistrationCommon
+  | InstallerRegistration & RegistrationCommon
+  | ShopRegistration & RegistrationCommon;
 
 export type OtpRequestResult = {
   ok: true;
@@ -110,6 +122,47 @@ export type OtpVerifyResult =
 export type PasswordResetVerifyResult = {
   ok: true;
   displayName: string;
+};
+
+
+/* ── بیلد 026 — جریان OTP کامل (سقف نرخ، قفل، انتخاب نقش، بازیابی) ── */
+
+/** هدف کد تأیید — مشترک با هسته */
+export type OtpPurposeV2 = "SIGNUP" | "LOGIN" | "RECOVERY" | "PHONE_CHANGE";
+
+/** درخواست کد (سطح جدید) — پاسخ عمومی ضد-شمارش + پارامترهای شمارش معکوس UI */
+export type OtpV2RequestResult = {
+  ok: true;
+  message: string;
+  sandbox: boolean;
+  sandboxBanner: string | null;
+  /** کد آزمایشی فقط در SANDBOX */
+  sandboxCode: string | null;
+  resendAfterSeconds: number;
+  ttlSeconds: number;
+  otpLength: number;
+};
+
+/** تأیید کد (سطح جدید) */
+export type OtpV2VerifyResult =
+  | { ok: true; otpToken: string; isNew: false; accounts: { role: string; displayName: string }[] }
+  | { ok: true; otpToken: string; isNew: true; accounts: [] };
+
+/** ورود با توکن OTP — انتخاب نقش برای حساب چندنقشی */
+export type OtpLoginResult =
+  | { ok: true; user: AuthUser; token?: string }
+  | { ok: false; needRoleSelection: true; accounts: { role: string; displayName: string }[]; error: string };
+
+/** شروع بازیابی رمز — روش از ادمین تعیین می‌شود */
+export type RecoveryRequestResult = {
+  ok: true;
+  method: "OTP" | "NATIONAL_ID";
+  message: string;
+  sandbox: boolean;
+  sandboxCode: string | null;
+  resendAfterSeconds: number;
+  ttlSeconds: number;
+  otpLength: number;
 };
 
 export type ApiError = { ok: false; error: string };

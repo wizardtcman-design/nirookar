@@ -6,9 +6,11 @@ import {
   Loader2,
   LogIn,
   MailCheck,
+  ScrollText,
   ShieldCheck,
   Smartphone,
   Store,
+  Truck,
   UserRound,
   UserPlus,
   Wrench,
@@ -16,7 +18,7 @@ import {
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import { getTradeOptions, MAX_SECONDARY_TRADES } from "@shared/trades";
+import { getTradeOptions, MAX_SECONDARY_TRADES, TRANSPORT_TRADE_KEY } from "@shared/trades";
 import { getShopCategoryOptions } from "@shared/shop-categories";
 import { toPersianDigits } from "@shared/installer-catalog";
 import {
@@ -32,20 +34,40 @@ import { ImageUploadField } from "@/components/nirookar/image-upload-field";
 import { HonestNotice } from "@/components/nirookar/honest-notice";
 import { PrimaryButton } from "@/components/nirookar/primary-button";
 import { SubPageHeader } from "@/components/nirookar/sub-page-header";
+import { OtpInput } from "@/components/nirookar/auth/otp-input";
 import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/hooks/use-auth";
 import { navigateToView } from "@/lib/navigation";
+import { consumePresetRegisterTrade } from "@/lib/auth-preset";
 import { getRole, ROLE_THEME_STYLES } from "@/lib/roles";
 import { authRepository } from "@/services";
-import type { AuthUser } from "@/types/auth";
+import type { AuthUser, RegistrationData } from "@/types/auth";
 import { cn } from "@/lib/utils";
 
 type UserRole = "customer" | "installer" | "shop";
-type FlowStep = "login" | "phone" | "otp" | "register" | "forgot";
+/** بیلد 026 — گام‌های جریان احراز هویت */
+type FlowStep = "login" | "phone" | "otp" | "otp-login" | "otp-signup" | "role-select" | "register" | "forgot";
+
+/** پیکربندی عمومی احراز هویت — بیلد 026 از /api/platform/config */
+interface PlatformAuthConfig {
+  otpEnabled: boolean;
+  signupOtpEnabled: boolean;
+  loginOtpEnabled: boolean;
+  recoveryOtpEnabled: boolean;
+  recoveryMethod: "NATIONAL_ID" | "OTP" | "BOTH";
+  otpLength: number;
+  resendCooldownSeconds: number;
+  requireTermsAcceptance: boolean;
+  termsVersion: string;
+}
 
 interface PlatformConfig {
   cities: string[];
   otpEnabled: boolean;
+  /** بیلد 026 — تنظیمات کامل احراز هویت OTP */
+  auth: PlatformAuthConfig;
+  /** بیلد 026 — حالت پیامک برای بنر صادقانه */
+  smsMode: "SANDBOX" | "LIVE";
   /** بیلد 011: حالت نمایشی سرور — فعال بودن آن سوئیچ «حالت آزمایشی» فرم ثبت‌نام را نشان می‌دهد */
   demoMode: boolean;
 }
@@ -61,7 +83,10 @@ interface PlatformConfig {
  *
  * حالت otpEnabled روشن: جریان کد تأیید (Sandbox فعلی تا اتصال سرویس پیامک واقعی).
  */
-export function AuthFlowView({ role }: { role: UserRole }) {
+export function AuthFlowView({ role: initialRole }: { role: UserRole }) {
+  /** بیلد 026 — نقش فرم به‌صورت داخلی نگه‌داری می‌شود تا کارت وانت بار بتواند
+   *  فرم ثبت‌نام نصاب را با حرفه وانت بار از پیش انتخاب‌شده باز کند. */
+  const [role, setRole] = useState<UserRole>(initialRole);
   const definition = getRole(role);
   const theme = ROLE_THEME_STYLES[definition.theme];
   const { setUser } = useAuth();
@@ -71,19 +96,47 @@ export function AuthFlowView({ role }: { role: UserRole }) {
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [revealed, setRevealed] = useState(false);
-  const [devCode, setDevCode] = useState<string | null>(null);
   const [otp, setOtp] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // ── بیلد 026 — وضعیت جریان OTP جدید ──
+  /** اطلاعات کد فعال: بنر آزمایشی، کد آزمایشی، cooldown و ttl از سرور */
+  const [otpInfo, setOtpInfo] = useState<{ sandboxBanner: string | null; sandboxCode: string | null; resendAfterSeconds: number; ttlSeconds: number; length: number } | null>(null);
+  /** توکن OTP تأییدشده — ورود با انتخاب نقش */
+  const [otpToken, setOtpToken] = useState<string | null>(null);
+  /** حساب‌های چندنقشی برای انتخاب نقش */
+  const [roleAccounts, setRoleAccounts] = useState<{ role: string; displayName: string }[]>([]);
+  /** فرم ثبت‌نام آماده‌شده که پس از OTP ساخته می‌شود (gate ثبت‌نام) */
+  const [pendingRegistration, setPendingRegistration] = useState<RegistrationData | null>(null);
+  /** پیش‌انتخاب شغل وانت بار از کارت پنجم صفحه ورود */
+  const [initialMainTrade, setInitialMainTrade] = useState<string>("");
 
   useEffect(() => {
     fetch("/api/platform/config")
       .then((response) => response.json())
-      .then((data: { ok: boolean; cities?: string[]; otpEnabled?: boolean; demoMode?: boolean }) => {
+      .then((data: { ok: boolean; cities?: string[]; otpEnabled?: boolean; demoMode?: boolean; auth?: PlatformAuthConfig; smsMode?: "SANDBOX" | "LIVE" }) => {
         if (data.ok) {
           setConfig({
             cities: Array.isArray(data.cities) ? data.cities : ["بم"],
             otpEnabled: Boolean(data.otpEnabled),
+            auth: data.auth
+              ? {
+                  ...data.auth,
+                  otpLength: data.auth.otpLength ?? 5,
+                  resendCooldownSeconds: data.auth.resendCooldownSeconds ?? 60,
+                }
+              : {
+                  otpEnabled: Boolean(data.otpEnabled),
+                  signupOtpEnabled: false,
+                  loginOtpEnabled: false,
+                  recoveryOtpEnabled: false,
+                  recoveryMethod: "NATIONAL_ID",
+                  otpLength: 5,
+                  resendCooldownSeconds: 60,
+                  requireTermsAcceptance: false,
+                  termsVersion: "1.0.0-draft",
+                },
+            smsMode: data.smsMode === "LIVE" ? "LIVE" : "SANDBOX",
             demoMode: Boolean(data.demoMode),
           });
         }
@@ -91,9 +144,36 @@ export function AuthFlowView({ role }: { role: UserRole }) {
       .catch(() => undefined);
   }, []);
 
+  // ── بیلد 026 — کارت وانت بار خانه: فرم ثبت‌نام نصاب با حرفه وانت بار از پیش انتخاب‌شده ──
+  useEffect(() => {
+    // از کارت خانه (ماژول مشترک بین ناوبری) + رویداد درون‌صفحه‌ای
+    const preset = consumePresetRegisterTrade();
+    if (preset) {
+      setRole("installer");
+      setInitialMainTrade(preset);
+      setError(null);
+      setStep("register");
+    }
+    function handler(event: Event) {
+      const trade = (event as CustomEvent).detail as string;
+      if (typeof trade === "string" && trade) {
+        setRole("installer");
+        setInitialMainTrade(trade);
+        setError(null);
+        setStep("register");
+      }
+    }
+    window.addEventListener("nirookar:auth-preset-trade", handler);
+    return () => window.removeEventListener("nirookar:auth-preset-trade", handler);
+  }, []);
+
   const StepIcon = role === "installer" ? Wrench : role === "shop" ? Store : UserRound;
-  const otpEnabled = config?.otpEnabled ?? false;
-  const resolvedStep: FlowStep | null = config === null ? null : otpEnabled && step === "login" ? "phone" : step;
+  const authSettings = config?.auth;
+  const otpEnabled = authSettings?.otpEnabled ?? false;
+  const loginOtpEnabled = authSettings?.loginOtpEnabled ?? false;
+  const signupOtpEnabled = authSettings?.signupOtpEnabled ?? false;
+  /** ورود: با loginOtpEnabled گام شماره؛ وگرنه فرم رمز */
+  const resolvedStep: FlowStep | null = config === null ? null : otpEnabled && loginOtpEnabled && step === "login" ? "phone" : step;
 
   // ── ورود با رمز عبور (حالت پیش‌فرض) ──
   async function handlePasswordLogin(event: React.FormEvent) {
@@ -121,7 +201,7 @@ export function AuthFlowView({ role }: { role: UserRole }) {
     }
   }
 
-  // ── گام ۱ OTP: دریافت کد ──
+  // ── گام ۱ OTP: دریافت کد (بیلد 026 — API جدید با سقف نرخ/قفل) ──
   async function handleRequestOtp(event?: React.FormEvent) {
     event?.preventDefault();
     const value = normalizeDigits(phone).replace(/[\s-]/g, "").trim();
@@ -133,9 +213,16 @@ export function AuthFlowView({ role }: { role: UserRole }) {
     setSubmitting(true);
     setError(null);
     try {
-      const result = await authRepository.requestOtp(value);
-      setDevCode(result.devCode);
-      setStep("otp");
+      const result = await authRepository.requestOtpV2(value, "LOGIN");
+      setOtpInfo({
+        sandboxBanner: result.sandboxBanner,
+        sandboxCode: result.sandboxCode,
+        resendAfterSeconds: result.resendAfterSeconds,
+        ttlSeconds: result.ttlSeconds,
+        length: result.otpLength,
+      });
+      setOtp("");
+      setStep("otp-login");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "خطای نامشخص");
     } finally {
@@ -143,8 +230,8 @@ export function AuthFlowView({ role }: { role: UserRole }) {
     }
   }
 
-  // ── گام ۲ OTP: تأیید کد ──
-  async function handleVerifyOtp(event: React.FormEvent) {
+  // ── گام ۲ OTP: تأیید کد ورود — انتخاب نقش برای حساب چندنقشی ──
+  async function handleVerifyLoginOtp(event: React.FormEvent) {
     event.preventDefault();
     const code = normalizeDigits(otp).replace(/\D/g, "");
     if (!code) {
@@ -154,18 +241,128 @@ export function AuthFlowView({ role }: { role: UserRole }) {
     setSubmitting(true);
     setError(null);
     try {
-      // چندنقشی (0.1.3): نقش این فرم برای اولویت انتخاب حساب ارسال می‌شود
-      const result = await authRepository.verifyOtp(phone, code, role);
-      if (result.isNew) {
+      const result = await authRepository.verifyOtpV2(phone, "LOGIN", code);
+      setOtpToken(result.otpToken);
+      if (result.isNew || result.accounts.length === 0) {
+        // شماره ثبت نشده — فرم ثبت‌نام همان نقش باز می‌شود (با تأیید ثبت‌نام جدا)
         setStep("register");
         return;
       }
-      applyLoginResult(result.user);
+      if (result.accounts.length === 1) {
+        // تک‌نقشی — ورود مستقیم
+        await loginWithToken(result.otpToken, result.accounts[0].role);
+        return;
+      }
+      setRoleAccounts(result.accounts);
+      setStep("role-select");
     } catch (verifyError) {
       setError(verifyError instanceof Error ? verifyError.message : "خطای نامشخص");
     } finally {
       setSubmitting(false);
     }
+  }
+
+  // ── ورود با توکن OTP + نقش انتخابی ──
+  async function loginWithToken(token: string, selectedRole: string) {
+    setSubmitting(true);
+    setError(null);
+    try {
+      const result = await authRepository.loginWithOtpToken(token, selectedRole, "web");
+      if (!result.ok) {
+        // حساب چندنقشی بدون نقش — انتخاب نقش
+        setRoleAccounts(result.accounts);
+        setStep("role-select");
+        return;
+      }
+      applyLoginResult(result.user as AuthUser);
+    } catch (loginError) {
+      setError(loginError instanceof Error ? loginError.message : "خطای نامشخص");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  // ── gate ثبت‌نام با OTP (بیلد 026): پس از فرم ثبت‌نام، کد تأیید SIGNUP ──
+  async function handleVerifySignupOtp(event: React.FormEvent) {
+    event.preventDefault();
+    const code = normalizeDigits(otp).replace(/\D/g, "");
+    if (!code) {
+      setError("کد تأیید را وارد کنید");
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    try {
+      const result = await authRepository.verifyOtpV2(phone, "SIGNUP", code);
+      // ساخت حساب با توکن تأیید + پذیرش قوانین
+      const user = await authRepository.register({
+        ...pendingRegistration,
+        otpToken: result.otpToken,
+        acceptedTerms: true,
+      } as unknown as RegistrationData);
+      setPendingRegistration(null);
+      applyLoginResult(user);
+    } catch (verifyError) {
+      setError(verifyError instanceof Error ? verifyError.message : "خطای نامشخص");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleResendOtp() {
+    setOtp("");
+    setError(null);
+    setSubmitting(true);
+    try {
+      const purpose = step === "otp-signup" ? "SIGNUP" : "LOGIN";
+      const result = await authRepository.resendOtpV2(phone, purpose);
+      setOtpInfo((prev) => ({
+        sandboxBanner: result.sandboxBanner,
+        sandboxCode: result.sandboxCode,
+        resendAfterSeconds: result.resendAfterSeconds,
+        ttlSeconds: result.ttlSeconds,
+        length: result.otpLength,
+        ...(prev ?? {}),
+      }));
+    } catch (resendError) {
+      setError(resendError instanceof Error ? resendError.message : "خطای نامشخص");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  // ── ارسال کد برای ثبت‌نام (gate) — از فرم ثبت‌نام فراخوانی می‌شود ──
+  async function startSignupOtp(data: RegistrationData) {
+    const value = normalizeDigits(data.phone).replace(/[\s-]/g, "").trim();
+    setPhone(value);
+    setSubmitting(true);
+    setError(null);
+    try {
+      const result = await authRepository.requestOtpV2(value, "SIGNUP");
+      setOtpInfo({
+        sandboxBanner: result.sandboxBanner,
+        sandboxCode: result.sandboxCode,
+        resendAfterSeconds: result.resendAfterSeconds,
+        ttlSeconds: result.ttlSeconds,
+        length: result.otpLength,
+      });
+      setPendingRegistration(data);
+      setOtp("");
+      setStep("otp-signup");
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "خطای نامشخص");
+      setStep("register");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  // ── کارت وانت بار — فرم ثبت‌نام نصاب با حرفه وانت بار از پیش انتخاب‌شده ──
+  function openVanetbarSignup() {
+    setRole("installer");
+    setInitialMainTrade(TRANSPORT_TRADE_KEY);
+    setError(null);
+    setStep("register");
   }
 
   // ── پس از ورود یا ثبت‌نام موفق → ورود بلافاصله به پنل شخصی ──
@@ -195,6 +392,9 @@ export function AuthFlowView({ role }: { role: UserRole }) {
     login: definition.title,
     phone: definition.title,
     otp: definition.title,
+    "otp-login": "تأیید کد پیامکی",
+    "otp-signup": "تأیید شماره با کد پیامکی",
+    "role-select": "انتخاب نقش حساب",
     register: `ثبت‌نام ${definition.title.replace("ورود ", "")}`,
     forgot: "بازیابی رمز عبور",
   };
@@ -268,19 +468,31 @@ export function AuthFlowView({ role }: { role: UserRole }) {
               />
             ) : null}
 
-            {resolvedStep === "otp" ? (
-              <OtpStep
+            {resolvedStep === "otp" || resolvedStep === "otp-login" || resolvedStep === "otp-signup" ? (
+              <OtpGateStep
                 phone={phone}
-                devCode={devCode}
                 otp={otp}
+                otpLength={otpInfo?.length ?? authSettings?.otpLength ?? 5}
+                sandboxBanner={otpInfo?.sandboxBanner ?? (config?.smsMode === "SANDBOX" ? "حالت آزمایشی پیامک — کد ثابت نمایشی" : null)}
+                sandboxCode={otpInfo?.sandboxCode ?? null}
+                resendAfterSeconds={otpInfo?.resendAfterSeconds ?? authSettings?.resendCooldownSeconds ?? 60}
                 onOtpChange={(value) => {
                   setOtp(value);
                   setError(null);
                 }}
-                onSubmit={handleVerifyOtp}
-                onResend={() => {
-                  setOtp("");
-                  void handleRequestOtp();
+                onSubmit={resolvedStep === "otp-signup" ? handleVerifySignupOtp : handleVerifyLoginOtp}
+                onResend={() => void handleResendOtp()}
+                submitting={submitting}
+                error={error}
+              />
+            ) : null}
+
+            {resolvedStep === "role-select" ? (
+              <RoleSelectionStep
+                phone={phone}
+                accounts={roleAccounts}
+                onSelect={(selectedRole) => {
+                  if (otpToken) void loginWithToken(otpToken, selectedRole);
                 }}
                 submitting={submitting}
                 error={error}
@@ -294,6 +506,12 @@ export function AuthFlowView({ role }: { role: UserRole }) {
                 cities={config?.cities ?? ["بم"]}
                 passwordMode={!otpEnabled}
                 demoMode={config?.demoMode ?? false}
+                requireTerms={authSettings?.requireTermsAcceptance ?? false}
+                termsVersion={authSettings?.termsVersion ?? ""}
+                signupOtp={signupOtpEnabled}
+                initialMainTrade={initialMainTrade}
+                onNeedOtp={(data) => void startSignupOtp(data)}
+                submittingExternal={submitting && step === "otp-signup"}
                 onDone={applyLoginResult}
               />
             ) : null}
@@ -301,6 +519,10 @@ export function AuthFlowView({ role }: { role: UserRole }) {
             {resolvedStep === "forgot" ? (
               <ForgotPasswordStep
                 initialPhone={phone}
+                recoveryMethod={authSettings?.recoveryMethod ?? "NATIONAL_ID"}
+                recoveryOtpEnabled={otpEnabled && (authSettings?.recoveryOtpEnabled ?? false)}
+                otpLength={authSettings?.otpLength ?? 5}
+                smsSandbox={config?.smsMode === "SANDBOX"}
                 onBackToLogin={(resetPhone) => {
                   setPhone(resetPhone);
                   setPassword("");
@@ -310,6 +532,21 @@ export function AuthFlowView({ role }: { role: UserRole }) {
               />
             ) : null}
           </div>
+
+          {/* بیلد 026 — کارت پنجم آرام وانت بار — زیر چهار گیت اصلی (چهار گیت دست‌نخورده) */}
+          <button
+            type="button"
+            onClick={openVanetbarSignup}
+            className="mt-4 flex w-full items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 text-right shadow-sm transition-colors hover:border-brand-teal/40 hover:bg-brand-teal-light/40"
+            aria-label="ثبت‌نام وانت بار"
+          >
+            <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-slate-light text-lg">🚚</span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13.5px] font-black text-brand-navy">وانت بار هستم</span>
+              <span className="mt-0.5 block text-[11.5px] text-slate-500">ثبت‌نام حمل بار با حرفه وانت بار — پنل مستقل حمل بار</span>
+            </span>
+            <Truck className="size-4 shrink-0 text-slate-400" aria-hidden="true" />
+          </button>
 
           <p className="mt-4 flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
             <ShieldCheck className="size-4 text-brand-teal" aria-hidden="true" />
@@ -416,30 +653,104 @@ function LoginPasswordStep({
 /* ──────────────────────────────────────────────── */
 
 /**
- * گام بازیابی رمز عبور — بیلد 010 (دستور مالک).
- * دومرحله‌ای: ۱) تأیید هویت با «موبایل + کد ملی» ۲) تعیین رمز جدید.
- * پس از موفقیت، کاربر با رمز جدید به فرم ورود برمی‌گردد (شماره از قبل پر می‌شود).
+ * گام بازیابی رمز عبور — بیلد 010 + بیلد 026 (دستور مالک).
+ *
+ * دو روش بر اساس تنظیمات ادمین (auth.recoveryMethod):
+ * - OTP: شماره → کد تأیید پیامکی → رمز جدید → ابطال همه نشست‌ها؛
+ * - NATIONAL_ID: مسیر فعلی (موبایل + کد ملی) حفظ شده است؛
+ * - BOTH: هر دو روش در یک صفحه با تب قابل انتخاب.
  */
 function ForgotPasswordStep({
   initialPhone,
+  recoveryMethod,
+  recoveryOtpEnabled,
+  otpLength,
+  smsSandbox,
   onBackToLogin,
 }: {
   initialPhone: string;
+  recoveryMethod: "NATIONAL_ID" | "OTP" | "BOTH";
+  recoveryOtpEnabled: boolean;
+  otpLength: number;
+  smsSandbox: boolean;
   onBackToLogin: (phone: string) => void;
 }) {
-  const [phase, setPhase] = useState<"verify" | "set">("verify");
+  const otpAvailable = recoveryOtpEnabled && (recoveryMethod === "OTP" || recoveryMethod === "BOTH");
+  const nationalAvailable = recoveryMethod === "NATIONAL_ID" || recoveryMethod === "BOTH";
+  const [methodTab, setMethodTab] = useState<"OTP" | "NATIONAL_ID">(otpAvailable ? "OTP" : "NATIONAL_ID");
+
+  // ── وضعیت مشترک ──
   const [phoneField, setPhoneField] = useState(initialPhone);
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  // ── مسیر OTP ──
+  const [otpPhase, setOtpPhase] = useState<"phone" | "code" | "set">("phone");
+  const [otpValue, setOtpValue] = useState("");
+  const [otpToken, setOtpToken] = useState<string | null>(null);
+  const [otpResendAfter, setOtpResendAfter] = useState(0);
+  const [sandboxCode, setSandboxCode] = useState<string | null>(null);
+
+  // ── مسیر کد ملی ──
+  const [nationalPhase, setNationalPhase] = useState<"verify" | "set">("verify");
   const [nationalId, setNationalId] = useState("");
+  const [verifiedName, setVerifiedName] = useState<string | null>(null);
+
+  // ── رمز جدید ──
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [verifiedName, setVerifiedName] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FormErrors>({});
-  const [formError, setFormError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
 
-  async function handleVerify(event: React.FormEvent) {
+  const normalizedPhone = () => normalizeDigits(phoneField).replace(/[\s-]/g, "").trim();
+
+  /* ── مسیر OTP: ارسال کد ── */
+  async function handleOtpRequest(event?: React.FormEvent) {
+    event?.preventDefault();
+    const phoneNormalized = normalizedPhone();
+    if (!/^09\d{9}$/.test(phoneNormalized)) {
+      setFormError("شماره موبایل معتبر نیست (مثال: 09123456789)");
+      return;
+    }
+    setPhoneField(phoneNormalized);
+    setSubmitting(true);
+    setFormError(null);
+    try {
+      const result = await authRepository.recoveryRequest(phoneNormalized, "OTP");
+      setSandboxCode(result.sandboxCode);
+      setOtpResendAfter(result.resendAfterSeconds);
+      setOtpPhase("code");
+    } catch (requestError) {
+      setFormError(requestError instanceof Error ? requestError.message : "خطای نامشخص");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  /* ── مسیر OTP: تأیید کد ── */
+  async function handleOtpVerify(event: React.FormEvent) {
     event.preventDefault();
-    const phoneNormalized = normalizeDigits(phoneField).replace(/[\s-]/g, "").trim();
+    const code = normalizeDigits(otpValue).replace(/\D/g, "");
+    if (!code) {
+      setFormError("کد تأیید را وارد کنید");
+      return;
+    }
+    setSubmitting(true);
+    setFormError(null);
+    try {
+      const result = await authRepository.verifyOtpV2(normalizedPhone(), "RECOVERY", code);
+      setOtpToken(result.otpToken);
+      setOtpPhase("set");
+    } catch (verifyError) {
+      setFormError(verifyError instanceof Error ? verifyError.message : "خطای نامشخص");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  /* ── مسیر کد ملی: تأیید هویت (مسیر فعلی حفظ شده) ── */
+  async function handleNationalVerify(event: React.FormEvent) {
+    event.preventDefault();
+    const phoneNormalized = normalizedPhone();
     const nidNormalized = normalizeDigits(nationalId).replace(/\D/g, "");
     const nextErrors: FormErrors = {
       phone: /^09\d{9}$/.test(phoneNormalized) ? undefined : "شماره موبایل معتبر نیست (مثال: 09123456789)",
@@ -453,7 +764,7 @@ function ForgotPasswordStep({
     try {
       const result = await authRepository.verifyPasswordReset(phoneNormalized, nidNormalized);
       setVerifiedName(result.displayName);
-      setPhase("set");
+      setNationalPhase("set");
     } catch (verifyError) {
       setFormError(verifyError instanceof Error ? verifyError.message : "خطای نامشخص");
     } finally {
@@ -461,7 +772,8 @@ function ForgotPasswordStep({
     }
   }
 
-  async function handleConfirm(event: React.FormEvent) {
+  /* ── تعیین رمز جدید (هر دو مسیر) ── */
+  async function handleSetPassword(event: React.FormEvent) {
     event.preventDefault();
     const passwordCheck = validatePassword(newPassword);
     const nextErrors: FormErrors = {
@@ -472,123 +784,239 @@ function ForgotPasswordStep({
     setFieldErrors(nextErrors);
     if (Object.values(nextErrors).some(Boolean)) return;
 
-    const phoneNormalized = normalizeDigits(phoneField).replace(/[\s-]/g, "").trim();
-    const nidNormalized = normalizeDigits(nationalId).replace(/\D/g, "");
     setSubmitting(true);
     setFormError(null);
     try {
-      await authRepository.confirmPasswordReset(phoneNormalized, nidNormalized, newPassword);
-      toast.success("رمز عبور شما با موفقیت تغییر کرد — حالا با رمز جدید وارد شوید");
-      onBackToLogin(phoneNormalized);
-    } catch (confirmError) {
-      setFormError(confirmError instanceof Error ? confirmError.message : "خطای نامشخص");
+      if (methodTab === "OTP") {
+        if (!otpToken) {
+          setFormError("تأیید پیامکی معتبر نیست — دوباره کد بگیرید");
+          setOtpPhase("phone");
+          return;
+        }
+        await authRepository.recoveryReset(otpToken, newPassword);
+      } else {
+        const phoneNormalized = normalizedPhone();
+        const nidNormalized = normalizeDigits(nationalId).replace(/\D/g, "");
+        await authRepository.confirmPasswordReset(phoneNormalized, nidNormalized, newPassword);
+      }
+      toast.success("رمز عبور تغییر کرد — همه نشست‌های قبلی باطل شدند؛ با رمز جدید وارد شوید");
+      onBackToLogin(normalizedPhone());
+    } catch (resetError) {
+      setFormError(resetError instanceof Error ? resetError.message : "خطای نامشخص");
     } finally {
       setSubmitting(false);
     }
   }
 
-  return phase === "verify" ? (
-    <form className="space-y-4" noValidate onSubmit={handleVerify}>
+  return (
+    <div className="space-y-4">
       {formError ? (
         <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3.5">
           <p className="text-xs font-bold leading-6 text-rose-800">{formError}</p>
         </div>
       ) : null}
-      <p className="text-[13px] leading-6 text-slate-500">
-        برای بازیابی رمز، شماره موبایل و کد ملی همان حساب را وارد کنید. پس از تأیید هویت، رمز جدید تعیین می‌کنید.
-      </p>
-      <AppTextField
-        id="forgot-phone"
-        name="phone"
-        label="شماره موبایل حساب"
-        placeholder="09xxxxxxxxx"
-        icon={Smartphone}
-        inputMode="tel"
-        autoComplete="tel"
-        value={phoneField}
-        onChange={(value) => {
-          setPhoneField(value);
-          setFieldErrors((prev) => ({ ...prev, phone: undefined }));
-          setFormError(null);
-        }}
-        error={fieldErrors.phone}
-      />
-      <AppTextField
-        id="forgot-nid"
-        name="nationalId"
-        label="کد ملی (همان که در ثبت‌نام وارد کردید)"
-        placeholder="کد ملی ۱۰ رقمی"
-        icon={ShieldCheck}
-        inputMode="numeric"
-        value={nationalId}
-        onChange={(value) => {
-          setNationalId(value);
-          setFieldErrors((prev) => ({ ...prev, nationalId: undefined }));
-          setFormError(null);
-        }}
-        error={fieldErrors.nationalId}
-      />
-      <PrimaryButton type="submit" disabled={submitting}>
-        <span className="flex items-center gap-2">
-          <KeyRound className="size-5" aria-hidden="true" />
-          {submitting ? "در حال بررسی..." : "بررسی هویت و ادامه"}
-        </span>
-      </PrimaryButton>
+
+      {/* تب انتخاب روش — فقط وقتی هر دو روش فعال باشد */}
+      {otpAvailable && nationalAvailable ? (
+        <div role="tablist" aria-label="روش بازیابی رمز" className="grid grid-cols-2 gap-1 rounded-2xl bg-brand-slate-light p-1">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={methodTab === "OTP"}
+            onClick={() => { setMethodTab("OTP"); setFormError(null); setFieldErrors({}); }}
+            className={cn(
+              "flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-2 text-[12.5px] font-extrabold transition-colors",
+              methodTab === "OTP" ? "bg-white text-brand-navy shadow-sm" : "text-slate-500 hover:text-slate-700",
+            )}
+          >
+            <Smartphone className="size-4" aria-hidden="true" />
+            کد پیامکی
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={methodTab === "NATIONAL_ID"}
+            onClick={() => { setMethodTab("NATIONAL_ID"); setFormError(null); setFieldErrors({}); }}
+            className={cn(
+              "flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-2 text-[12.5px] font-extrabold transition-colors",
+              methodTab === "NATIONAL_ID" ? "bg-white text-brand-navy shadow-sm" : "text-slate-500 hover:text-slate-700",
+            )}
+          >
+            <ShieldCheck className="size-4" aria-hidden="true" />
+            کد ملی
+          </button>
+        </div>
+      ) : null}
+
+      {/* ───────── مسیر OTP ───────── */}
+      {methodTab === "OTP" && otpAvailable ? (
+        otpPhase === "phone" ? (
+          <form className="space-y-4" noValidate onSubmit={handleOtpRequest}>
+            <p className="text-[13px] leading-6 text-slate-500">
+              شماره موبایل حساب را وارد کنید تا کد تأیید بازیابی ارسال شود.
+            </p>
+            <AppTextField
+              id="forgot-otp-phone"
+              name="phone"
+              label="شماره موبایل حساب"
+              placeholder="09xxxxxxxxx"
+              icon={Smartphone}
+              inputMode="tel"
+              autoComplete="tel"
+              value={phoneField}
+              onChange={(value) => { setPhoneField(value); setFormError(null); }}
+            />
+            <PrimaryButton type="submit" disabled={submitting}>
+              <span className="flex items-center gap-2">
+                <KeyRound className="size-5" aria-hidden="true" />
+                {submitting ? "در حال ارسال..." : "ارسال کد بازیابی"}
+              </span>
+            </PrimaryButton>
+          </form>
+        ) : otpPhase === "code" ? (
+          <div className="space-y-4">
+            <OtpInput
+              length={otpLength}
+              value={otpValue}
+              onChange={(value) => { setOtpValue(value); setFormError(null); }}
+              disabled={submitting}
+              resendAfterSeconds={otpResendAfter}
+              onResend={() => void handleOtpRequest()}
+              error={formError}
+              sandboxCode={sandboxCode}
+              sandboxBanner={smsSandbox ? "حالت آزمایشی پیامک — کد ثابت نمایشی" : null}
+            />
+            <PrimaryButton
+              type="button"
+              disabled={submitting || otpValue.replace(/\D/g, "").length < otpLength}
+              onClick={(event) => void handleOtpVerify(event as unknown as React.FormEvent)}
+            >
+              <span className="flex items-center gap-2">
+                <ShieldCheck className="size-5" aria-hidden="true" />
+                {submitting ? "در حال بررسی..." : "تأیید کد و ادامه"}
+              </span>
+            </PrimaryButton>
+          </div>
+        ) : null
+      ) : null}
+
+      {/* ───────── مسیر کد ملی ───────── */}
+      {methodTab === "NATIONAL_ID" && nationalAvailable ? (
+        nationalPhase === "verify" ? (
+          <form className="space-y-4" noValidate onSubmit={handleNationalVerify}>
+            <p className="text-[13px] leading-6 text-slate-500">
+              برای بازیابی رمز، شماره موبایل و کد ملی همان حساب را وارد کنید.
+            </p>
+            <AppTextField
+              id="forgot-phone"
+              name="phone"
+              label="شماره موبایل حساب"
+              placeholder="09xxxxxxxxx"
+              icon={Smartphone}
+              inputMode="tel"
+              autoComplete="tel"
+              value={phoneField}
+              onChange={(value) => { setPhoneField(value); setFieldErrors((prev) => ({ ...prev, phone: undefined })); setFormError(null); }}
+              error={fieldErrors.phone}
+            />
+            <AppTextField
+              id="forgot-nid"
+              name="nationalId"
+              label="کد ملی (همان که در ثبت‌نام وارد کردید)"
+              placeholder="کد ملی ۱۰ رقمی"
+              icon={ShieldCheck}
+              inputMode="numeric"
+              value={nationalId}
+              onChange={(value) => { setNationalId(value); setFieldErrors((prev) => ({ ...prev, nationalId: undefined })); setFormError(null); }}
+              error={fieldErrors.nationalId}
+            />
+            <PrimaryButton type="submit" disabled={submitting}>
+              <span className="flex items-center gap-2">
+                <KeyRound className="size-5" aria-hidden="true" />
+                {submitting ? "در حال بررسی..." : "بررسی هویت و ادامه"}
+              </span>
+            </PrimaryButton>
+          </form>
+        ) : (
+          <form className="space-y-4" noValidate onSubmit={handleSetPassword}>
+            <div role="status" className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5">
+              <ShieldCheck className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden="true" />
+              <p className="text-xs leading-6 text-emerald-900">
+                هویت تأیید شد: حساب <span className="font-extrabold">{verifiedName}</span> پیدا شد. رمز جدید را تعیین کنید.
+              </p>
+            </div>
+            <PasswordField
+              id="forgot-new-password"
+              value={newPassword}
+              onChange={(value) => { setNewPassword(value); setFieldErrors((prev) => ({ ...prev, password: undefined, confirmPassword: undefined })); setFormError(null); }}
+              error={fieldErrors.password}
+            />
+            <AppTextField
+              id="forgot-confirm-password"
+              name="confirmPassword"
+              label="تکرار رمز عبور جدید"
+              type="password"
+              placeholder="••••••••"
+              icon={KeyRound}
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(value) => { setConfirmPassword(value); setFieldErrors((prev) => ({ ...prev, confirmPassword: undefined })); setFormError(null); }}
+              error={fieldErrors.confirmPassword}
+            />
+            <PrimaryButton type="submit" disabled={submitting}>
+              <span className="flex items-center gap-2">
+                <KeyRound className="size-5" aria-hidden="true" />
+                {submitting ? "در حال ذخیره..." : "تعیین رمز جدید"}
+              </span>
+            </PrimaryButton>
+          </form>
+        )
+      ) : null}
+
+      {/* ───────── رمز جدید پس از OTP ───────── */}
+      {methodTab === "OTP" && otpAvailable && otpPhase === "set" ? (
+        <form className="space-y-4" noValidate onSubmit={handleSetPassword}>
+          <div role="status" className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5">
+            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden="true" />
+            <p className="text-xs leading-6 text-emerald-900">
+              هویت با کد پیامکی تأیید شد. رمز جدید را تعیین کنید؛ همه نشست‌های قبلی این شماره باطل می‌شوند.
+            </p>
+          </div>
+          <PasswordField
+            id="forgot-otp-new-password"
+            value={newPassword}
+            onChange={(value) => { setNewPassword(value); setFieldErrors((prev) => ({ ...prev, password: undefined, confirmPassword: undefined })); setFormError(null); }}
+            error={fieldErrors.password}
+          />
+          <AppTextField
+            id="forgot-otp-confirm"
+            name="confirmPassword"
+            label="تکرار رمز عبور جدید"
+            type="password"
+            placeholder="••••••••"
+            icon={KeyRound}
+            autoComplete="new-password"
+            value={confirmPassword}
+            onChange={(value) => { setConfirmPassword(value); setFieldErrors((prev) => ({ ...prev, confirmPassword: undefined })); setFormError(null); }}
+            error={fieldErrors.confirmPassword}
+          />
+          <PrimaryButton type="submit" disabled={submitting}>
+            <span className="flex items-center gap-2">
+              <KeyRound className="size-5" aria-hidden="true" />
+              {submitting ? "در حال ذخیره..." : "تعیین رمز جدید"}
+            </span>
+          </PrimaryButton>
+        </form>
+      ) : null}
+
       <button
         type="button"
-        onClick={() => onBackToLogin(normalizeDigits(phoneField).replace(/[\s-]/g, "").trim())}
+        onClick={() => onBackToLogin(normalizedPhone())}
         className="w-full text-center text-[12px] font-semibold text-slate-500 transition-opacity hover:opacity-75"
       >
         بازگشت به فرم ورود
       </button>
-    </form>
-  ) : (
-    <form className="space-y-4" noValidate onSubmit={handleConfirm}>
-      {formError ? (
-        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3.5">
-          <p className="text-xs font-bold leading-6 text-rose-800">{formError}</p>
-        </div>
-      ) : null}
-      <div role="status" className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5">
-        <ShieldCheck className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden="true" />
-        <p className="text-xs leading-6 text-emerald-900">
-          هویت تأیید شد: حساب <span className="font-extrabold">{verifiedName}</span> پیدا شد.
-          رمز جدید را تعیین کنید؛ همه حساب‌های شما با همین هویت با رمز جدید وارد می‌شوند.
-        </p>
-      </div>
-      <PasswordField
-        id="forgot-new-password"
-        value={newPassword}
-        onChange={(value) => {
-          setNewPassword(value);
-          setFieldErrors((prev) => ({ ...prev, password: undefined, confirmPassword: undefined }));
-          setFormError(null);
-        }}
-        error={fieldErrors.password}
-      />
-      <AppTextField
-        id="forgot-confirm-password"
-        name="confirmPassword"
-        label="تکرار رمز عبور جدید"
-        type="password"
-        placeholder="••••••••"
-        icon={KeyRound}
-        autoComplete="new-password"
-        value={confirmPassword}
-        onChange={(value) => {
-          setConfirmPassword(value);
-          setFieldErrors((prev) => ({ ...prev, confirmPassword: undefined }));
-          setFormError(null);
-        }}
-        error={fieldErrors.confirmPassword}
-      />
-      <PrimaryButton type="submit" disabled={submitting}>
-        <span className="flex items-center gap-2">
-          <KeyRound className="size-5" aria-hidden="true" />
-          {submitting ? "در حال ذخیره..." : "تعیین رمز جدید"}
-        </span>
-      </PrimaryButton>
-    </form>
+    </div>
   );
 }
 
@@ -633,11 +1061,14 @@ function PhoneStep({
   );
 }
 
-/** گام کد تأیید — فقط وقتی otpEnabled روشن است */
-function OtpStep({
+/** گام کد تأیید — بیلد 026: ورودی خانه‌ای با شمارش معکوس و بنر آزمایشی */
+function OtpGateStep({
   phone,
-  devCode,
   otp,
+  otpLength,
+  sandboxBanner,
+  sandboxCode,
+  resendAfterSeconds,
   onOtpChange,
   onSubmit,
   onResend,
@@ -645,8 +1076,11 @@ function OtpStep({
   error,
 }: {
   phone: string;
-  devCode: string | null;
   otp: string;
+  otpLength: number;
+  sandboxBanner: string | null;
+  sandboxCode: string | null;
+  resendAfterSeconds: number;
   onOtpChange: (value: string) => void;
   onSubmit: (event: React.FormEvent) => void;
   onResend: () => void;
@@ -655,49 +1089,133 @@ function OtpStep({
 }) {
   return (
     <form className="space-y-4" noValidate onSubmit={onSubmit}>
-      <div role="status" className="flex items-start gap-2.5 rounded-xl border border-sky-200 bg-sky-50 p-3.5">
-        <ShieldCheck className="mt-0.5 size-4 shrink-0 text-sky-600" aria-hidden="true" />
-        <p className="text-xs leading-6 text-sky-900">
-          <span className="font-extrabold">حالت آزمایشی (Sandbox): </span>
-          پیامک واقعی ارسال نمی‌شود. کد تأیید آزمایشی:{" "}
-          <span dir="ltr" className="rounded-md bg-white px-2 py-0.5 font-mono text-[13px] font-black tracking-widest text-sky-700">
-            {devCode ?? "12345"}
-          </span>
-        </p>
-      </div>
-
-      <p className="text-[13px] text-slate-500">
+      <p className="text-[13px] leading-6 text-slate-500">
         کد تأیید ارسال‌شده به <span dir="ltr" className="font-bold text-brand-navy">{phone}</span> را وارد کنید.
       </p>
-
-      <AppTextField
-        id="auth-otp"
-        name="otp"
-        label="کد تأیید"
-        placeholder="-----"
-        icon={ClipboardCheck}
-        inputMode="numeric"
-        autoComplete="one-time-code"
+      <OtpInput
+        length={otpLength}
         value={otp}
         onChange={onOtpChange}
-        error={error ?? undefined}
+        disabled={submitting}
+        resendAfterSeconds={resendAfterSeconds}
+        onResend={onResend}
+        error={error}
+        sandboxCode={sandboxCode}
+        sandboxBanner={sandboxBanner}
       />
-
       <PrimaryButton type="submit" disabled={submitting}>
         <span className="flex items-center gap-2">
           <LogIn className="size-5" aria-hidden="true" />
           {submitting ? "در حال بررسی..." : "تأیید و ادامه"}
         </span>
       </PrimaryButton>
-
-      <button
-        type="button"
-        onClick={onResend}
-        className="w-full text-center text-[12px] font-semibold text-brand-teal transition-opacity hover:opacity-75"
-      >
-        ارسال دوباره کد یا تغییر شماره
-      </button>
     </form>
+  );
+}
+
+/**
+ * بیلد 026 — گام انتخاب نقش حساب چندنقشی:
+ * یک شماره موبایل می‌تواند چند حساب با نقش‌های مختلف داشته باشد؛
+ * پس از تأیید OTP، کاربر نقش نشست را انتخاب می‌کند.
+ */
+function RoleSelectionStep({
+  phone,
+  accounts,
+  onSelect,
+  submitting,
+  error,
+}: {
+  phone: string;
+  accounts: { role: string; displayName: string }[];
+  onSelect: (role: string) => void;
+  submitting: boolean;
+  error: string | null;
+}) {
+  const roleFa: Record<string, string> = {
+    customer: "مشتری",
+    installer: "نصاب",
+    shop: "فروشگاه",
+    super_admin: "مدیر ارشد",
+    ops_manager: "مدیر عملیات",
+    finance_manager: "مدیر مالی",
+    support_specialist: "کارشناس پشتیبانی",
+    auditor: "حسابرس",
+  };
+  return (
+    <div className="space-y-4">
+      {error ? (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3.5">
+          <p className="text-xs font-bold leading-6 text-rose-800">{error}</p>
+        </div>
+      ) : null}
+      <p className="text-[13px] leading-6 text-slate-500">
+        شماره <span dir="ltr" className="font-bold text-brand-navy">{phone}</span> چند حساب دارد — با کدام حساب وارد شوید؟
+      </p>
+      <div className="space-y-2">
+        {accounts.map((account) => (
+          <button
+            key={account.role}
+            type="button"
+            disabled={submitting}
+            onClick={() => onSelect(account.role)}
+            className="flex w-full items-center justify-between rounded-2xl border border-slate-200 bg-white px-4 py-3 text-right transition-colors hover:border-brand-teal hover:bg-brand-teal-light/40 disabled:opacity-60"
+          >
+            <span className="min-w-0">
+              <span className="block text-[13.5px] font-black text-brand-navy">{account.displayName}</span>
+              <span className="mt-0.5 block text-[11.5px] text-slate-500">حساب {roleFa[account.role] ?? account.role}</span>
+            </span>
+            <LogIn className="size-4 shrink-0 text-brand-teal" aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * بیلد 026 — تیک پذیرش قوانین ثبت‌نام:
+ * الزامی بودن از تنظیمات auth.requireTermsAcceptance؛ نسخه قوانین ثبت می‌شود؛
+ * لینک صفحه قانونی (قوانین و شرایط) با ناوبری hash.
+ */
+function TermsAcceptanceField({
+  id,
+  checked,
+  onChange,
+  error,
+  termsVersion,
+}: {
+  id: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  error?: string;
+  termsVersion: string;
+}) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+      <div className="flex items-start gap-2.5">
+        <input
+          id={id}
+          type="checkbox"
+          checked={checked}
+          onChange={(event) => onChange(event.target.checked)}
+          aria-invalid={Boolean(error)}
+          className="mt-0.5 size-4 shrink-0 rounded border-slate-300 text-brand-teal focus:ring-brand-teal/30"
+        />
+        <label htmlFor={id} className="text-[12px] leading-6 text-slate-600">
+          <ScrollText className="ml-1 inline size-3.5 text-brand-teal" aria-hidden="true" />
+          {" "}
+          <a href="#/legal/terms" className="font-extrabold text-brand-teal underline underline-offset-2" target="_blank" rel="noreferrer">
+            قوانین و شرایط استفاده
+          </a>
+          {" "}
+          نیروکار را می‌خوانم و می‌پذیرم.
+          {termsVersion ? <span className="text-[10px] text-slate-400"> (نسخه {termsVersion})</span> : null}
+        </label>
+      </div>
+      {error ? (
+        <p role="alert" className="mt-1.5 text-xs font-medium text-rose-600">{error}</p>
+      ) : null}
+    </div>
   );
 }
 
@@ -713,6 +1231,12 @@ function RegisterStep({
   cities,
   passwordMode,
   demoMode,
+  requireTerms,
+  termsVersion,
+  signupOtp,
+  initialMainTrade,
+  onNeedOtp,
+  submittingExternal,
   onDone,
 }: {
   role: UserRole;
@@ -720,15 +1244,25 @@ function RegisterStep({
   cities: string[];
   passwordMode: boolean;
   demoMode: boolean;
+  /** بیلد 026 — تیک پذیرش قوانین اجباری طبق تنظیمات */
+  requireTerms: boolean;
+  termsVersion: string;
+  /** بیلد 026 — تأیید پیامکی ثبت‌نام روشن؟ در این حالت submit به OTP gate می‌رود */
+  signupOtp: boolean;
+  /** بیلد 026 — پیش‌انتخاب شغل وانت بار (کارت پنجم صفحه ورود) */
+  initialMainTrade?: string;
+  /** فراخوانی با داده فرم وقتی OTP لازم است — والد گام کد را باز می‌کند */
+  onNeedOtp: (data: RegistrationData) => void;
+  submittingExternal: boolean;
   onDone: (user: AuthUser) => void;
 }) {
   if (role === "customer") {
-    return <CustomerRegisterForm phone={phone} cities={cities} passwordMode={passwordMode} demoMode={demoMode} onDone={onDone} />;
+    return <CustomerRegisterForm phone={phone} cities={cities} passwordMode={passwordMode} demoMode={demoMode} requireTerms={requireTerms} termsVersion={termsVersion} signupOtp={signupOtp} onNeedOtp={onNeedOtp} submittingExternal={submittingExternal} onDone={onDone} />;
   }
   if (role === "installer") {
-    return <InstallerRegisterForm phone={phone} cities={cities} passwordMode={passwordMode} demoMode={demoMode} onDone={onDone} />;
+    return <InstallerRegisterForm phone={phone} cities={cities} passwordMode={passwordMode} demoMode={demoMode} requireTerms={requireTerms} termsVersion={termsVersion} signupOtp={signupOtp} initialMainTrade={initialMainTrade} onNeedOtp={onNeedOtp} submittingExternal={submittingExternal} onDone={onDone} />;
   }
-  return <ShopRegisterForm phone={phone} cities={cities} passwordMode={passwordMode} demoMode={demoMode} onDone={onDone} />;
+  return <ShopRegisterForm phone={phone} cities={cities} passwordMode={passwordMode} demoMode={demoMode} requireTerms={requireTerms} termsVersion={termsVersion} signupOtp={signupOtp} onNeedOtp={onNeedOtp} submittingExternal={submittingExternal} onDone={onDone} />;
 }
 
 /** فیلد select سبک مشترک (شهر) */
@@ -906,12 +1440,22 @@ function CustomerRegisterForm({
   cities,
   passwordMode,
   demoMode,
+  requireTerms,
+  termsVersion,
+  signupOtp,
+  onNeedOtp,
+  submittingExternal,
   onDone,
 }: {
   phone: string;
   cities: string[];
   passwordMode: boolean;
   demoMode: boolean;
+  requireTerms: boolean;
+  termsVersion: string;
+  signupOtp: boolean;
+  onNeedOtp: (data: RegistrationData) => void;
+  submittingExternal: boolean;
   onDone: (user: AuthUser) => void;
 }) {
   const [phoneField, setPhoneField] = useState(phone);
@@ -926,6 +1470,8 @@ function CustomerRegisterForm({
   const [photo, setPhoto] = useState<string | null>(null);
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitting, setSubmitting] = useState(false);
+  // بیلد 026 — تیک پذیرش قوانین
+  const [termsAccepted, setTermsAccepted] = useState(false);
   // بیلد 011 — حالت آزمایشی: پیش‌فرض روشن در محیط تست تا ثبت‌نام مکرر ممکن باشد
   const [testMode, setTestMode] = useState(true);
 
@@ -941,24 +1487,37 @@ function CustomerRegisterForm({
       confirmPassword:
         passwordMode && confirmPassword !== password ? "تکرار رمز عبور با رمز عبور یکسان نیست" : undefined,
       city: city ? undefined : "شهر را انتخاب کنید",
+      terms:
+        requireTerms && !termsAccepted
+          ? "برای ثبت‌نام باید قوانین و شرایط استفاده را بپذیرید"
+          : undefined,
     };
     setErrors(nextErrors);
     if (Object.values(nextErrors).some(Boolean)) return;
 
+    const payload = {
+      role: "customer",
+      phone: phoneNormalized,
+      password,
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
+      nationalId: normalizeDigits(nationalId).replace(/\D/g, ""),
+      city,
+      neighborhood: neighborhood.trim() || undefined,
+      photoUrl: photo,
+      isTest: testMode,
+      acceptedTerms: termsAccepted,
+    } as RegistrationData;
+
+    // بیلد 026 — gate OTP: کد تأیید ثبت‌نام قبل از ساخت حساب
+    if (signupOtp) {
+      onNeedOtp(payload);
+      return;
+    }
+
     setSubmitting(true);
     try {
-      const user = await authRepository.register({
-        role: "customer",
-        phone: phoneNormalized,
-        password,
-        firstName: firstName.trim(),
-        lastName: lastName.trim(),
-        nationalId: normalizeDigits(nationalId).replace(/\D/g, ""),
-        city,
-        neighborhood: neighborhood.trim() || undefined,
-        photoUrl: photo,
-        isTest: testMode,
-      });
+      const user = await authRepository.register(payload);
       onDone(user);
     } catch (error) {
       setErrors({ form: error instanceof Error ? error.message : "خطای نامشخص" });
@@ -998,9 +1557,12 @@ function CustomerRegisterForm({
       <CitySelect id="c-city" cities={cities} value={city} onChange={setCity} error={errors.city} />
       <AppTextField id="c-neighborhood" name="neighborhood" label="محله (اختیاری)" placeholder="مثلاً سعادت‌آباد" value={neighborhood} onChange={(v) => setNeighborhood(v)} />
       <ImageUploadField id="c-photo" label="عکس پروفایل" value={photo} onChange={setPhoto} error={errors.photo} />
+      {requireTerms ? (
+        <TermsAcceptanceField id="c-terms" checked={termsAccepted} onChange={(checked) => { setTermsAccepted(checked); setErrors((p) => ({ ...p, terms: undefined })); }} error={errors.terms} termsVersion={termsVersion} />
+      ) : null}
       {demoMode ? <TestModeToggle id="c-test-mode" value={testMode} onChange={setTestMode} /> : null}
-      <PrimaryButton type="submit" disabled={submitting}>
-        {submitting ? "در حال ثبت..." : "ثبت‌نام و ورود به پنل"}
+      <PrimaryButton type="submit" disabled={submitting || submittingExternal}>
+        {submitting || submittingExternal ? "در حال ثبت..." : signupOtp ? "ادامه — تأیید پیامکی" : "ثبت‌نام و ورود به پنل"}
       </PrimaryButton>
     </form>
   );
@@ -1012,12 +1574,25 @@ function InstallerRegisterForm({
   cities,
   passwordMode,
   demoMode,
+  requireTerms,
+  termsVersion,
+  signupOtp,
+  initialMainTrade,
+  onNeedOtp,
+  submittingExternal,
   onDone,
 }: {
   phone: string;
   cities: string[];
   passwordMode: boolean;
   demoMode: boolean;
+  requireTerms: boolean;
+  termsVersion: string;
+  signupOtp: boolean;
+  /** بیلد 026 — پیش‌انتخاب شغل وانت بار از کارت پنجم صفحه ورود */
+  initialMainTrade?: string;
+  onNeedOtp: (data: RegistrationData) => void;
+  submittingExternal: boolean;
   onDone: (user: AuthUser) => void;
 }) {
   const [phoneField, setPhoneField] = useState(phone);
@@ -1030,11 +1605,14 @@ function InstallerRegisterForm({
   const [city, setCity] = useState(cities[0] ?? "");
   const [workHistory, setWorkHistory] = useState("");
   // بیلد 013 — شغل اصلی الزامی + تا ۲ شغل فرعی از رجیستری مشاغل ساختمانی
-  const [mainTrade, setMainTrade] = useState("");
+  // بیلد 026 — پیش‌انتخاب شغل وانت بار وقتی از کارت پنجم صفحه ورود آمده است
+  const [mainTrade, setMainTrade] = useState(initialMainTrade ?? "");
   const [secondary1, setSecondary1] = useState("");
   const [secondary2, setSecondary2] = useState("");
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitting, setSubmitting] = useState(false);
+  // بیلد 026 — تیک پذیرش قوانین
+  const [termsAccepted, setTermsAccepted] = useState(false);
   // بیلد 011 — حالت آزمایشی: پیش‌فرض روشن در محیط تست
   const [testMode, setTestMode] = useState(true);
 
@@ -1058,25 +1636,38 @@ function InstallerRegisterForm({
           : secondary1 && secondary2 && secondary1 === secondary2
             ? "دو شغل فرعی نمی‌توانند یکسان باشند"
             : undefined,
+      terms:
+        requireTerms && !termsAccepted
+          ? "برای ثبت‌نام باید قوانین و شرایط استفاده را بپذیرید"
+          : undefined,
     };
     setErrors(nextErrors);
     if (Object.values(nextErrors).some(Boolean)) return;
 
+    const payload = {
+      role: "installer",
+      phone: phoneNormalized,
+      password,
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
+      nationalId: normalizeDigits(nationalId).replace(/\D/g, ""),
+      city,
+      workHistory: workHistory.trim(),
+      mainTrade,
+      secondaryTrades: [secondary1, secondary2].filter(Boolean),
+      isTest: testMode,
+      acceptedTerms: termsAccepted,
+    } as RegistrationData;
+
+    // بیلد 026 — gate OTP: کد تأیید ثبت‌نام قبل از ساخت حساب
+    if (signupOtp) {
+      onNeedOtp(payload);
+      return;
+    }
+
     setSubmitting(true);
     try {
-      const user = await authRepository.register({
-        role: "installer",
-        phone: phoneNormalized,
-        password,
-        firstName: firstName.trim(),
-        lastName: lastName.trim(),
-        nationalId: normalizeDigits(nationalId).replace(/\D/g, ""),
-        city,
-        workHistory: workHistory.trim(),
-        mainTrade,
-        secondaryTrades: [secondary1, secondary2].filter(Boolean),
-        isTest: testMode,
-      });
+      const user = await authRepository.register(payload);
       onDone(user);
     } catch (error) {
       setErrors({ form: error instanceof Error ? error.message : "خطای نامشخص" });
@@ -1196,10 +1787,13 @@ function InstallerRegisterForm({
         {errors.secondary ? <p role="alert" className="mt-1.5 text-xs font-medium text-red-600">{errors.secondary}</p> : null}
       </fieldset>
 
+      {requireTerms ? (
+        <TermsAcceptanceField id="i-terms" checked={termsAccepted} onChange={(checked) => { setTermsAccepted(checked); setErrors((p) => ({ ...p, terms: undefined })); }} error={errors.terms} termsVersion={termsVersion} />
+      ) : null}
       {demoMode ? <TestModeToggle id="i-test-mode" value={testMode} onChange={setTestMode} /> : null}
 
-      <PrimaryButton type="submit" disabled={submitting}>
-        {submitting ? "در حال ثبت..." : "ثبت‌نام و ورود به پنل نصاب"}
+      <PrimaryButton type="submit" disabled={submitting || submittingExternal}>
+        {submitting || submittingExternal ? "در حال ثبت..." : signupOtp ? "ادامه — تأیید پیامکی" : "ثبت‌نام و ورود به پنل نصاب"}
       </PrimaryButton>
     </form>
   );
@@ -1211,12 +1805,22 @@ function ShopRegisterForm({
   cities,
   passwordMode,
   demoMode,
+  requireTerms,
+  termsVersion,
+  signupOtp,
+  onNeedOtp,
+  submittingExternal,
   onDone,
 }: {
   phone: string;
   cities: string[];
   passwordMode: boolean;
   demoMode: boolean;
+  requireTerms: boolean;
+  termsVersion: string;
+  signupOtp: boolean;
+  onNeedOtp: (data: RegistrationData) => void;
+  submittingExternal: boolean;
   onDone: (user: AuthUser) => void;
 }) {
   const [phoneField, setPhoneField] = useState(phone);
@@ -1232,6 +1836,8 @@ function ShopRegisterForm({
   const [categoryCode, setCategoryCode] = useState("");
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitting, setSubmitting] = useState(false);
+  // بیلد 026 — تیک پذیرش قوانین
+  const [termsAccepted, setTermsAccepted] = useState(false);
   // بیلد 011 — حالت آزمایشی: پیش‌فرض روشن در محیط تست
   const [testMode, setTestMode] = useState(true);
 
@@ -1249,24 +1855,37 @@ function ShopRegisterForm({
       city: city ? undefined : "شهر را انتخاب کنید",
       shopName: check(validateRequiredText(shopName, 3)),
       categoryCode: categoryCode ? undefined : "انتخاب دسته‌بندی فروشگاه الزامی است",
+      terms:
+        requireTerms && !termsAccepted
+          ? "برای ثبت‌نام باید قوانین و شرایط استفاده را بپذیرید"
+          : undefined,
     };
     setErrors(nextErrors);
     if (Object.values(nextErrors).some(Boolean)) return;
 
+    const payload = {
+      role: "shop",
+      phone: phoneNormalized,
+      password,
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
+      nationalId: normalizeDigits(nationalId).replace(/\D/g, ""),
+      city,
+      shopName: shopName.trim(),
+      categoryCode,
+      isTest: testMode,
+      acceptedTerms: termsAccepted,
+    } as RegistrationData;
+
+    // بیلد 026 — gate OTP: کد تأیید ثبت‌نام قبل از ساخت حساب
+    if (signupOtp) {
+      onNeedOtp(payload);
+      return;
+    }
+
     setSubmitting(true);
     try {
-      const user = await authRepository.register({
-        role: "shop",
-        phone: phoneNormalized,
-        password,
-        firstName: firstName.trim(),
-        lastName: lastName.trim(),
-        nationalId: normalizeDigits(nationalId).replace(/\D/g, ""),
-        city,
-        shopName: shopName.trim(),
-        categoryCode,
-        isTest: testMode,
-      });
+      const user = await authRepository.register(payload);
       onDone(user);
     } catch (error) {
       setErrors({ form: error instanceof Error ? error.message : "خطای نامشخص" });
@@ -1326,10 +1945,13 @@ function ShopRegisterForm({
         </>
       ) : null}
 
+      {requireTerms ? (
+        <TermsAcceptanceField id="s-terms" checked={termsAccepted} onChange={(checked) => { setTermsAccepted(checked); setErrors((p) => ({ ...p, terms: undefined })); }} error={errors.terms} termsVersion={termsVersion} />
+      ) : null}
       {demoMode ? <TestModeToggle id="s-test-mode" value={testMode} onChange={setTestMode} /> : null}
 
-      <PrimaryButton type="submit" disabled={submitting}>
-        {submitting ? "در حال ثبت..." : "ثبت‌نام و ورود به پنل فروشگاه"}
+      <PrimaryButton type="submit" disabled={submitting || submittingExternal}>
+        {submitting || submittingExternal ? "در حال ثبت..." : signupOtp ? "ادامه — تأیید پیامکی" : "ثبت‌نام و ورود به پنل فروشگاه"}
       </PrimaryButton>
     </form>
   );

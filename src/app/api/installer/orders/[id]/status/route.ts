@@ -6,6 +6,7 @@ import { loadPlatformSettings } from "@/server/installer-view";
 import { appendOrderEvent } from "@/server/orders";
 import { notify } from "@/server/escrow";
 import { getSessionUser } from "@/server/session";
+import { forbidTransportOnInstallerRoutes } from "@/server/provider-guard";
 
 /**
  * POST /api/installer/orders/[id]/status — تغییر وضعیت سفارش توسط نصاب
@@ -25,6 +26,10 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   if (session.role !== "installer") {
     return NextResponse.json({ ok: false, error: "این عملیات فقط با حساب نصاب ممکن است." }, { status: 403 });
   }
+  /* بیلد 026 — وانت بار پنل مستقل خودش را دارد (بیلد 027) */
+  const transportBlock = await forbidTransportOnInstallerRoutes(session);
+  if (transportBlock) return transportBlock;
+
 
   const { id } = await context.params;
 

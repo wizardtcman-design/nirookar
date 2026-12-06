@@ -51,6 +51,7 @@ import { PrimaryButton } from "@/components/nirookar/primary-button";
 import { InstallerWalletTab } from "@/components/nirookar/wallet/installer-wallet-tab";
 import { useAuth } from "@/hooks/use-auth";
 import { navigateToView } from "@/lib/navigation";
+import { usePanelTabEvent } from "@/lib/panel-tab-events";
 import { installerApi, type PortfolioItemData } from "@/services/installer-api";
 import { InstallerOrdersTab } from "@/components/nirookar/orders/installer-orders-tab";
 import { InstallerCalendarTab } from "@/components/nirookar/orders/installer-calendar-tab";
@@ -92,6 +93,28 @@ const PANEL_TABS: readonly { key: InstallerPanelTab; label: string; icon: Lucide
 export function InstallerPanelView() {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<InstallerPanelTab>("profile");
+
+  /* بیلد 026 — پیمایش منوی کشویی به تب پنل */
+  usePanelTabEvent(
+    "panel-installer",
+    {
+      profile: "profile",
+      portfolio: "portfolio",
+      calendar: "calendar",
+      orders: "orders",
+      proposals: "orders",
+      trips: "orders",
+      wallet: "wallet",
+      chats: "chat",
+      notifications: "orders",
+      showcase: "portfolio",
+      ratings: "profile",
+      complaints: "profile",
+      "complaint-list": "profile",
+      "complaint-chat": "profile",
+    },
+    (tab) => setActiveTab(tab as InstallerPanelTab),
+  );
   const [profile, setProfile] = useState<InstallerOwnProfile | null>(null);
   const [status, setStatus] = useState<string>("INCOMPLETE");
   const [loading, setLoading] = useState(true);
@@ -262,6 +285,8 @@ function ProfileTab({
           </div>
           <div className="shrink-0 self-start sm:self-center">
             <ProfileStatusChip status={status} />
+          {/* بیلد 026 — نوع سرویس ارائه‌دهنده */}
+          <ProviderKindChip />
           </div>
         </div>
       </section>
@@ -1316,4 +1341,30 @@ function VerificationCard({
 /* ── ابزار مشترک ── */
 function check(validation: FieldValidation): string | undefined {
   return validation.ok ? undefined : validation.message;
+}
+
+
+/** بیلد 026 — نشان نوع سرویس ارائه‌دهنده (نصاب خدمات / وانت بار) */
+function ProviderKindChip() {
+  const [providerKind, setProviderKind] = useState<string>("SERVICE");
+  useEffect(() => {
+    fetch("/api/me/panel-context")
+      .then((response) => response.json())
+      .then((data: { ok: boolean; context?: { providerKind?: string } }) => {
+        if (data.ok && data.context?.providerKind) setProviderKind(data.context.providerKind);
+      })
+      .catch(() => undefined);
+  }, []);
+  if (providerKind !== "TRANSPORT") {
+    return (
+      <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700">
+        نصاب خدمات
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-[11px] font-bold text-amber-700">
+      🚚 وانت بار — پنل مستقل حمل بار (بیلد ۰۲۷)
+    </span>
+  );
 }

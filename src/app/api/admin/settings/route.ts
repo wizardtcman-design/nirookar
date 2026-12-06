@@ -3,6 +3,7 @@ import { sanitizePlatformSettings, type PlatformSettings } from "@shared/platfor
 import { db } from "@/lib/db";
 import { writeAudit } from "@/server/audit";
 import { requireAdmin } from "@/server/guards";
+import { computeProviderStatus } from "@/lib/sms";
 import { ensureSeed } from "@/server/seed";
 
 /**
@@ -43,6 +44,12 @@ export async function PUT(request: Request) {
 
   const previous = await readSettings();
   const next = sanitizePlatformSettings(body);
+
+  // بیلد 026 — وضعیت فقط-خواندنی سرویس پیامک از env محاسبه می‌شود (نه ورودی ادمین)
+  next.sms = {
+    ...next.sms,
+    providerStatus: computeProviderStatus(next.sms) as PlatformSettings["sms"]["providerStatus"],
+  };
 
   await db.platformSettings.upsert({
     where: { id: "singleton" },

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { sanitizePlatformSettings, type PlatformSettings } from "@shared/platform-settings";
+import { CURRENT_TERMS_VERSION } from "@shared/auth-core";
 import { db } from "@/lib/db";
 import { ensureSeed, isDemoModeEnabled } from "@/server/seed";
 
@@ -34,6 +35,24 @@ export async function GET() {
       : null,
     // سوئیچ جریان احراز هویت: false → ورود/ثبت‌نام با رمز عبور، true → کد تأیید
     otpEnabled: settings.otpEnabled,
+    // بیلد 026 — تنظیمات احراز هویت OTP برای فرم‌های وب/موبایل
+    // (کلید سرویس پیامک و providerStatus هرگز اینجا نیست)
+    auth: {
+      otpEnabled: settings.auth.otpEnabled,
+      signupOtpEnabled: settings.auth.signupOtpEnabled,
+      loginOtpEnabled: settings.auth.loginOtpEnabled,
+      recoveryOtpEnabled: settings.auth.recoveryOtpEnabled,
+      recoveryMethod: settings.auth.recoveryMethod,
+      otpLength: settings.auth.otpLength,
+      otpTtlSeconds: settings.auth.otpTtlSeconds,
+      resendCooldownSeconds: settings.auth.resendCooldownSeconds,
+      requireTermsAcceptance: settings.auth.requireTermsAcceptance,
+      termsVersion: CURRENT_TERMS_VERSION,
+    },
+    // بیلد 026 — حالت پیامک برای بنر صادقانه «حالت آزمایشی پیامک»
+    smsMode: settings.sms.smsMode,
+    // بیلد 026 — کلید عمومی شکایات برای نمایش/مخفی‌سازی منوی «شکایات و پشتیبانی»
+    complaintsEnabled: settings.complaints.enabled,
     // بیلد 013 — حداکثر نمونه‌کار نصاب (پویا از تنظیمات ادمین؛ هیچ عدد هاردکد نیست)
     maxPortfolioItems: settings.maxPortfolioItems,
     // بیلد 019 — جستجو و کشف: پیکربندی عمومی صفحه کشف مشتری (صفر هاردکد)

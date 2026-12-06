@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { getSessionUser } from "@/server/session";
 import { loadPlatformSettings } from "@/server/installer-view";
 import { writeAudit } from "@/server/audit";
+import { forbidTransportOnInstallerRoutes } from "@/server/provider-guard";
 
 /**
  * مدیریت نمونه‌کارهای نصاب — بیلد 013 (دستور مالک).
@@ -32,6 +33,10 @@ async function requireInstaller() {
       response: NextResponse.json({ ok: false, error: "مدیریت نمونه‌کار فقط برای حساب نصاب فعال است." }, { status: 403 }),
     };
   }
+  /* بیلد 026 — وانت بار پنل مستقل خودش را دارد (بیلد 027) */
+  const transportBlock = await forbidTransportOnInstallerRoutes(session);
+  if (transportBlock) return transportBlock;
+
   const profile = await db.installerProfile.findUnique({ where: { userId: session.id } });
   if (!profile) {
     return {

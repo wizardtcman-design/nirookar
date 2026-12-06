@@ -62,6 +62,15 @@ model User {
   lastActiveAt DateTime?
 
   /**
+   * بیلد 026 — پذیرش قوانین:
+   * نسخه قوانین پذیرفته‌شده (CURRENT_TERMS_VERSION از هسته مشترک) + تاریخ پذیرش.
+   * تیک پذیرش در ثبت‌نام الزامی است طبق auth.requireTermsAcceptance؛
+   * در صورت تغییر نسخه، درخواست پذیرش مجدد در ورود بعدی طبق تنظیمات.
+   */
+  acceptedTermsVersion String?
+  acceptedTermsAt      DateTime?
+
+  /**
    * بیلد 021 — اعلان‌های گروهی ایجادشده توسط این ادمین
    */
   broadcastsCreated BroadcastNotification[] @relation("BroadcastCreator")
@@ -365,6 +374,42 @@ model InstallerProfile {
    * آیا کمک‌کار دارد؟
    */
   vanetbarHasHelper      Boolean?
+
+  // ── بیلد 026 — زیرساخت پنل مستقل وانت بار (فاز اول) ──
+  /**
+   * نوع سرویس ارائه‌دهنده از حرفه اصلی مشتق می‌شود:
+   * SERVICE = نصاب خدمات (پنل فعلی) | TRANSPORT = وانت بار (پنل مستقل بیلد 027)
+   * helper مشترک requireProviderKind در سرور بر اساس همین فیلد ۴۰۳ می‌دهد.
+   */
+  providerKind        String  @default("SERVICE")
+  /**
+   * پلاک خودرو — UI پروفایل نقلیه در بیلد 027
+   */
+  plateNumber         String?
+  /**
+   * ابعاد بار (طول×عرض×ارتفاع) — متن آزاد
+   */
+  vehicleDimensions   String?
+  /**
+   * تعداد کمک‌کار
+   */
+  helperCount         Int     @default(0)
+  /**
+   * مناطق سرویس‌دهی — JSON آرایه رشته (شهر/منطقه)
+   */
+  serviceAreas        String?
+  /**
+   * ساعات کاری — JSON متن آزاد
+   */
+  workHours           String?
+  /**
+   * مدارک وسیله نقلیه — JSON آرایه آدرس فایل
+   */
+  vehicleDocs         String?
+  /**
+   * تأیید وسیله نقلیه توسط ادمین — بیلد 027
+   */
+  vehicleVerified     Boolean @default(false)
 
   @@index([status])
   @@index([isShowcase, status])
@@ -682,19 +727,77 @@ model CustomerWallet {
 }
 
 /**
- * کد تأیید OTP — در این فاز فقط Sandbox با کد ثابت آزمایشی 12345.
- * ساختار عمداً آماده اتصال سرویس پیامک واقعی در فازهای بعد است.
+ * کد تأیید OTP — بیلد 026 (گسترش کامل امنیتی):
+ * - کد هرگز به‌صورت خام ذخیره نمی‌شود؛ هش scrypt با salt اختصاصی + مقایسه constant-time؛
+ * - هدف هر کد مشخص است (SIGNUP | LOGIN | RECOVERY | PHONE_CHANGE)؛
+ * - سقف تلاش، قفل موقت، شمارش ارسال و سقف نرخ در src/server/otp.ts اعمال می‌شود؛
+ * - با هر ارسال جدید، کدهای قبلی همان (phone, purpose) باطل می‌شوند؛
+ * - در SANDBOX کد ثابت آزمایشی است و isSandbox=true (هرگز برای LIVE بکار نمی‌رود).
+ * ساختار قدیمی (code/consumed) برای سازگاری رکوردهای قدیمی باقی است اما
+ * کدهای جدید فقط با codeHash ساخته می‌شوند.
  */
 model OtpCode {
   id        String   @id @default(cuid())
   phone     String
-  code      String
+  code      String?
   purpose   String   @default("LOGIN")
   consumed  Boolean  @default(false)
   createdAt DateTime @default(now())
   expiresAt DateTime
 
+  // ── بیلد 026 — امنیت کامل ──
+  /** هش scrypt کد — کد خام هرگز ذخیره نمی‌شود */
+  codeHash       String?
+  /** salt اختصاصی هر کد */
+  salt           String?
+  /** تعداد تلاش ناموفق تأیید */
+  attempts       Int      @default(0)
+  /** حداکثر تلاش مجاز برای این کد — snapshot از تنظیمات لحظه ساخت */
+  maxAttempts    Int      @default(5)
+  /** زمان ارسال کد (برای cooldown ارسال مجدد) */
+  sentAt         DateTime @default(now())
+  /** زمان مصرف موفق */
+  consumedAt     DateTime?
+  /** زمان باطل شدن (ارسال کد جدید یا پس از بازیابی رمز) */
+  invalidatedAt  DateTime?
+  /** آی‌پی درخواست (برای سقف نرخ و لاگ) */
+  ip             String?
+  /** User-Agent درخواست */
+  userAgent      String?
+  /** شناسه دستگاه (اختیاری از کلاینت) */
+  deviceId       String?
+  /** تعداد ارسال روی این رکورد (ارسال مجدد همان کد) */
+  sendCount      Int      @default(1)
+  /** آخرین زمان ارسال */
+  lastSentAt     DateTime @default(now())
+  /** کد sandbox است؟ true = کد ثابت آزمایشی — هرگز در LIVE استفاده نمی‌شود */
+  isSandbox      Boolean  @default(true)
+
   @@index([phone, createdAt])
+  @@index([phone, purpose, createdAt])
+}
+
+/**
+ * بیلد 026 — صفحات قانونی و CMS ادمین:
+ * slug یکتا (terms, privacy, returns, about, faq) — متن پاراگرافی بدون HTML خام؛
+ * ویرایش ادمین بلافاصله در وب و موبایل (قانون طلایی همگام‌سازی) دیده می‌شود.
+ */
+model LegalPage {
+  id        String   @id @default(cuid())
+  /** slug یکتا از LEGAL_PAGE_SLUGS */
+  slug      String   @unique
+  title     String
+  /** متن پاراگرافی — بدون HTML خام (sanitize اجباری در سرور) */
+  body      String
+  /** نسخه متن — در پذیرش قوانین کاربر ثبت می‌شود */
+  version   String   @default("1.0.0-draft")
+  /** منتشر شده؟ غیرمنتشر فقط ادمین می‌بیند */
+  isPublished Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  /** آخرین ویرایشگر (ادمین) */
+  updatedBy String?
+  updatedByName String?
 }
 
 /**

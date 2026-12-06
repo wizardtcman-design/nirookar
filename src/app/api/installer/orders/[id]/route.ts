@@ -10,6 +10,7 @@ import {
 import { installerTrades, serializeOrderCard, serializeOrderDetail } from "@/server/orders";
 import { runAutoApprovalSweep } from "@/server/escrow";
 import { getSessionUser } from "@/server/session";
+import { forbidTransportOnInstallerRoutes } from "@/server/provider-guard";
 
 /**
  * GET /api/installer/orders/[id] — جزئیات سفارش در کارتابل نصاب (بیلد 016).
@@ -29,6 +30,10 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   if (session.role !== "installer") {
     return NextResponse.json({ ok: false, error: "این بخش فقط برای حساب نصاب فعال است." }, { status: 403 });
   }
+  /* بیلد 026 — وانت بار پنل مستقل خودش را دارد (بیلد 027) */
+  const transportBlock = await forbidTransportOnInstallerRoutes(session);
+  if (transportBlock) return transportBlock;
+
 
   const { id } = await context.params;
 

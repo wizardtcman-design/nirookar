@@ -45,6 +45,7 @@ import { ImageUploadField } from "@/components/nirookar/image-upload-field";
 import { PrimaryButton } from "@/components/nirookar/primary-button";
 import { useAuth } from "@/hooks/use-auth";
 import { navigateToView } from "@/lib/navigation";
+import { usePanelTabEvent } from "@/lib/panel-tab-events";
 import {
   fetchShopAffiliationRequests,
   fetchShopInstallers,
@@ -119,6 +120,29 @@ const PANEL_TABS: readonly { key: ShopPanelTab; label: string; icon: LucideIcon 
 export function ShopPanelView() {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<ShopPanelTab>("dashboard");
+
+  /* بیلد 026 — پیمایش منوی کشویی به تب پنل */
+  usePanelTabEvent(
+    "panel-shop",
+    {
+      profile: "profile",
+      products: "products",
+      inventory: "products",
+      orders: "orders",
+      discounts: "discounts",
+      wallet: "wallet",
+      chats: "chat",
+      notifications: "orders",
+      ratings: "profile",
+      complaints: "profile",
+      "complaint-list": "profile",
+      referral: "referral",
+      requests: "requests",
+      installers: "installers",
+      showcase: "showcase",
+    },
+    (tab) => setActiveTab(tab as ShopPanelTab),
+  );
   const [overview, setOverview] = useState<ShopOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);

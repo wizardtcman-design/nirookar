@@ -3,10 +3,15 @@ import type {
   ApiError,
   AuthUser,
   InstallerDocuments,
+  OtpPurposeV2,
   OtpRequestResult,
+  OtpV2RequestResult,
+  OtpV2VerifyResult,
+  OtpLoginResult,
   OtpVerifyResult,
   OwnProfileResult,
   PasswordResetVerifyResult,
+  RecoveryRequestResult,
   RegistrationData,
   ShopDocuments,
 } from "@/types/auth";
@@ -35,6 +40,56 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export class HttpAuthRepository implements AuthRepository {
+  /* ── بیلد 026 — جریان OTP کامل ── */
+
+  /** درخواست کد تأیید با هدف مشخص (سقف نرخ/قفل سمت سرور) */
+  async requestOtpV2(phone: string, purpose: OtpPurposeV2, deviceId?: string): Promise<OtpV2RequestResult> {
+    return requestJson<OtpV2RequestResult>("/api/auth/otp/request", {
+      method: "POST",
+      body: JSON.stringify({ phone, purpose, deviceId }),
+    });
+  }
+
+  /** ارسال مجدد کد — cooldown از تنظیمات */
+  async resendOtpV2(phone: string, purpose: OtpPurposeV2, deviceId?: string): Promise<OtpV2RequestResult> {
+    return requestJson<OtpV2RequestResult>("/api/auth/otp/resend", {
+      method: "POST",
+      body: JSON.stringify({ phone, purpose, deviceId }),
+    });
+  }
+
+  /** تأیید کد — برای LOGIN فهرست نقش‌ها برمی‌گردد؛ خطای دقیق اینجا مجاز است */
+  async verifyOtpV2(phone: string, purpose: OtpPurposeV2, code: string, deviceId?: string): Promise<OtpV2VerifyResult> {
+    return requestJson<OtpV2VerifyResult>("/api/auth/otp/verify", {
+      method: "POST",
+      body: JSON.stringify({ phone, purpose, code, deviceId }),
+    });
+  }
+
+  /** ورود با توکن OTP + انتخاب نقش (حساب چندنقشی) */
+  async loginWithOtpToken(otpToken: string, role?: string | null, channel: "web" | "mobile" = "web"): Promise<OtpLoginResult> {
+    return requestJson<OtpLoginResult>("/api/auth/login/otp", {
+      method: "POST",
+      body: JSON.stringify({ otpToken, role, channel }),
+    });
+  }
+
+  /** شروع بازیابی رمز — روش OTP یا کد ملی (از تنظیمات ادمین) */
+  async recoveryRequest(phone: string, method: "OTP" | "NATIONAL_ID"): Promise<RecoveryRequestResult> {
+    return requestJson<RecoveryRequestResult>("/api/auth/recovery/request", {
+      method: "POST",
+      body: JSON.stringify({ phone, method }),
+    });
+  }
+
+  /** تعیین رمز جدید با توکن OTP بازیابی — همه نشست‌ها باطل می‌شوند */
+  async recoveryReset(otpToken: string, newPassword: string): Promise<void> {
+    await requestJson<{ ok: true; message: string }>("/api/auth/recovery/reset", {
+      method: "POST",
+      body: JSON.stringify({ otpToken, password: newPassword }),
+    });
+  }
+
   async requestOtp(phone: string): Promise<OtpRequestResult> {
     return requestJson<OtpRequestResult>("/api/auth", {
       method: "POST",

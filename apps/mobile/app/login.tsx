@@ -2,38 +2,40 @@ import { Ionicons } from "@expo/vector-icons";
 import { useScreenTelemetry } from "../src/hooks/use-screen-telemetry";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
+import { OtpInputBoxes } from "../src/auth-otp";
 import { AppSecureTextField, AppShell, AppTextField, PrimaryButton, ROLE_APPEARANCE, SegmentedTabs } from "../src/ui";
 import { COLORS, RADII, SPACING } from "../src/theme";
 import {
   isAdminRole,
   useSession,
+  type OtpV2RequestData,
   type SessionUser,
 } from "../src/session";
 import { useAuthForm, type AuthTab } from "../src/use-auth-form";
-import { AVAILABLE_TRADES, TRADES_REGISTRY, TRADE_LOCKED_SUFFIX } from "@shared/trades";
+import { AVAILABLE_TRADES, TRADES_REGISTRY, TRADE_LOCKED_SUFFIX, TRANSPORT_TRADE_KEY } from "@shared/trades";
 import { normalizeDigits, validateNationalId, validatePassword } from "@shared/validation";
+import type { OtpPurpose } from "@shared/auth-core";
 
 /**
- * صفحه احراز هویت — بیلد 010 (دستور مالک).
+ * صفحه احراز هویت — بیلد 010 + بیلد 026 (دستور مالک).
  *
  * ⚠️ بیلد 010:
- *   ۱) حذف کامل تب‌های انتخاب نقش (حالت سریع سه‌تایی) از بالای صفحه ورود —
- *      هر ورودی از خانه فقط فرم همان نقش را باز می‌کند و هیچ سوییچر نقش
- *      دیگری روی این صفحه وجود ندارد.
- *   ۲) نام‌گذاری کارت‌های ورود از زبان کاربر: «مشتری هستم» / «نصاب هستم» /
- *      «فروشگاه دارم» (برچسب مشترک وب و موبایل از هسته مشترک).
- *   ۳) فراموشی رمز عبور: لینک «رمز عبور را فراموش کرده‌اید؟» در فرم ورود →
- *      تأیید هویت با «موبایل + کد ملی» → تعیین رمز جدید (همگام با جریان وب).
+ *   ۱) حذف کامل تب‌های انتخاب نقش — هر ورودی از خانه فقط فرم همان نقش را باز می‌کند.
+ *   ۲) نام‌گذاری کارت‌های ورود از زبان کاربر (برچسب مشترک هسته مشترک).
+ *   ۳) فراموشی رمز عبور: تأیید هویت با «موبایل + کد ملی» → تعیین رمز جدید.
  *
- * بیلد 008:
- *   استقلال کامل ورودی‌ها به‌ازای هر نقش و حذف کامل بخش «ورود سریع Sandbox».
- *
- * دو تب «ورود» و «ثبت‌نام مستقیم (بدون پیامک)» — دقیقاً مثل وب:
- *   ثبت‌نام = موبایل + کد ملی ۱۰ رقمی (ریاضی + یکتا به‌ازای هر نقش) +
- *   نام و نام خانوادگی + رمز عبور + فیلد اختصاصی نقش.
- * پس از ورود، کاربر بلافاصله به پنل اختصاصی نقش هدایت می‌شود.
+ * بیلد 026 — جریان OTP کامل (همگام با وب):
+ *   - ورود با کد پیامکی وقتی auth.loginOtpEnabled روشن است:
+ *     شماره → کد → (انتخاب نقش برای حساب چندنقشی) → نشست؛
+ *   - ثبت‌نام با تأیید پیامکی وقتی auth.signupOtpEnabled روشن است:
+ *     فرم → کد تأیید SIGNUP → ساخت حساب با otpToken؛
+ *   - تیک پذیرش قوانین اجباری طبق auth.requireTermsAcceptance؛
+ *   - بازیابی رمز با دو روش (OTP | کد ملی) طبق auth.recoveryMethod در تب قابل انتخاب؛
+ *   - بنر صادقانه «حالت آزمایشی پیامک» در SANDBOX؛
+ *   - کارت پنجم «وانت بار هستم» فرم ثبت‌نام نصاب را با حرفه وانت بار از پیش
+ *     انتخاب‌شده باز می‌کند (پارامتر trade از خانه).
  */
 
 const FLOW_TABS = [
@@ -45,18 +47,34 @@ function isMainRole(value: string | undefined): value is "customer" | "installer
   return value === "customer" || value === "installer" || value === "shop";
 }
 
+/** پیکربندی عمومی احراز هویت — بیلد 026 از /api/platform/config */
+interface MobileAuthConfig {
+  otpEnabled: boolean;
+  signupOtpEnabled: boolean;
+  loginOtpEnabled: boolean;
+  recoveryOtpEnabled: boolean;
+  recoveryMethod: "NATIONAL_ID" | "OTP" | "BOTH";
+  otpLength: number;
+  resendCooldownSeconds: number;
+  requireTermsAcceptance: boolean;
+  termsVersion: string;
+}
+
 export default function LoginScreen() {
   /* بیلد 021 — Telemetry خودکار صفحه */
   useScreenTelemetry("/login");
 
   const router = useRouter();
-  const params = useLocalSearchParams<{ role?: string }>();
-  const { user, logout, resetPassword, verifyResetIdentity } = useSession();
+  const params = useLocalSearchParams<{ role?: string; trade?: string }>();
+  const { user, logout, verifyResetIdentity, resetPassword, requestOtp, resendOtp, verifyOtp, loginWithOtpToken, recoveryRequestOtp, recoveryResetWithOtp, register } = useSession();
 
   const [selectedRole, setSelectedRole] = useState<"customer" | "installer" | "shop">(
     isMainRole(params.role) ? params.role : "customer",
   );
   const [flowTab, setFlowTab] = useState<AuthTab>("login");
+
+  /** بیلد 026 — پیکربندی احراز هویت از سرور */
+  const [authConfig, setAuthConfig] = useState<MobileAuthConfig | null>(null);
 
   // نقش انتخابی از کارت خانه — هر بار که پارامتر عوض شود همگام می‌شود
   useEffect(() => {
@@ -74,9 +92,190 @@ export default function LoginScreen() {
     [router],
   );
 
-  const form = useAuthForm(selectedRole, handleSuccess);
+  const form = useAuthForm(selectedRole, handleSuccess, {
+    requireTerms: authConfig?.requireTermsAcceptance ?? false,
+    signupOtp: authConfig?.signupOtpEnabled ?? false,
+    onNeedOtp: (payload) => {
+      setPendingRegistration(payload);
+      void startSignupOtp(payload.phone);
+    },
+  });
 
-  /* ── بیلد 010: بازیابی رمز عبور — دومرحله‌ای همگام با وب ── */
+  /* ── بیلد 026 — پیش‌انتخاب شغل وانت بار از کارت پنجم خانه ── */
+  const vanetTradeApplied = useRef(false);
+  useEffect(() => {
+    if (vanetTradeApplied.current) return;
+    if (params.trade === TRANSPORT_TRADE_KEY && isMainRole(params.role) && params.role === "installer") {
+      vanetTradeApplied.current = true;
+      form.setMainTrade(TRANSPORT_TRADE_KEY);
+      setFlowTab("register");
+    }
+  }, [params.trade, params.role, form]);
+
+  /* ── بیلد 026 — پیکربندی احراز هویت ── */
+  useEffect(() => {
+    fetch("/api/platform/config")
+      .then((response) => response.json())
+      .then((data: { ok: boolean; auth?: Partial<MobileAuthConfig>; smsMode?: string }) => {
+        if (data.ok && data.auth) {
+          setAuthConfig({
+            otpEnabled: Boolean(data.auth.otpEnabled),
+            signupOtpEnabled: Boolean(data.auth.signupOtpEnabled),
+            loginOtpEnabled: Boolean(data.auth.loginOtpEnabled),
+            recoveryOtpEnabled: Boolean(data.auth.recoveryOtpEnabled),
+            recoveryMethod: (data.auth.recoveryMethod as MobileAuthConfig["recoveryMethod"]) ?? "NATIONAL_ID",
+            otpLength: data.auth.otpLength ?? 5,
+            resendCooldownSeconds: data.auth.resendCooldownSeconds ?? 60,
+            requireTermsAcceptance: Boolean(data.auth.requireTermsAcceptance),
+            termsVersion: data.auth.termsVersion ?? "1.0.0-draft",
+          });
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  /* ── بیلد 026 — جریان ورود با OTP ── */
+  const [loginOtpPhase, setLoginOtpPhase] = useState<"password" | "phone" | "code" | "role-select">("password");
+  const [loginOtp, setLoginOtp] = useState("");
+  const [loginOtpInfo, setLoginOtpInfo] = useState<OtpV2RequestData | null>(null);
+  const [loginOtpToken, setLoginOtpToken] = useState<string | null>(null);
+  const [roleAccounts, setRoleAccounts] = useState<{ role: string; displayName: string }[]>([]);
+  const [otpError, setOtpError] = useState<string | null>(null);
+
+  /* ── بیلد 026 — gate تأیید پیامکی ثبت‌نام ── */
+  const [pendingRegistration, setPendingRegistration] = useState<Parameters<typeof register>[0] | null>(null);
+  const [signupOtpPhase, setSignupOtpPhase] = useState<"form" | "code">("form");
+  const [signupOtp, setSignupOtp] = useState("");
+  const [signupOtpInfo, setSignupOtpInfo] = useState<OtpV2RequestData | null>(null);
+  const [signupOtpError, setSignupOtpError] = useState<string | null>(null);
+  const [signupSubmitting, setSignupSubmitting] = useState(false);
+
+  /* ── بیلد 026 — بازیابی رمز با OTP ── */
+  const [recoveryTab, setRecoveryTab] = useState<"OTP" | "NATIONAL_ID">("OTP");
+  const [recoveryOtpPhase, setRecoveryOtpPhase] = useState<"phone" | "code" | "set">("phone");
+  const [recoveryOtp, setRecoveryOtp] = useState("");
+  const [recoveryOtpInfo, setRecoveryOtpInfo] = useState<OtpV2RequestData | null>(null);
+  const [recoveryOtpToken, setRecoveryOtpToken] = useState<string | null>(null);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [recoverySubmitting, setRecoverySubmitting] = useState(false);
+
+  /** حالت ورود: وقتی OTP ورود روشن است، گام شماره/کد جای رمز می‌آید */
+  const otpLoginMode = (authConfig?.otpEnabled ?? false) && (authConfig?.loginOtpEnabled ?? false);
+
+  // ── ورود با OTP: گام ۱ ارسال کد ──
+  async function handleLoginOtpRequest() {
+    const phone = normalizeDigits(form.phone).replace(/[\s-]/g, "").trim();
+    if (!/^09\d{9}$/.test(phone)) {
+      setOtpError("شماره موبایل معتبر نیست (مثال: 09123456789)");
+      return;
+    }
+    form.setPhone(phone);
+    setOtpError(null);
+    try {
+      const info = await requestOtp(phone, "LOGIN" as OtpPurpose);
+      setLoginOtpInfo(info);
+      setLoginOtp("");
+      setLoginOtpPhase("code");
+    } catch (error) {
+      setOtpError(error instanceof Error ? error.message : "خطای نامشخص");
+    }
+  }
+
+  // ── ورود با OTP: گام ۲ تأیید کد → نقش → نشست ──
+  async function handleLoginOtpVerify() {
+    const code = normalizeDigits(loginOtp).replace(/\D/g, "");
+    if (!code) {
+      setOtpError("کد تأیید را وارد کنید");
+      return;
+    }
+    setOtpError(null);
+    try {
+      const result = await verifyOtp(normalizeDigits(form.phone).replace(/[\s-]/g, "").trim(), "LOGIN" as OtpPurpose, code);
+      setLoginOtpToken(result.otpToken);
+      if (result.isNew || result.accounts.length === 0) {
+        // شماره ثبت نشده — فرم ثبت‌نام همان نقش باز می‌شود
+        setFlowTab("register");
+        setLoginOtpPhase("password");
+        return;
+      }
+      if (result.accounts.length === 1) {
+        const loginResult = await loginWithOtpToken(result.otpToken, result.accounts[0].role);
+        if (loginResult.ok) {
+          handleSuccess(loginResult.user);
+          return;
+        }
+        setRoleAccounts(loginResult.accounts);
+        setLoginOtpPhase("role-select");
+        return;
+      }
+      setRoleAccounts(result.accounts);
+      setLoginOtpPhase("role-select");
+    } catch (error) {
+      setOtpError(error instanceof Error ? error.message : "خطای نامشخص");
+    }
+  }
+
+  // ── ورود با OTP: انتخاب نقش حساب چندنقشی ──
+  async function handleRoleSelect(role: string) {
+    if (!loginOtpToken) return;
+    setOtpError(null);
+    try {
+      const loginResult = await loginWithOtpToken(loginOtpToken, role);
+      if (loginResult.ok) {
+        handleSuccess(loginResult.user);
+        return;
+      }
+      setRoleAccounts(loginResult.accounts);
+      setOtpError(loginResult.error);
+    } catch (error) {
+      setOtpError(error instanceof Error ? error.message : "خطای نامشخص");
+    }
+  }
+
+  // ── ثبت‌نام با OTP: ارسال کد SIGNUP ──
+  async function startSignupOtp(phone: string) {
+    const normalized = normalizeDigits(phone).replace(/[\s-]/g, "").trim();
+    setSignupOtpError(null);
+    try {
+      const info = await requestOtp(normalized, "SIGNUP" as OtpPurpose);
+      setSignupOtpInfo(info);
+      setSignupOtp("");
+      setSignupOtpPhase("code");
+    } catch (error) {
+      setSignupOtpError(error instanceof Error ? error.message : "خطای نامشخص");
+      setSignupOtpPhase("form");
+    }
+  }
+
+  // ── ثبت‌نام با OTP: تأیید کد و ساخت حساب ──
+  async function handleSignupOtpVerify() {
+    const code = normalizeDigits(signupOtp).replace(/\D/g, "");
+    if (!code) {
+      setSignupOtpError("کد تأیید را وارد کنید");
+      return;
+    }
+    if (!pendingRegistration) return;
+    setSignupSubmitting(true);
+    setSignupOtpError(null);
+    try {
+      const verifyResult = await verifyOtp(
+        normalizeDigits(pendingRegistration.phone).replace(/[\s-]/g, "").trim(),
+        "SIGNUP" as OtpPurpose,
+        code,
+      );
+      // ساخت حساب با توکن + ورود خودکار
+      const sessionUser = await register({ ...pendingRegistration, otpToken: verifyResult.otpToken, acceptedTerms: true });
+      setPendingRegistration(null);
+      setSignupOtpPhase("form");
+      handleSuccess(sessionUser);
+    } catch (error) {
+      setSignupOtpError(error instanceof Error ? error.message : "خطای نامشخص");
+    } finally {
+      setSignupSubmitting(false);
+    }
+  }
+
+  /* ── بیلد 010: بازیابی رمز عبور — دومرحله‌ای همگام با وب + بیلد 026 تب OTP ── */
   const [forgotOpen, setForgotOpen] = useState(false);
   const [forgotPhase, setForgotPhase] = useState<"verify" | "set">("verify");
   const [forgotPhone, setForgotPhone] = useState("");
@@ -96,6 +295,10 @@ export default function LoginScreen() {
     setForgotConfirm("");
     setForgotVerifiedName(null);
     setForgotError(null);
+    setRecoveryOtpPhase("phone");
+    setRecoveryOtp("");
+    setRecoveryOtpToken(null);
+    setRecoveryError(null);
     if (phone) {
       form.setPhone(phone);
     }
@@ -160,6 +363,76 @@ export default function LoginScreen() {
       .finally(() => setForgotSubmitting(false));
   }, [forgotPhone, forgotNid, forgotPass, forgotConfirm, resetPassword, closeForgot]);
 
+  /* ── بیلد 026 — بازیابی با کد پیامکی ── */
+  async function handleRecoveryOtpRequest() {
+    const phone = normalizeDigits(forgotPhone).replace(/[\s-]/g, "").trim();
+    if (!/^09\d{9}$/.test(phone)) {
+      setRecoveryError("شماره موبایل معتبر نیست (مثال: 09123456789)");
+      return;
+    }
+    setForgotPhone(phone);
+    setRecoverySubmitting(true);
+    setRecoveryError(null);
+    try {
+      const info = await recoveryRequestOtp(phone);
+      setRecoveryOtpInfo(info);
+      setRecoveryOtp("");
+      setRecoveryOtpPhase("code");
+    } catch (error) {
+      setRecoveryError(error instanceof Error ? error.message : "خطای نامشخص");
+    } finally {
+      setRecoverySubmitting(false);
+    }
+  }
+
+  async function handleRecoveryOtpVerify() {
+    const code = normalizeDigits(recoveryOtp).replace(/\D/g, "");
+    if (!code) {
+      setRecoveryError("کد تأیید را وارد کنید");
+      return;
+    }
+    setRecoverySubmitting(true);
+    setRecoveryError(null);
+    try {
+      const phone = normalizeDigits(forgotPhone).replace(/[\s-]/g, "").trim();
+      const result = await verifyOtp(phone, "RECOVERY" as OtpPurpose, code);
+      setRecoveryOtpToken(result.otpToken);
+      setRecoveryOtpPhase("set");
+    } catch (error) {
+      setRecoveryError(error instanceof Error ? error.message : "خطای نامشخص");
+    } finally {
+      setRecoverySubmitting(false);
+    }
+  }
+
+  async function handleRecoveryOtpSet() {
+    const passwordCheck = validatePassword(forgotPass);
+    if (!passwordCheck.ok) {
+      setRecoveryError(passwordCheck.message ?? "رمز عبور معتبر نیست");
+      return;
+    }
+    if (forgotConfirm !== forgotPass) {
+      setRecoveryError("تکرار رمز جدید با رمز جدید یکسان نیست");
+      return;
+    }
+    if (!recoveryOtpToken) {
+      setRecoveryError("تأیید پیامکی معتبر نیست — دوباره کد بگیرید");
+      setRecoveryOtpPhase("phone");
+      return;
+    }
+    setRecoverySubmitting(true);
+    setRecoveryError(null);
+    try {
+      await recoveryResetWithOtp(recoveryOtpToken, forgotPass);
+      setResetSuccess("رمز عبور تغییر کرد — همه نشست‌های قبلی باطل شدند؛ با رمز جدید وارد شوید");
+      closeForgot(normalizeDigits(forgotPhone).replace(/[\s-]/g, "").trim());
+    } catch (error) {
+      setRecoveryError(error instanceof Error ? error.message : "خطای نامشخص");
+    } finally {
+      setRecoverySubmitting(false);
+    }
+  }
+
   // کاربر واردشده — خلاصه نشست با دکمه رفتن به پنل
   if (user) {
     const userAppearance = ROLE_APPEARANCE[user.role];
@@ -197,6 +470,9 @@ export default function LoginScreen() {
     );
   }
 
+  const recoveryOtpAvailable = (authConfig?.otpEnabled ?? false) && (authConfig?.recoveryOtpEnabled ?? false) && (authConfig?.recoveryMethod === "OTP" || authConfig?.recoveryMethod === "BOTH");
+  const recoveryNationalAvailable = (authConfig?.recoveryMethod ?? "NATIONAL_ID") === "NATIONAL_ID" || (authConfig?.recoveryMethod ?? "BOTH") === "BOTH";
+
   return (
     <AppShell active="auth" title="ورود / ثبت‌نام" keyboardAvoid>
       {/* نشان نقش انتخابی — نقش فقط از کارت‌های خانه تعیین می‌شود (بیلد 010) */}
@@ -211,7 +487,7 @@ export default function LoginScreen() {
       </View>
 
       {/* تب‌های جریان: ورود / ثبت‌نام مستقیم */}
-      <SegmentedTabs options={FLOW_TABS} value={flowTab} onChange={setFlowTab} />
+      <SegmentedTabs options={FLOW_TABS} value={flowTab} onChange={(tab) => { setFlowTab(tab); setSignupOtpPhase("form"); }} />
 
       {flowTab === "login" ? (
         forgotOpen ? (
@@ -219,75 +495,170 @@ export default function LoginScreen() {
             <View style={styles.forgotHeader}>
               <Ionicons name="key-outline" size={20} color={appearance.color} />
               <Text style={styles.forgotTitle}>
-                {forgotPhase === "verify" ? "بازیابی رمز عبور" : "تعیین رمز جدید"}
+                {recoveryTab === "OTP" && recoveryOtpPhase !== "set" ? "بازیابی رمز با کد پیامکی" : forgotPhase === "verify" && recoveryTab === "NATIONAL_ID" ? "بازیابی رمز عبور" : "تعیین رمز جدید"}
               </Text>
             </View>
 
-            {forgotError ? <Text style={styles.formError}>{forgotError}</Text> : null}
+            {recoveryError ? <Text style={styles.formError}>{recoveryError}</Text> : null}
+            {forgotError && recoveryTab === "NATIONAL_ID" ? <Text style={styles.formError}>{forgotError}</Text> : null}
 
-            {forgotPhase === "verify" ? (
-              <>
-                <Text style={styles.forgotHint}>
-                  برای بازیابی رمز، شماره موبایل و کد ملی همان حساب را وارد کنید.
-                </Text>
-                <AppTextField
-                  label="شماره موبایل حساب"
-                  placeholder="09xxxxxxxxx"
-                  keyboardType="phone-pad"
-                  value={forgotPhone}
-                  onChangeText={(value) => {
-                    setForgotPhone(value);
-                    setForgotError(null);
-                  }}
-                />
-                <AppTextField
-                  label="کد ملی (همان که در ثبت‌نام وارد کردید)"
-                  placeholder="کد ملی ۱۰ رقمی"
-                  keyboardType="number-pad"
-                  value={forgotNid}
-                  onChangeText={(value) => {
-                    setForgotNid(value);
-                    setForgotError(null);
-                  }}
-                />
-                <PrimaryButton
-                  label={forgotSubmitting ? "در حال بررسی..." : "بررسی هویت و ادامه"}
-                  color={appearance.color}
-                  onPress={handleForgotVerify}
-                />
-              </>
-            ) : (
-              <>
-                <View style={styles.forgotVerified}>
-                  <Text style={styles.forgotVerifiedText}>
-                    هویت تأیید شد: حساب {forgotVerifiedName} پیدا شد — رمز جدید را تعیین کنید.
+            {/* تب روش بازیابی — فقط وقتی هر دو روش فعال باشد */}
+            {recoveryOtpAvailable && recoveryNationalAvailable ? (
+              <SegmentedTabs
+                options={[
+                  { id: "OTP" as const, label: "کد پیامکی" },
+                  { id: "NATIONAL_ID" as const, label: "کد ملی" },
+                ]}
+                value={recoveryTab}
+                onChange={setRecoveryTab}
+                accentColor={appearance.color}
+              />
+            ) : null}
+
+            {/* ───────── مسیر OTP ───────── */}
+            {recoveryTab === "OTP" && recoveryOtpAvailable ? (
+              recoveryOtpPhase === "phone" ? (
+                <>
+                  <Text style={styles.forgotHint}>
+                    شماره موبایل حساب را وارد کنید تا کد تأیید بازیابی ارسال شود.
                   </Text>
-                </View>
-                <AppSecureTextField
-                  label="رمز عبور جدید"
-                  placeholder="حداقل ۶ کاراکتر"
-                  value={forgotPass}
-                  onChangeText={(value) => {
-                    setForgotPass(value);
-                    setForgotError(null);
-                  }}
-                />
-                <AppSecureTextField
-                  label="تکرار رمز عبور جدید"
-                  placeholder="همان رمز جدید را دوباره وارد کنید"
-                  value={forgotConfirm}
-                  onChangeText={(value) => {
-                    setForgotConfirm(value);
-                    setForgotError(null);
-                  }}
-                />
-                <PrimaryButton
-                  label={forgotSubmitting ? "در حال ذخیره..." : "تعیین رمز جدید"}
-                  color={appearance.color}
-                  onPress={handleForgotConfirm}
-                />
-              </>
-            )}
+                  <AppTextField
+                    label="شماره موبایل حساب"
+                    placeholder="09xxxxxxxxx"
+                    keyboardType="phone-pad"
+                    value={forgotPhone}
+                    onChangeText={(value) => {
+                      setForgotPhone(value);
+                      setRecoveryError(null);
+                    }}
+                  />
+                  <PrimaryButton
+                    label={recoverySubmitting ? "در حال ارسال..." : "ارسال کد بازیابی"}
+                    color={appearance.color}
+                    onPress={() => void handleRecoveryOtpRequest()}
+                  />
+                </>
+              ) : recoveryOtpPhase === "code" ? (
+                <>
+                  <Text style={styles.forgotHint}>
+                    کد ارسال‌شده به {forgotPhone} را وارد کنید.
+                  </Text>
+                  <OtpInputBoxes
+                    length={recoveryOtpInfo?.otpLength ?? authConfig?.otpLength ?? 5}
+                    value={recoveryOtp}
+                    onChange={setRecoveryOtp}
+                    resendAfterSeconds={recoveryOtpInfo?.resendAfterSeconds ?? authConfig?.resendCooldownSeconds ?? 60}
+                    onResend={() => void handleRecoveryOtpRequest()}
+                    error={recoveryError}
+                    sandboxCode={recoveryOtpInfo?.sandboxCode ?? null}
+                    sandboxBanner={recoveryOtpInfo?.sandboxBanner ?? null}
+                  />
+                  <PrimaryButton
+                    label={recoverySubmitting ? "در حال بررسی..." : "تأیید کد و ادامه"}
+                    color={appearance.color}
+                    onPress={() => void handleRecoveryOtpVerify()}
+                  />
+                </>
+              ) : (
+                <>
+                  <View style={styles.forgotVerified}>
+                    <Text style={styles.forgotVerifiedText}>
+                      هویت با کد پیامکی تأیید شد — رمز جدید را تعیین کنید؛ همه نشست‌های قبلی باطل می‌شوند.
+                    </Text>
+                  </View>
+                  <AppSecureTextField
+                    label="رمز عبور جدید"
+                    placeholder="حداقل ۶ کاراکتر"
+                    value={forgotPass}
+                    onChangeText={(value) => {
+                      setForgotPass(value);
+                      setRecoveryError(null);
+                    }}
+                  />
+                  <AppSecureTextField
+                    label="تکرار رمز عبور جدید"
+                    placeholder="همان رمز جدید را دوباره وارد کنید"
+                    value={forgotConfirm}
+                    onChangeText={(value) => {
+                      setForgotConfirm(value);
+                      setRecoveryError(null);
+                    }}
+                  />
+                  <PrimaryButton
+                    label={recoverySubmitting ? "در حال ذخیره..." : "تعیین رمز جدید"}
+                    color={appearance.color}
+                    onPress={() => void handleRecoveryOtpSet()}
+                  />
+                </>
+              )
+            ) : null}
+
+            {/* ───────── مسیر کد ملی (مسیر فعلی حفظ شده) ───────── */}
+            {recoveryTab === "NATIONAL_ID" && recoveryNationalAvailable ? (
+              forgotPhase === "verify" ? (
+                <>
+                  <Text style={styles.forgotHint}>
+                    برای بازیابی رمز، شماره موبایل و کد ملی همان حساب را وارد کنید.
+                  </Text>
+                  <AppTextField
+                    label="شماره موبایل حساب"
+                    placeholder="09xxxxxxxxx"
+                    keyboardType="phone-pad"
+                    value={forgotPhone}
+                    onChangeText={(value) => {
+                      setForgotPhone(value);
+                      setForgotError(null);
+                    }}
+                  />
+                  <AppTextField
+                    label="کد ملی (همان که در ثبت‌نام وارد کردید)"
+                    placeholder="کد ملی ۱۰ رقمی"
+                    keyboardType="number-pad"
+                    value={forgotNid}
+                    onChangeText={(value) => {
+                      setForgotNid(value);
+                      setForgotError(null);
+                    }}
+                  />
+                  <PrimaryButton
+                    label={forgotSubmitting ? "در حال بررسی..." : "بررسی هویت و ادامه"}
+                    color={appearance.color}
+                    onPress={handleForgotVerify}
+                  />
+                </>
+              ) : (
+                <>
+                  <View style={styles.forgotVerified}>
+                    <Text style={styles.forgotVerifiedText}>
+                      هویت تأیید شد: حساب {forgotVerifiedName} پیدا شد — رمز جدید را تعیین کنید.
+                    </Text>
+                  </View>
+                  <AppSecureTextField
+                    label="رمز عبور جدید"
+                    placeholder="حداقل ۶ کاراکتر"
+                    value={forgotPass}
+                    onChangeText={(value) => {
+                      setForgotPass(value);
+                      setForgotError(null);
+                    }}
+                  />
+                  <AppSecureTextField
+                    label="تکرار رمز عبور جدید"
+                    placeholder="همان رمز جدید را دوباره وارد کنید"
+                    value={forgotConfirm}
+                    onChangeText={(value) => {
+                      setForgotConfirm(value);
+                      setForgotError(null);
+                    }}
+                  />
+                  <PrimaryButton
+                    label={forgotSubmitting ? "در حال ذخیره..." : "تعیین رمز جدید"}
+                    color={appearance.color}
+                    onPress={handleForgotConfirm}
+                  />
+                </>
+              )
+            ) : null}
 
             <Pressable
               accessibilityRole="button"
@@ -298,7 +669,94 @@ export default function LoginScreen() {
               <Text style={styles.backToLoginText}>بازگشت به فرم ورود</Text>
             </Pressable>
           </View>
+        ) : otpLoginMode ? (
+          /* ───────── ورود با کد پیامکی — بیلد 026 ───────── */
+          <View style={styles.card}>
+            {resetSuccess ? (
+              <View style={styles.successBox}>
+                <Ionicons name="checkmark-circle" size={16} color="#047857" />
+                <Text style={styles.successText}>{resetSuccess}</Text>
+              </View>
+            ) : null}
+            {otpError ? <Text style={styles.formError}>{otpError}</Text> : null}
+
+            {loginOtpPhase === "phone" ? (
+              <>
+                <Text style={styles.forgotHint}>
+                  شماره موبایل خود را وارد کنید؛ اگر حساب نداشته باشید، فرم ثبت‌نام باز می‌شود.
+                </Text>
+                <AppTextField
+                  label="شماره موبایل"
+                  placeholder="09xxxxxxxxx"
+                  keyboardType="phone-pad"
+                  value={form.phone}
+                  onChangeText={form.setPhone}
+                  error={form.errors.phone}
+                />
+                <PrimaryButton
+                  label="دریافت کد تأیید"
+                  color={appearance.color}
+                  onPress={() => void handleLoginOtpRequest()}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setForgotPhone(form.phone);
+                    setForgotOpen(true);
+                    setRecoveryTab(recoveryOtpAvailable ? "OTP" : "NATIONAL_ID");
+                    setResetSuccess(null);
+                  }}
+                  style={({ pressed }) => [styles.forgotLink, pressed && { opacity: 0.7 }]}
+                >
+                  <Ionicons name="help-circle-outline" size={14} color={appearance.color} />
+                  <Text style={[styles.forgotLinkText, { color: appearance.color }]}>
+                    رمز عبور را فراموش کرده‌اید؟
+                  </Text>
+                </Pressable>
+              </>
+            ) : null}
+
+            {loginOtpPhase === "code" ? (
+              <>
+                <Text style={styles.forgotHint}>
+                  کد ارسال‌شده به {form.phone} را وارد کنید.
+                </Text>
+                <OtpInputBoxes
+                  length={loginOtpInfo?.otpLength ?? authConfig?.otpLength ?? 5}
+                  value={loginOtp}
+                  onChange={setLoginOtp}
+                  resendAfterSeconds={loginOtpInfo?.resendAfterSeconds ?? authConfig?.resendCooldownSeconds ?? 60}
+                  onResend={() => void handleLoginOtpRequest()}
+                  error={otpError}
+                  sandboxCode={loginOtpInfo?.sandboxCode ?? null}
+                  sandboxBanner={loginOtpInfo?.sandboxBanner ?? null}
+                />
+                <PrimaryButton
+                  label="تأیید و ورود"
+                  color={appearance.color}
+                  onPress={() => void handleLoginOtpVerify()}
+                />
+              </>
+            ) : null}
+
+            {loginOtpPhase === "role-select" ? (
+              <>
+                <Text style={styles.forgotHint}>
+                  این شماره چند حساب دارد — با کدام حساب وارد شوید؟
+                </Text>
+                {roleAccounts.map((account) => (
+                  <PrimaryButton
+                    key={account.role}
+                    label={`${account.displayName} — ${account.role === "customer" ? "مشتری" : account.role === "installer" ? "نصاب" : account.role === "shop" ? "فروشگاه" : "مدیر"}`}
+                    color={appearance.color}
+                    onPress={() => void handleRoleSelect(account.role)}
+                  />
+                ))}
+              </>
+            ) : null}
+          </View>
         ) : (
+          /* ───────── ورود با رمز عبور (حالت پیش‌فرض) ───────── */
           <View style={styles.card}>
             {resetSuccess ? (
               <View style={styles.successBox}>
@@ -336,6 +794,7 @@ export default function LoginScreen() {
               onPress={() => {
                 setForgotPhone(form.phone);
                 setForgotOpen(true);
+                setRecoveryTab(recoveryOtpAvailable ? "OTP" : "NATIONAL_ID");
                 setResetSuccess(null);
                 setForgotError(null);
               }}
@@ -348,6 +807,37 @@ export default function LoginScreen() {
             </Pressable>
           </View>
         )
+      ) : signupOtpPhase === "code" && pendingRegistration ? (
+        /* ───────── gate تأیید پیامکی ثبت‌نام — بیلد 026 ───────── */
+        <View style={styles.card}>
+          <Text style={styles.forgotHint}>
+            کد تأیید ثبت‌نام به {pendingRegistration.phone} ارسال شد — برای ساخت حساب وارد کنید.
+          </Text>
+          <OtpInputBoxes
+            length={signupOtpInfo?.otpLength ?? authConfig?.otpLength ?? 5}
+            value={signupOtp}
+            onChange={setSignupOtp}
+            resendAfterSeconds={signupOtpInfo?.resendAfterSeconds ?? authConfig?.resendCooldownSeconds ?? 60}
+            onResend={() => void startSignupOtp(pendingRegistration.phone)}
+            error={signupOtpError}
+            sandboxCode={signupOtpInfo?.sandboxCode ?? null}
+            sandboxBanner={signupOtpInfo?.sandboxBanner ?? null}
+          />
+          <PrimaryButton
+            label={signupSubmitting ? "در حال ساخت حساب..." : "تأیید و ساخت حساب"}
+            color={appearance.color}
+            onPress={() => void handleSignupOtpVerify()}
+            disabled={signupSubmitting}
+          />
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => { setSignupOtpPhase("form"); setPendingRegistration(null); }}
+            style={({ pressed }) => [styles.backToLogin, pressed && { opacity: 0.7 }]}
+          >
+            <Ionicons name="arrow-forward" size={14} color={COLORS.textSecondary} />
+            <Text style={styles.backToLoginText}>بازگشت به فرم ثبت‌نام</Text>
+          </Pressable>
+        </View>
       ) : (
         <View style={styles.card}>
           <AppTextField
@@ -483,6 +973,28 @@ export default function LoginScreen() {
             error={form.errors.confirmPassword}
           />
 
+          {/* بیلد 026 — تیک پذیرش قوانین (اجباری طبق تنظیمات) */}
+          {(authConfig?.requireTermsAcceptance ?? false) ? (
+            <View style={styles.termsRow}>
+              <Switch
+                value={form.termsAccepted}
+                onValueChange={form.setTermsAccepted}
+                accessibilityLabel="پذیرش قوانین"
+                trackColor={{ false: COLORS.border, true: COLORS.teal }}
+                thumbColor={form.termsAccepted ? "#ffffff" : "#f4f4f5"}
+              />
+              <View style={styles.termsTextWrap}>
+                <Text style={styles.termsText}>
+                  <Text style={styles.termsLink} onPress={() => router.push({ pathname: "/legal", params: { slug: "terms" } })}>
+                    قوانین و شرایط استفاده
+                  </Text>
+                  {" "}نیروکار را می‌خوانم و می‌پذیرم.
+                </Text>
+              </View>
+            </View>
+          ) : null}
+          {form.errors.terms ? <Text style={styles.fieldInlineError}>{form.errors.terms}</Text> : null}
+
           {/* بیلد 011/012 — سوئیچ حالت آزمایشی: جایگزینی حساب قبلی همان کدملی/شماره (حتی حساب‌های ثبت‌شده بدون سوئیچ، با اثبات هویت) */}
           <View style={styles.testModeRow}>
             <View style={styles.testModeTextWrap}>
@@ -505,15 +1017,16 @@ export default function LoginScreen() {
           {form.errors.form ? <Text style={styles.formError}>{form.errors.form}</Text> : null}
 
           <PrimaryButton
-            label={form.submittingRegister ? "در حال ثبت‌نام..." : registerSubmitLabel(selectedRole)}
+            label={form.submittingRegister ? "در حال ثبت‌نام..." : (authConfig?.signupOtpEnabled ?? false) ? "ادامه — تأیید پیامکی" : registerSubmitLabel(selectedRole)}
             color={appearance.color}
             onPress={form.handleRegister}
             disabled={form.submittingRegister}
           />
 
           <Text style={styles.registerNote}>
-            ثبت‌نام بدون پیامک است و بلافاصله وارد پنل نقش خود می‌شوید؛ مدارک احراز هویت نصاب/فروشگاه بعداً از کارت
-            «تکمیل احراز هویت و مدارک» پنل ارسال می‌شود.
+            {(authConfig?.signupOtpEnabled ?? false)
+              ? "پس از فرم، کد تأیید پیامکی ارسال می‌شود؛ با تأیید آن حساب ساخته می‌شود و بلافاصله وارد پنل نقش خود می‌شوید."
+              : "ثبت‌نام بدون پیامک است و بلافاصله وارد پنل نقش خود می‌شوید؛ مدارک احراز هویت نصاب/فروشگاه بعداً از کارت «تکمیل احراز هویت و مدارک» پنل ارسال می‌شود."}
           </Text>
         </View>
       )}
@@ -585,6 +1098,20 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     textAlign: "right",
   },
+  /* بیلد 026 — تیک پذیرش قوانین */
+  termsRow: {
+    flexDirection: "row-reverse",
+    alignItems: "flex-start",
+    gap: SPACING.md,
+    backgroundColor: COLORS.slateLight,
+    borderColor: COLORS.border,
+    borderWidth: 1,
+    borderRadius: RADII.md,
+    padding: SPACING.md,
+  },
+  termsTextWrap: { flex: 1, minWidth: 0 },
+  termsText: { fontSize: 12, lineHeight: 19, color: COLORS.textSecondary, textAlign: "right" },
+  termsLink: { fontSize: 12, fontWeight: "800", color: COLORS.teal, textDecorationLine: "underline" },
   /* بیلد 011 — سوئیچ حالت آزمایشی فرم ثبت‌نام */
   testModeRow: {
     flexDirection: "row-reverse",

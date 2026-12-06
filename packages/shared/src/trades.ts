@@ -24,7 +24,20 @@ export interface TradeDefinition {
   emoji?: string;
   /** توضیح کوتاه برای فرم‌ها */
   note?: string;
+  /**
+   * بیلد 026 (دستور مالک) — نوع خدمت:
+   * SERVICE = خدمات نصب/دکوراسیون (پنل نصاب)
+   * TRANSPORT = حمل بار — وانت بار (پنل مستقل وانت بار — بیلد 027)
+   * فیلد اختیاری است و عدم وجود آن یعنی SERVICE (سازگاری با ورودی‌های قدیمی).
+   */
+  kind?: TradeKind;
 }
+
+/** نوع خدمت هر شغل — بیلد 026 */
+export type TradeKind = "SERVICE" | "TRANSPORT";
+
+/** نوع خدمت پیش‌فرض وقتی فیلد kind تعریف نشده است */
+export const DEFAULT_TRADE_KIND: TradeKind = "SERVICE";
 
 /** شغل‌های فعال فاز جاری — بیلد 013 + بیلد 018: فعال‌سازی وانت بار (دستور مالک) */
 export const TRADES_REGISTRY: readonly TradeDefinition[] = [
@@ -34,7 +47,8 @@ export const TRADES_REGISTRY: readonly TradeDefinition[] = [
   { key: "curtain_installer", label: "نصاب پرده", emoji: "🪟", available: true, note: "پرده پانچ، رومانی و ریل سقفی" },
   { key: "tv_wall_installer", label: "نصاب دیوار تی‌وی", emoji: "📺", available: true, note: "پانل دیوار تی‌وی، آینه و نور خطی" },
   // ── بیلد 018 — خدمت حمل دکوراسیون؛ ماشین‌حساب با قیمت پایه + هر کیلومتر ──
-  { key: "pickup_truck_driver", label: "وانت بار", emoji: "🚚", available: true, note: "حمل بار دکوراسیون و ساختمان — قیمت پایه + هر کیلومتر" },
+  // بیلد 026 — kind: TRANSPORT → پنل مستقل وانت بار (زیرساخت در 026، پنل کامل در 027)
+  { key: "pickup_truck_driver", label: "وانت بار", emoji: "🚚", available: true, note: "حمل بار دکوراسیون و ساختمان — قیمت پایه + هر کیلومتر", kind: "TRANSPORT" },
 
   // ── به‌زودی (available: false — برچسب «🔒 به‌زودی») ──
   { key: "painter", label: "نقاش", emoji: "🎨", available: false },
@@ -162,3 +176,49 @@ export function formatTradesLine(mainTrade: string | null | undefined, secondary
   }
   return parts.join("، ");
 }
+
+/* ────────────────────────────────────────────────
+ * بیلد 026 — نوع خدمت و providerKind
+ * وانت بار (TRANSPORT) پنل مستقل خودش را دارد؛ زیرساخت این بیلد:
+ * - شغل وانت بار از رجیستری شناخته می‌شود (kind: TRANSPORT)؛
+ * - providerKind در ثبت‌نام از حرفه اصلی مشتق و ذخیره می‌شود؛
+ * - پنل کامل وانت بار در بیلد 027 ساخته می‌شود.
+ * ──────────────────────────────────────────────── */
+
+/** کلید شغل وانت بار — تنها شغل TRANSPORT فعلی */
+export const TRANSPORT_TRADE_KEY = "pickup_truck_driver";
+
+/** نوع خدمت یک شغل — شغل‌های بدون فیلد kind همیشه SERVICE هستند */
+export function getTradeKind(key: string): TradeKind {
+  return TRADES_REGISTRY.find((trade) => trade.key === key)?.kind ?? DEFAULT_TRADE_KIND;
+}
+
+/** آیا این شغل از نوع حمل‌ونقل (وانت بار) است؟ */
+export function isTransportTrade(key: string): boolean {
+  return getTradeKind(key) === "TRANSPORT";
+}
+
+/** همه شغل‌های TRANSPORT (فعلاً فقط وانت بار) */
+export function getTransportTrades(): readonly TradeDefinition[] {
+  return TRADES_REGISTRY.filter((trade) => getTradeKind(trade.key) === "TRANSPORT");
+}
+
+/** همه شغل‌های SERVICE (نصب و دکوراسیون) */
+export function getServiceTrades(): readonly TradeDefinition[] {
+  return TRADES_REGISTRY.filter((trade) => getTradeKind(trade.key) === "SERVICE");
+}
+
+/**
+ * providerKind یک نقش نصاب — از حرفه اصلی مشتق می‌شود.
+ * TRANSPORT = وانت بار (پنل مستقل) | SERVICE = نصاب خدمات (پنل فعلی)
+ */
+export function deriveProviderKind(mainTrade: string | null | undefined): TradeKind {
+  if (!mainTrade) return DEFAULT_TRADE_KIND;
+  return getTradeKind(mainTrade);
+}
+
+/** برچسب فارسی providerKind برای پروفایل و پنل ادمین */
+export const PROVIDER_KIND_FA: Record<TradeKind, string> = {
+  SERVICE: "نصاب خدمات",
+  TRANSPORT: "وانت بار",
+};

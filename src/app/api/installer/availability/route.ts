@@ -4,6 +4,7 @@ import { PLATFORM_SETTINGS_LIMITS } from "@shared/platform-settings";
 import { db } from "@/lib/db";
 import { loadPlatformSettings } from "@/server/build016";
 import { getSessionUser } from "@/server/session";
+import { forbidTransportOnInstallerRoutes } from "@/server/provider-guard";
 
 /**
  * تقویم ظرفیت خالی نصاب — بیلد 016 (دستور مالک، گام ۶).
@@ -44,6 +45,10 @@ export async function GET() {
   if (session.role !== "installer") {
     return NextResponse.json({ ok: false, error: "تقویم ظرفیت فقط برای حساب نصاب فعال است." }, { status: 403 });
   }
+  /* بیلد 026 — وانت بار پنل مستقل خودش را دارد (بیلد 027) */
+  const transportBlock = await forbidTransportOnInstallerRoutes(session);
+  if (transportBlock) return transportBlock;
+
 
   const settings = await loadPlatformSettings();
   const today = todayDateIso();
@@ -99,6 +104,10 @@ export async function POST(request: Request) {
   if (session.role !== "installer") {
     return NextResponse.json({ ok: false, error: "ثبت شیفت فقط برای حساب نصاب فعال است." }, { status: 403 });
   }
+  /* بیلد 026 — وانت بار پنل مستقل خودش را دارد (بیلد 027) */
+  const transportBlock = await forbidTransportOnInstallerRoutes(session);
+  if (transportBlock) return transportBlock;
+
 
   let body: CreateSlotBody;
   try {

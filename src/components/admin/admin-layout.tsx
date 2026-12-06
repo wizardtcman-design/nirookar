@@ -23,6 +23,8 @@ import type { AdminPermission, AdminRole } from "@shared/admin-rbac";
 import { ADMIN_ROLE_FA, roleHasPermission } from "@shared/admin-rbac";
 
 import { LogoMark } from "@/components/nirookar/logo";
+import { PanelDrawer } from "@/components/nirookar/nav/panel-drawer";
+import { Menu } from "lucide-react";
 import { LiveBadge } from "@/components/admin/parts";
 import { OverviewSection } from "@/components/admin/sections/overview";
 import { UsersSection } from "@/components/admin/sections/users";
@@ -186,6 +188,10 @@ export function AdminLayout({ role, adminName, section, onLogout }: AdminLayoutP
               </a>
             )}
             <h1 className="min-w-0 flex-1 truncate text-base font-extrabold text-brand-navy">{currentTitle}</h1>
+            {/* بیلد 026 — منوی کشویی سه‌خط در موبایل (دسکتاپ سایدبار می‌ماند) */}
+            <div className="lg:hidden">
+              <PanelDrawer dashboardType="ADMIN" displayName={adminName} roleLabel={roleInfo.title} />
+            </div>
             <a
               href="#/"
               aria-label="بازگشت به صفحه اصلی سایت"

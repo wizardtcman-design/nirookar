@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSessionUser } from "@/server/session";
 import { writeAudit } from "@/server/audit";
+import { forbidTransportOnInstallerRoutes } from "@/server/provider-guard";
 
 /**
  * درخواست اتصال نصاب به فروشگاه — بیلد 013 (دستور مالک).
@@ -24,6 +25,10 @@ export async function GET() {
   if (session.role !== "installer") {
     return NextResponse.json({ ok: false, error: "درخواست اتصال فقط برای حساب نصاب فعال است." }, { status: 403 });
   }
+  /* بیلد 026 — وانت بار پنل مستقل خودش را دارد (بیلد 027) */
+  const transportBlock = await forbidTransportOnInstallerRoutes(session);
+  if (transportBlock) return transportBlock;
+
 
   const profile = await db.installerProfile.findUnique({ where: { userId: session.id } });
   if (!profile) {
@@ -68,6 +73,10 @@ export async function POST(request: Request) {
   if (session.role !== "installer") {
     return NextResponse.json({ ok: false, error: "درخواست اتصال فقط برای حساب نصاب فعال است." }, { status: 403 });
   }
+  /* بیلد 026 — وانت بار پنل مستقل خودش را دارد (بیلد 027) */
+  const transportBlock = await forbidTransportOnInstallerRoutes(session);
+  if (transportBlock) return transportBlock;
+
 
   let body: Record<string, unknown>;
   try {

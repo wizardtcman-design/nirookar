@@ -40,6 +40,8 @@ export interface AuthFormErrors {
   specialty?: string;
   /** بیلد 013 — خطای انتخاب شغل اصلی/فرعی */
   mainTrade?: string;
+  /** بیلد 026 — خطای تیک پذیرش قوانین */
+  terms?: string;
   form?: string;
 }
 
@@ -65,6 +67,8 @@ interface RoleFormState {
    * پاک و جایگزین می‌شود (isTest) تا مالک بتواند بارها ثبت‌نام و تست کند.
    */
   testMode: boolean;
+  /** بیلد 026 — تیک پذیرش قوانین */
+  termsAccepted: boolean;
   errors: AuthFormErrors;
   notice: { title: string; body: string } | null;
 }
@@ -85,6 +89,7 @@ function createEmptyRoleState(): RoleFormState {
     mainTrade: "",
     secondaryTrades: [],
     testMode: true,
+    termsAccepted: false,
     errors: {},
     notice: null,
   };
@@ -185,6 +190,10 @@ export interface AuthFormApi {
   testMode: boolean;
   setTestMode: (value: boolean) => void;
 
+  /* بیلد 026 — تیک پذیرش قوانین */
+  termsAccepted: boolean;
+  setTermsAccepted: (value: boolean) => void;
+
   /* مشترک */
   errors: AuthFormErrors;
   notice: { title: string; body: string } | null;
@@ -194,6 +203,14 @@ export interface AuthFormApi {
 export function useAuthForm(
   role: AppRole,
   onSuccess: (user: SessionUser) => void,
+  options?: {
+    /** بیلد 026 — تیک پذیرش قوانین اجباری طبق تنظیمات */
+    requireTerms?: boolean;
+    /** بیلد 026 — تأیید پیامکی ثبت‌نام روشن؟ در این حالت submit به OTP gate می‌رود */
+    signupOtp?: boolean;
+    /** فراخوانی با payload وقتی OTP لازم است — والد گام کد را باز می‌کند */
+    onNeedOtp?: (payload: RegisterPayload) => void;
+  },
 ): AuthFormApi {
   const { login, register } = useSession();
 
@@ -392,6 +409,17 @@ export function useAuthForm(
     [role, updateRole],
   );
 
+  /* بیلد 026 — تیک پذیرش قوانین */
+  const setTermsAccepted = useCallback(
+    (value: boolean) =>
+      updateRole(role, (cur) => ({
+        ...cur,
+        termsAccepted: value,
+        errors: { ...cur.errors, terms: undefined },
+      })),
+    [role, updateRole],
+  );
+
   const isInstaller = role === "installer";
   const isShop = role === "shop";
 
@@ -440,6 +468,12 @@ export function useAuthForm(
       return;
     }
 
+    // بیلد 026 — تیک پذیرش قوانین (اجباری طبق تنظیمات ادمین)
+    if (options?.requireTerms && !s.termsAccepted) {
+      fail({ terms: "برای ثبت‌نام باید قوانین و شرایط استفاده را بپذیرید" });
+      return;
+    }
+
     const normalizedNationalId = s.nationalId.replace(/\D/g, "");
 
     const payload: RegisterPayload = {
@@ -450,6 +484,7 @@ export function useAuthForm(
       lastName: s.lastName.trim(),
       nationalId: normalizedNationalId,
       isTest: s.testMode,
+      acceptedTerms: s.termsAccepted,
       ...(isInstaller
         ? {
             specialtyKeys: [...s.specialtyKeys],
@@ -461,6 +496,12 @@ export function useAuthForm(
       ...(isShop ? { shopName: s.shopName.trim() } : {}),
     };
 
+    // بیلد 026 — gate OTP: کد تأیید ثبت‌نام قبل از ساخت حساب
+    if (options?.signupOtp) {
+      options.onNeedOtp?.(payload);
+      return;
+    }
+
     setSubmittingRegister(true);
     try {
       const user = await register(payload);
@@ -471,7 +512,7 @@ export function useAuthForm(
     } finally {
       setSubmittingRegister(false);
     }
-  }, [role, roleStates, isInstaller, isShop, register, onSuccess, updateRole]);
+  }, [role, roleStates, isInstaller, isShop, register, onSuccess, updateRole, options]);
 
   const clearErrors = useCallback(
     () => updateRole(role, (cur) => ({ ...cur, errors: {} })),
@@ -510,6 +551,8 @@ export function useAuthForm(
     submittingRegister,
     testMode: state.testMode,
     setTestMode,
+    termsAccepted: state.termsAccepted,
+    setTermsAccepted,
     errors: state.errors,
     notice: state.notice,
     clearErrors,

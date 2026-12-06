@@ -21,7 +21,8 @@ import { TRADES_REGISTRY } from "./trades";
 import type { ComplaintPriority } from "./complaint-core";
 import type { ReportRange } from "./report-core";
 import type { ChatSettings } from "./censor";
-export type { ChatSettings } from "./censor";
+import type { AuthSettings, RecoveryMethod, SmsProviderId, SmsSettings } from "./auth-core";
+export type { AuthSettings, RecoveryMethod, SmsProviderId, SmsSettings } from "./auth-core";
 
 /** مدل درآمد پلتفرم از نصاب‌ها */
 export type InstallerRevenueModel = "PERCENTAGE" | "FIXED" | "SUBSCRIPTION";
@@ -495,11 +496,16 @@ export interface PlatformSettings {
 
   // ── احراز هویت ──
   /**
-   * سوئیچ ورود با کد تأیید پیامکی — پیش‌فرض false.
-   * false: ورود/ثبت‌نام با «شماره موبایل + کد ملی + رمز عبور» (بدون OTP).
-   * true: جریان کد تأیید (Sandbox فعلی یا سرویس پیامکی واقعی در آینده).
+   * بیلد 025 و قبل — فیلد قدیمی برای سازگاری؛ با auth.otpEnabled همگام می‌ماند.
+   * بیلد 026 — تنظیمات کامل احراز هویت در بخش auth.
    */
   otpEnabled: boolean;
+
+  // ── بیلد 026 — احراز هویت OTP + سرویس پیامک ──
+  /** سوئیچ‌ها، سقف‌ها و قفل‌های OTP — همه از ادمین */
+  auth: AuthSettings;
+  /** سرویس پیامک — کلید API فقط از env؛ هرگز در دیتابیس یا خروجی API نیست */
+  sms: SmsSettings;
 
   // ── شهرهای فعال پلتفرم (قابل تعریف از پنل — بدون هاردکد شهر) ──
   cities: readonly string[];
@@ -557,6 +563,10 @@ export interface PlatformSettings {
   // ── بیلد 025 — گزارش‌های جامع ──
   /** سقف بازه، سقف خروجی CSV و نگه‌داری */
   reports: ReportsSettings;
+
+  // ── بیلد 026 — صفحات قانونی (CMS) ──
+  /** درخواست پذیرش مجدد قوانین پس از تغییر نسخه در ورود بعدی */
+  requireTermsReAcceptanceOnVersionChange: boolean;
 }
 
 /** بخش امتیازدهی چندمعیاره — همه پنجره‌ها و سقف‌ها از ادمین قابل تغییر */
@@ -882,6 +892,37 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
     defaultRange: "30d",
     retentionDays: 90,
   },
+
+  // ── بیلد 026 — احراز هویت OTP ──
+  auth: {
+    otpEnabled: false,
+    signupOtpEnabled: false,
+    loginOtpEnabled: false,
+    recoveryOtpEnabled: false,
+    recoveryMethod: "BOTH",
+    otpLength: 5,
+    otpTtlSeconds: 120,
+    resendCooldownSeconds: 60,
+    maxAttempts: 5,
+    maxPerHourPerPhone: 5,
+    maxPerDayPerPhone: 10,
+    maxPerHourPerIp: 20,
+    lockoutMinutes: 30,
+    requireTermsAcceptance: true,
+    forceLogoutAllSessionsOnReset: true,
+  },
+
+  // ── بیلد 026 — سرویس پیامک (کلید API فقط از env) ──
+  sms: {
+    smsMode: "SANDBOX",
+    provider: "SANDBOX",
+    senderNumber: "",
+    otpTemplateId: "",
+    providerStatus: "SANDBOX",
+  },
+
+  // ── بیلد 026 — صفحات قانونی ──
+  requireTermsReAcceptanceOnVersionChange: true,
 };
 
 /**
@@ -1087,6 +1128,15 @@ export const PLATFORM_SETTINGS_LIMITS = {
   reportsMaxRangeDays: { min: 7, max: 3650 },
   reportsMaxExportRows: { min: 100, max: 100_000 },
   reportsRetentionDays: { min: 0, max: 3650 },
+  // ── بیلد 026 — احراز هویت OTP ──
+  authOtpLength: { min: 4, max: 8 },
+  authOtpTtlSeconds: { min: 30, max: 600 },
+  authResendCooldownSeconds: { min: 15, max: 300 },
+  authMaxAttempts: { min: 2, max: 10 },
+  authMaxPerHourPerPhone: { min: 1, max: 20 },
+  authMaxPerDayPerPhone: { min: 2, max: 50 },
+  authMaxPerHourPerIp: { min: 5, max: 100 },
+  authLockoutMinutes: { min: 1, max: 1440 },
 } as const;
 
 /** محدود کردن عدد ورودی به بازه مجاز — در پنل ادمین و سرور یکسان استفاده می‌شود */
@@ -1170,7 +1220,8 @@ export function sanitizePlatformSettings(input: Partial<PlatformSettings>): Plat
     ),
     /* chatPoliceEnabled بیلد ۰۱۸ — در sanitizeBuild018Settings با chat.censorEnabled همگام می‌شود */
 
-    otpEnabled: Boolean(input.otpEnabled ?? base.otpEnabled),
+    // ── بیلد 026 — احراز هویت OTP + پیامک (otpEnabled با auth.otpEnabled همگام می‌شود) ──
+    ...sanitizeBuild026Settings(input, base),
 
     cities:
       Array.isArray(input.cities) && input.cities.length > 0
@@ -1222,7 +1273,82 @@ export function sanitizePlatformSettings(input: Partial<PlatformSettings>): Plat
 
     // ── بیلد 025 — امتیازدهی چندمعیاره + شکایات و داوری + گزارش‌ها ──
     ...sanitizeBuild025Settings(input, base),
+
+    // ── بیلد 026 — درخواست پذیرش مجدد قوانین ──
+    requireTermsReAcceptanceOnVersionChange: Boolean(
+      input.requireTermsReAcceptanceOnVersionChange ?? base.requireTermsReAcceptanceOnVersionChange,
+    ),
   };
+}
+
+/**
+ * پاک‌سازی تنظیمات بیلد 026 — احراز هویت OTP + سرویس پیامک (صفر هاردکد).
+ * کلید API سرویس پیامک هرگز اینجا نیست (فقط env)؛ providerStatus در سرور
+ * بر اساس وجود env به‌روزرسانی می‌شود و در دیتابیس فقط وضعیت نمایشی است.
+ */
+function sanitizeBuild026Settings(
+  input: Partial<PlatformSettings>,
+  base: PlatformSettings,
+): Pick<PlatformSettings, "otpEnabled" | "auth" | "sms"> {
+  const limits = PLATFORM_SETTINGS_LIMITS;
+
+  const rawAuth = (input.auth ?? {}) as Partial<AuthSettings>;
+  const recoveryRaw = String(rawAuth.recoveryMethod ?? base.auth.recoveryMethod);
+  const recoveryMethod = (["NATIONAL_ID", "OTP", "BOTH"] as const).includes(recoveryRaw as RecoveryMethod)
+    ? (recoveryRaw as RecoveryMethod)
+    : base.auth.recoveryMethod;
+
+  const otpEnabled = Boolean(rawAuth.otpEnabled ?? base.auth.otpEnabled);
+
+  const auth: AuthSettings = {
+    otpEnabled,
+    signupOtpEnabled: otpEnabled && Boolean(rawAuth.signupOtpEnabled ?? base.auth.signupOtpEnabled),
+    loginOtpEnabled: otpEnabled && Boolean(rawAuth.loginOtpEnabled ?? base.auth.loginOtpEnabled),
+    recoveryOtpEnabled: otpEnabled && Boolean(rawAuth.recoveryOtpEnabled ?? base.auth.recoveryOtpEnabled),
+    recoveryMethod,
+    otpLength: clampToRange(Math.round(Number(rawAuth.otpLength ?? base.auth.otpLength)), limits.authOtpLength),
+    otpTtlSeconds: clampToRange(Math.round(Number(rawAuth.otpTtlSeconds ?? base.auth.otpTtlSeconds)), limits.authOtpTtlSeconds),
+    resendCooldownSeconds: clampToRange(
+      Math.round(Number(rawAuth.resendCooldownSeconds ?? base.auth.resendCooldownSeconds)),
+      limits.authResendCooldownSeconds,
+    ),
+    maxAttempts: clampToRange(Math.round(Number(rawAuth.maxAttempts ?? base.auth.maxAttempts)), limits.authMaxAttempts),
+    maxPerHourPerPhone: clampToRange(
+      Math.round(Number(rawAuth.maxPerHourPerPhone ?? base.auth.maxPerHourPerPhone)),
+      limits.authMaxPerHourPerPhone,
+    ),
+    maxPerDayPerPhone: clampToRange(
+      Math.round(Number(rawAuth.maxPerDayPerPhone ?? base.auth.maxPerDayPerPhone)),
+      limits.authMaxPerDayPerPhone,
+    ),
+    maxPerHourPerIp: clampToRange(
+      Math.round(Number(rawAuth.maxPerHourPerIp ?? base.auth.maxPerHourPerIp)),
+      limits.authMaxPerHourPerIp,
+    ),
+    lockoutMinutes: clampToRange(Math.round(Number(rawAuth.lockoutMinutes ?? base.auth.lockoutMinutes)), limits.authLockoutMinutes),
+    requireTermsAcceptance: Boolean(rawAuth.requireTermsAcceptance ?? base.auth.requireTermsAcceptance),
+    forceLogoutAllSessionsOnReset: Boolean(
+      rawAuth.forceLogoutAllSessionsOnReset ?? base.auth.forceLogoutAllSessionsOnReset,
+    ),
+  };
+
+  const providerRaw = String(input.sms?.provider ?? base.sms.provider);
+  const provider = (["NONE", "SANDBOX", "KAVENEGAR", "SMSIR", "FARAZSMS", "CUSTOM"] as const).includes(
+    providerRaw as SmsProviderId,
+  )
+    ? (providerRaw as SmsProviderId)
+    : base.sms.provider;
+  const smsMode = input.sms?.smsMode === "LIVE" ? "LIVE" : "SANDBOX";
+
+  const sms: SmsSettings = {
+    smsMode,
+    provider,
+    senderNumber: String(input.sms?.senderNumber ?? base.sms.senderNumber).slice(0, 24),
+    otpTemplateId: String(input.sms?.otpTemplateId ?? base.sms.otpTemplateId).slice(0, 64),
+    providerStatus: base.sms.providerStatus,
+  };
+
+  return { otpEnabled, auth, sms };
 }
 
 /** پاک‌سازی تنظیمات بیلد 025 — امتیازدهی / شکایات / گزارش‌ها (صفر هاردکد) */

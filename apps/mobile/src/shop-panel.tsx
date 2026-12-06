@@ -1,3 +1,4 @@
+import { subscribePanelTab } from "./panel-events";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import {
@@ -314,6 +315,27 @@ export function ShopDashboard({
   useEffect(() => {
     onTabChange?.(activeTab);
   }, [activeTab, onTabChange]);
+
+  /* بیلد 026 — پیمایش منوی کشویی به تب داشبورد (همگام با وب) */
+  useEffect(() => {
+    return subscribePanelTab(({ tab }) => {
+      const mapping: Record<string, ShopPanelTab> = {
+        profile: "profile",
+        products: "products",
+        orders: "orders",
+        discounts: "products",
+        wallet: "wallet",
+        chats: "profile",
+        notifications: "orders",
+        ratings: "profile",
+        complaints: "profile",
+        "complaint-list": "profile",
+        referral: "referral",
+      };
+      const mapped = tab ? mapping[tab] : undefined;
+      if (mapped) setActiveTab(mapped);
+    });
+  }, []);
   const chatUnread = useChatUnreadCount(20);
 
   const openDiscounts = useCallback(() => {

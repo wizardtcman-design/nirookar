@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { SPECIALTY_KEYS } from "@shared/specialties";
-import { validateInstallerTrades } from "@shared/trades";
+import { validateInstallerTrades, deriveProviderKind, TRANSPORT_TRADE_KEY } from "@shared/trades";
 import { isValidShopCategoryCode } from "@shared/shop-categories";
+import { CURRENT_TERMS_VERSION } from "@shared/auth-core";
 import {
   isValidIranianNationalId,
   isValidMobile,
@@ -11,6 +12,7 @@ import {
 import { db } from "@/lib/db";
 import { writeAudit } from "@/server/audit";
 import { hashPassword } from "@/server/password";
+import { consumeOtpToken } from "@/server/otp";
 import { ensureSeed, isDemoModeEnabled } from "@/server/seed";
 import { createSession } from "@/server/session";
 import { refreshSearchRowSafely } from "@/server/search-indexer";
@@ -129,6 +131,24 @@ export async function POST(request: Request) {
   const phone = normalizePhone(body.phone);
   if (!phone) return bad("شماره موبایل معتبر نیست.");
 
+  // ── بیلد 026 — تأیید پیامکی ثبت‌نام ──
+  // وقتی signupOtpEnabled روشن است، ثبت‌نام فقط با توکن OTP تأییدشده (purpose=SIGNUP)
+  // پذیرفته می‌شود؛ شماره از توکن (منبع حقیقت) خوانده می‌شود.
+  const settingsForOtp = await getPlatformSettings();
+  let verifiedPhone = phone;
+  const otpToken = typeof body.otpToken === "string" && body.otpToken.trim() ? body.otpToken.trim() : null;
+  if (settingsForOtp.auth.otpEnabled && settingsForOtp.auth.signupOtpEnabled) {
+    const tokenResult = await consumeOtpToken(otpToken, "SIGNUP");
+    if (!tokenResult.ok) return bad(tokenResult.message, 401);
+    verifiedPhone = tokenResult.phone;
+  }
+
+  // ── بیلد 026 — پذیرش قوانین ──
+  const acceptedTerms = body.acceptedTerms === true;
+  if (settingsForOtp.auth.requireTermsAcceptance && !acceptedTerms) {
+    return bad("برای ثبت‌نام باید قوانین و شرایط استفاده را بپذیرید.");
+  }
+
   const role = body.role;
   if (role !== "customer" && role !== "installer" && role !== "shop") {
     return bad("نقش ثبت‌نام نامعتبر است.");
@@ -150,11 +170,11 @@ export async function POST(request: Request) {
   // ── قفل موبایل/کد ملی به‌ازای هر نقش + محیط آزمایشی (بیلد 012) ──
   //    جایگزینی فقط برای حساب آزمایشی یا حساب با «اثبات هویت» (همان شماره +
   //    همان کد ملی در همان نقش) مجاز است؛ بقیه با پیام راهنما رد می‌شوند.
-  const existingPhoneSameRole = await db.user.findFirst({ where: { phone, role: registerRole } });
+  const existingPhoneSameRole = await db.user.findFirst({ where: { phone: verifiedPhone, role: registerRole } });
   const duplicateUser = await db.user.findFirst({ where: { nationalId, role: registerRole } });
 
   const replaceable = (existing: { id: string; isTest: boolean; phone: string; nationalId: string | null }) =>
-    existing.isTest || (existing.phone === phone && existing.nationalId === nationalId);
+    existing.isTest || (existing.phone === verifiedPhone && existing.nationalId === nationalId);
 
   const victims = new Map<string, { isTest: boolean; phone: string; nationalId: string | null; displayName: string }>();
   if (existingPhoneSameRole) {
@@ -191,7 +211,7 @@ export async function POST(request: Request) {
   }
   // بیلد 012 — حذف حساب‌های جایگزین‌شونده (حساب آزمایشی یا با اثبات هویت)؛ فقط یک‌بار
   for (const [victimId, victim] of victims) {
-    await deleteReplacedAccount({ id: victimId, ...victim }, phone, nationalId, registerRole);
+    await deleteReplacedAccount({ id: victimId, ...victim }, verifiedPhone, nationalId, registerRole);
   }
 
   // پرونده‌های قدیمی همان نقش که کد ملی‌شان فقط در جدول پروفایل است
@@ -262,12 +282,15 @@ export async function POST(request: Request) {
     try {
       user = await db.user.create({
         data: {
-          phone,
+          phone: verifiedPhone,
           role: "customer",
           displayName: `${firstName} ${lastName}`.trim(),
           nationalId,
           passwordHash,
           isTest,
+          // بیلد 026 — ثبت پذیرش قوانین (نسخه + تاریخ)
+          acceptedTermsVersion: acceptedTerms ? CURRENT_TERMS_VERSION : null,
+          acceptedTermsAt: acceptedTerms ? new Date() : null,
           customerProfile: {
             create: { city, neighborhood: neighborhood || null, photoUrl },
           },
@@ -349,12 +372,14 @@ export async function POST(request: Request) {
     try {
       user = await db.user.create({
         data: {
-          phone,
+          phone: verifiedPhone,
           role: "installer",
           displayName: fullName,
           nationalId,
           passwordHash,
           isTest,
+          acceptedTermsVersion: acceptedTerms ? CURRENT_TERMS_VERSION : null,
+          acceptedTermsAt: acceptedTerms ? new Date() : null,
           installerProfile: {
             create: {
               fullName,
@@ -365,6 +390,8 @@ export async function POST(request: Request) {
               status: "INCOMPLETE",
               mainTrade: tradesCheck.mainTrade,
               secondaryTrades: JSON.stringify(tradesCheck.secondaryTrades),
+              // بیلد 026 — نوع سرویس از حرفه اصلی مشتق می‌شود (وانت بار = TRANSPORT)
+              providerKind: deriveProviderKind(tradesCheck.mainTrade),
             },
           },
         },
@@ -431,18 +458,20 @@ export async function POST(request: Request) {
   try {
     user = await db.user.create({
       data: {
-        phone,
+        phone: verifiedPhone,
         role: "shop",
         displayName: shopName,
         nationalId,
         passwordHash,
         isTest,
+        acceptedTermsVersion: acceptedTerms ? CURRENT_TERMS_VERSION : null,
+        acceptedTermsAt: acceptedTerms ? new Date() : null,
         shopProfile: {
           create: {
             shopName,
             ownerName,
             nationalId,
-            contactPhone: phone,
+            contactPhone: verifiedPhone,
             categoryCode,
             status: "INCOMPLETE",
           },

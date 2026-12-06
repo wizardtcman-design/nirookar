@@ -211,6 +211,8 @@ export interface FinancialResolutionInput {
   againstUserId: string | null;
   againstRole: string | null;
   shopId: string | null;
+  /** بیلد 025 — شناسه نصاب سفارش (برای گزارش و لاگ مالی) */
+  installerId?: string | null;
   orderId: string;
   orderNumber: string;
   /** مقصد جریمه طبق تنظیمات */

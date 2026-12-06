@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 import type { AdminRole } from "@shared/admin-rbac";
 import type { CoreRole } from "@shared/roles-core";
+import type { OtpPurpose } from "@shared/auth-core";
 
 import {
   apiGet,
@@ -92,6 +93,19 @@ interface SessionContextValue {
   logout: () => Promise<void>;
   /** تلاش مجدد برای بازیابی نشست/اتصال */
   retryConnection: () => Promise<void>;
+  /* ── بیلد 026 — جریان OTP کامل (همگام با وب) ── */
+  /** درخواست کد تأیید با هدف مشخص */
+  requestOtp: (phone: string, purpose: OtpPurpose) => Promise<OtpV2RequestData>;
+  /** ارسال مجدد کد — با cooldown */
+  resendOtp: (phone: string, purpose: OtpPurpose) => Promise<OtpV2RequestData>;
+  /** تأیید کد — برای LOGIN فهرست نقش‌ها */
+  verifyOtp: (phone: string, purpose: OtpPurpose, code: string) => Promise<OtpV2VerifyData>;
+  /** ورود با توکن OTP + نقش — نشست Bearer موبایل */
+  loginWithOtpToken: (otpToken: string, role?: string | null) => Promise<OtpMobileLoginResult>;
+  /** شروع بازیابی رمز */
+  recoveryRequestOtp: (phone: string) => Promise<OtpV2RequestData>;
+  /** تعیین رمز جدید با توکن OTP بازیابی */
+  recoveryResetWithOtp: (otpToken: string, newPassword: string) => Promise<void>;
   /** بیلد 010 — گام اول بازیابی رمز: تأیید جفت «موبایل + کد ملی» */
   verifyResetIdentity: (phone: string, nationalId: string) => Promise<{ ok: boolean; displayName?: string; error?: string }>;
   /** بیلد 010 — تعیین رمز جدید پس از تأیید هویت (POST /api/auth/reset-password) */
@@ -102,6 +116,25 @@ interface SessionContextValue {
   profileStatus: string | null;
   refreshProfileStatus: () => Promise<void>;
 }
+
+/* ── بیلد 026 — داده‌های جریان OTP (همگام با وب) ── */
+export interface OtpV2RequestData {
+  message: string;
+  sandbox: boolean;
+  sandboxBanner: string | null;
+  sandboxCode: string | null;
+  resendAfterSeconds: number;
+  ttlSeconds: number;
+  otpLength: number;
+}
+
+export type OtpV2VerifyData =
+  | { ok: true; otpToken: string; isNew: false; accounts: { role: string; displayName: string }[] }
+  | { ok: true; otpToken: string; isNew: true; accounts: [] };
+
+export type OtpMobileLoginResult =
+  | { ok: true; user: SessionUser }
+  | { ok: false; needRoleSelection: true; accounts: { role: string; displayName: string }[]; error: string };
 
 export interface RegisterPayload {
   role: "customer" | "installer" | "shop";
@@ -119,6 +152,9 @@ export interface RegisterPayload {
   experience?: string;
   /** فروشگاه */
   shopName?: string;
+  /** بیلد 026 — تیک پذیرش قوانین + توکن تأیید پیامکی ثبت‌نام */
+  acceptedTerms?: boolean;
+  otpToken?: string;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -237,6 +273,94 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [login],
   );
 
+  /* ── بیلد 026 — جریان OTP کامل (همگام با وب) ── */
+
+  const requestOtp = useCallback(
+    async (phone: string, purpose: OtpPurpose): Promise<OtpV2RequestData> => {
+      const data = await apiPost<OtpV2RequestData & { ok: boolean }>("/api/auth/otp/request", {
+        phone,
+        purpose,
+      });
+      setConnectionOk();
+      return data;
+    },
+    [setConnectionOk],
+  );
+
+  const resendOtp = useCallback(
+    async (phone: string, purpose: OtpPurpose): Promise<OtpV2RequestData> => {
+      const data = await apiPost<OtpV2RequestData & { ok: boolean }>("/api/auth/otp/resend", {
+        phone,
+        purpose,
+      });
+      setConnectionOk();
+      return data;
+    },
+    [setConnectionOk],
+  );
+
+  const verifyOtp = useCallback(
+    async (phone: string, purpose: OtpPurpose, code: string): Promise<OtpV2VerifyData> => {
+      const data = await apiPost<OtpV2VerifyData>("/api/auth/otp/verify", { phone, purpose, code });
+      setConnectionOk();
+      return data;
+    },
+    [setConnectionOk],
+  );
+
+  /** ورود با توکن OTP — توکن Bearer مستقیماً ذخیره می‌شود */
+  const loginWithOtpToken = useCallback(
+    async (otpToken: string, role?: string | null): Promise<OtpMobileLoginResult> => {
+      try {
+        const data = await apiPost<
+          | { ok: true; token: string; user: { id: string; phone: string; displayName: string; role: string; createdAt?: string } }
+          | { ok: false; needRoleSelection: true; accounts: { role: string; displayName: string }[]; error: string }
+        >("/api/auth/login/otp", { otpToken, role, channel: "mobile" });
+        if (!data.ok) {
+          setConnectionOk();
+          return data;
+        }
+        await saveSessionToken(data.token, data.user.role);
+        const sessionUser: SessionUser = {
+          id: data.user.id,
+          phone: data.user.phone,
+          displayName: data.user.displayName,
+          role: data.user.role as AppRole,
+          createdAt: data.user.createdAt,
+        };
+        setUser(sessionUser);
+        setProfileStatus(null);
+        setConnectionOk();
+        void refreshProfileStatus();
+        return { ok: true, user: sessionUser };
+      } catch (error) {
+        setConnectionError(error);
+        throw error;
+      }
+    },
+    [setConnectionOk, setConnectionError, refreshProfileStatus],
+  );
+
+  const recoveryRequestOtp = useCallback(
+    async (phone: string): Promise<OtpV2RequestData> => {
+      const data = await apiPost<OtpV2RequestData & { ok: boolean }>("/api/auth/recovery/request", {
+        phone,
+        method: "OTP",
+      });
+      setConnectionOk();
+      return data;
+    },
+    [setConnectionOk],
+  );
+
+  const recoveryResetWithOtp = useCallback(
+    async (otpToken: string, newPassword: string): Promise<void> => {
+      await apiPost<{ ok: true }>("/api/auth/recovery/reset", { otpToken, password: newPassword });
+      setConnectionOk();
+    },
+    [setConnectionOk],
+  );
+
   /** خروج کامل: حذف نشست سمت سرور + پاک کردن توکن از SecureStore */
   const logout = useCallback(async () => {
     try {
@@ -311,6 +435,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       register,
       logout,
       retryConnection,
+      requestOtp,
+      resendOtp,
+      verifyOtp,
+      loginWithOtpToken,
+      recoveryRequestOtp,
+      recoveryResetWithOtp,
       verifyResetIdentity,
       resetPassword,
       deleteMyAccount,
@@ -327,6 +457,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       register,
       logout,
       retryConnection,
+      requestOtp,
+      resendOtp,
+      verifyOtp,
+      loginWithOtpToken,
+      recoveryRequestOtp,
+      recoveryResetWithOtp,
       verifyResetIdentity,
       resetPassword,
       deleteMyAccount,

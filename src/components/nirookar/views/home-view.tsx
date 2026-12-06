@@ -1,6 +1,8 @@
 "use client";
 
-import { Crown } from "lucide-react";
+import { Crown, Truck } from "lucide-react";
+import { TRANSPORT_TRADE_KEY } from "@shared/trades";
+import { setPresetRegisterTrade } from "@/lib/auth-preset";
 
 import { DemoToolbar } from "@/components/nirookar/demo-toolbar";
 import { RoleCard } from "@/components/nirookar/role-card";
@@ -37,6 +39,27 @@ export function HomeView() {
           <RoleCard key={role.id} role={role} onClick={() => navigateToView(`login-${role.id}`)} />
         ))}
       </div>
+
+      {/* بیلد 026 — کارت پنجم آرام وانت بار — زیر چهار گیت اصلی (چهار گیت دست‌نخورده) */}
+      <button
+        type="button"
+        onClick={() => {
+          // بیلد 026 — فرم ثبت‌نام نصاب با حرفه وانت بار از پیش انتخاب‌شده
+          setPresetRegisterTrade(TRANSPORT_TRADE_KEY);
+          navigateToView("login-installer");
+        }}
+        aria-label="ثبت‌نام وانت بار"
+        className="mt-4 flex min-h-[48px] w-full items-center gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-2.5 text-right shadow-sm transition-all hover:-translate-y-0.5 hover:border-brand-teal/40 hover:shadow-md lg:mt-5"
+      >
+        <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-brand-slate-light text-base">🚚</span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13px] font-black text-brand-navy">وانت بار هستم</span>
+          <span className="mt-0.5 block text-[11px] leading-5 text-slate-500">
+            ثبت‌نام حمل بار با حرفه وانت بار — فرم ثبت‌نام نصاب با حرفه وانت بار از پیش انتخاب‌شده
+          </span>
+        </span>
+        <Truck className="size-4 shrink-0 text-slate-400" aria-hidden="true" />
+      </button>
 
       {/* دروازه اتاق فرمان — تنها ورودی غیرنقش صفحه خانه */}
       <button

@@ -26,7 +26,13 @@ export type ViewId =
   | "sandbox-payment"
   | "warranty"
   | "cart"
-  | "product";
+  | "product"
+  // بیلد 026 — صفحات قانونی: legal-terms / legal-privacy / legal-returns / legal-about / legal-faq
+  | "legal-terms"
+  | "legal-privacy"
+  | "legal-returns"
+  | "legal-about"
+  | "legal-faq";
 
 const VIEW_ROUTES_BASE = {
   home: "#/",
@@ -58,6 +64,13 @@ function parseHash(hash: string): ViewId {
   if (route.startsWith("#/warranty/")) return "warranty";
   // بیلد 022 — بازار باسلامی: صفحه سبد خرید و جزئیات محصول (#/products/{shopId}/{productId})
   if (route.startsWith("#/products/")) return "product";
+  // بیلد 026 — صفحات قانونی (#/legal/{slug})
+  if (route.startsWith("#/legal/terms")) return "legal-terms";
+  if (route.startsWith("#/legal/privacy")) return "legal-privacy";
+  if (route.startsWith("#/legal/returns")) return "legal-returns";
+  if (route.startsWith("#/legal/about")) return "legal-about";
+  if (route.startsWith("#/legal/faq")) return "legal-faq";
+  if (route.startsWith("#/legal/")) return "legal-terms";
   return ROUTE_TO_VIEW.get(route) ?? "home";
 }
 

@@ -17,6 +17,7 @@ import { SandboxPaymentView } from "@/components/nirookar/payments/sandbox-payme
 import { WarrantyCertificateView } from "@/components/nirookar/warranty/warranty-certificate-view";
 import { CartView } from "@/components/nirookar/market/cart-view";
 import { ProductDetailView } from "@/components/nirookar/market/product-detail-view";
+import { LegalView } from "@/components/nirookar/views/legal-view";
 import { AuthProvider } from "@/hooks/use-auth";
 import { useTelemetry } from "@/hooks/use-telemetry";
 import { useAppView } from "@/lib/navigation";
@@ -94,6 +95,8 @@ export default function Page() {
               {view === "panel-customer" ? <CustomerPanelView /> : null}
               {view === "panel-installer" ? <InstallerPanelView /> : null}
               {view === "panel-shop" ? <ShopPanelView /> : null}
+              {/* بیلد 026 — صفحات قانونی */}
+              {view.startsWith("legal-") ? <LegalView view={view} /> : null}
             </main>
           </>
         )}

@@ -2,10 +2,15 @@ import type {
   ApiError,
   AuthUser,
   InstallerDocuments,
+  OtpPurposeV2,
   OtpRequestResult,
+  OtpV2RequestResult,
+  OtpV2VerifyResult,
+  OtpLoginResult,
   OtpVerifyResult,
   OwnProfileResult,
   PasswordResetVerifyResult,
+  RecoveryRequestResult,
   RegistrationData,
   ShopDocuments,
 } from "@/types/auth";
@@ -19,6 +24,19 @@ import type {
  * پیاده‌سازی انجام می‌شود و هیچ تغییر UI لازم ندارد (اصل وابستگی معکوس).
  */
 export interface AuthRepository {
+  /* ── بیلد 026 — جریان OTP کامل (سقف نرخ، قفل موقت، انتخاب نقش، بازیابی) ── */
+  /** درخواست کد تأیید با هدف مشخص */
+  requestOtpV2(phone: string, purpose: OtpPurposeV2, deviceId?: string): Promise<OtpV2RequestResult>;
+  /** ارسال مجدد کد — با cooldown */
+  resendOtpV2(phone: string, purpose: OtpPurposeV2, deviceId?: string): Promise<OtpV2RequestResult>;
+  /** تأیید کد — برای LOGIN فهرست نقش‌ها */
+  verifyOtpV2(phone: string, purpose: OtpPurposeV2, code: string, deviceId?: string): Promise<OtpV2VerifyResult>;
+  /** ورود با توکن OTP + انتخاب نقش */
+  loginWithOtpToken(otpToken: string, role?: string | null, channel?: "web" | "mobile"): Promise<OtpLoginResult>;
+  /** شروع بازیابی رمز */
+  recoveryRequest(phone: string, method: "OTP" | "NATIONAL_ID"): Promise<RecoveryRequestResult>;
+  /** تعیین رمز جدید با توکن OTP بازیابی */
+  recoveryReset(otpToken: string, newPassword: string): Promise<void>;
   /** درخواست کد تأیید (فقط در حالت otpEnabled فعال) */
   requestOtp(phone: string): Promise<OtpRequestResult>;
   /**

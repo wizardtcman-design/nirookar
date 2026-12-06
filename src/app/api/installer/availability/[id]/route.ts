@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { loadPlatformSettings } from "@/server/build016";
 import { getSessionUser } from "@/server/session";
+import { forbidTransportOnInstallerRoutes } from "@/server/provider-guard";
 
 /**
  * PATCH/DELETE شیفت تقویم ظرفیت — بیلد 016 (دستور مالک، گام ۶).
@@ -55,6 +56,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   if (session.role !== "installer") {
     return NextResponse.json({ ok: false, error: "تقویم ظرفیت فقط برای حساب نصاب فعال است." }, { status: 403 });
   }
+  /* بیلد 026 — وانت بار پنل مستقل خودش را دارد (بیلد 027) */
+  const transportBlock = await forbidTransportOnInstallerRoutes(session);
+  if (transportBlock) return transportBlock;
+
 
   const { id } = await context.params;
   const slot = await loadOwnSlot(session.id, id);
@@ -152,6 +157,10 @@ export async function DELETE(_request: Request, context: { params: Promise<{ id:
   if (session.role !== "installer") {
     return NextResponse.json({ ok: false, error: "تقویم ظرفیت فقط برای حساب نصاب فعال است." }, { status: 403 });
   }
+  /* بیلد 026 — وانت بار پنل مستقل خودش را دارد (بیلد 027) */
+  const transportBlock = await forbidTransportOnInstallerRoutes(session);
+  if (transportBlock) return transportBlock;
+
 
   const { id } = await context.params;
   const slot = await loadOwnSlot(session.id, id);

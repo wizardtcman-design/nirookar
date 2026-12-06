@@ -35,3 +35,4 @@ export * from "./wallet-core";
 export * from "./inventory-core";
 export * from "./complaint-core";
 export * from "./report-core";
+export * from "./auth-core";

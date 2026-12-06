@@ -10,6 +10,7 @@ import {
 import { bookSlotForOrder } from "@/server/build016";
 import { NO_SLOT_WARNING_FA } from "@shared/order-core";
 import { getSessionUser } from "@/server/session";
+import { forbidTransportOnInstallerRoutes } from "@/server/provider-guard";
 
 /**
  * POST /api/installer/orders/[id]/accept — پذیرش سفارش توسط نصاب (بیلد 016).
@@ -32,6 +33,10 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   if (session.role !== "installer") {
     return NextResponse.json({ ok: false, error: "پذیرش سفارش فقط با حساب نصاب ممکن است." }, { status: 403 });
   }
+  /* بیلد 026 — وانت بار پنل مستقل خودش را دارد (بیلد 027) */
+  const transportBlock = await forbidTransportOnInstallerRoutes(session);
+  if (transportBlock) return transportBlock;
+
 
   const { id } = await context.params;
 
