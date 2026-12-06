@@ -320,9 +320,8 @@ export function CustomerPanelView() {
           onOpenShop={(shopId) => setSelectedShopId(shopId)}
           onOpenPost={(postId) => setSelectedHomePostId(postId)}
           onOrderVanetbar={() => {
-            setWizardPreset(null);
-            setWizardPresetTrade("pickup_truck_driver");
-            setWizardOpen(true);
+            /* بیلد 027 — مسیر مستقیم فرم سفارش حمل، نه ویزارد سفارش خدمت */
+            navigateToView("vanetbar-order");
           }}
           onSeeAllPosts={() => setActiveTab("posts")}
           onSeeAllDiscover={() => {
@@ -346,9 +345,8 @@ export function CustomerPanelView() {
           favoriteIds={favoriteIds}
           onFavoritesChanged={() => void loadFavorites()}
           onOrderVanetbar={() => {
-            setWizardPreset(null);
-            setWizardPresetTrade("pickup_truck_driver");
-            setWizardOpen(true);
+            /* بیلد 027 — مسیر مستقیم فرم سفارش حمل، نه ویزارد سفارش خدمت */
+            navigateToView("vanetbar-order");
           }}
           onOrderCreated={() => setOrdersRefresh((previous) => previous + 1)}
         />

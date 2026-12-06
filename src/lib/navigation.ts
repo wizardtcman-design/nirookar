@@ -22,6 +22,10 @@ export type ViewId =
   | "panel-customer"
   | "panel-installer"
   | "panel-shop"
+  // بیلد 027 — پنل مستقل وانت بار (جدای پنل نصاب)
+  | "panel-vanetbar"
+  | "vanetbar-order"
+  | "vanetbar-profile"
   | "admin"
   | "sandbox-payment"
   | "warranty"
@@ -45,6 +49,10 @@ const VIEW_ROUTES_BASE = {
   "panel-customer": "#/panel/customer",
   "panel-installer": "#/panel/installer",
   "panel-shop": "#/panel/shop",
+  // بیلد 027 — وانت بار
+  "panel-vanetbar": "#/panel/vanetbar",
+  "vanetbar-order": "#/vanetbar/order",
+  "vanetbar-profile": "#/vanetbar/profile",
   admin: "#/admin",
   cart: "#/cart",
 } as const;
@@ -64,6 +72,10 @@ function parseHash(hash: string): ViewId {
   if (route.startsWith("#/warranty/")) return "warranty";
   // بیلد 022 — بازار باسلامی: صفحه سبد خرید و جزئیات محصول (#/products/{shopId}/{productId})
   if (route.startsWith("#/products/")) return "product";
+  // بیلد 027 — پنل مستقل وانت بار + فرم سفارش حمل + پروفایل عمومی
+  if (route.startsWith("#/panel/vanetbar")) return "panel-vanetbar";
+  if (route.startsWith("#/vanetbar/order")) return "vanetbar-order";
+  if (route.startsWith("#/vanetbar/profile")) return "vanetbar-profile";
   // بیلد 026 — صفحات قانونی (#/legal/{slug})
   if (route.startsWith("#/legal/terms")) return "legal-terms";
   if (route.startsWith("#/legal/privacy")) return "legal-privacy";

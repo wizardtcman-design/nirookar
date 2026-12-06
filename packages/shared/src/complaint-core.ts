@@ -13,6 +13,9 @@ export type ComplaintType =
   | "CUSTOMER_OBJECTION"
   | "PAYMENT"
   | "CANCELLATION"
+  | "TRANSPORT_DAMAGE"
+  | "TRANSPORT_DELAY"
+  | "TRANSPORT_NO_SHOW"
   | "OTHER";
 
 /** اولویت رسیدگی — مبنای SLA */
@@ -40,6 +43,9 @@ export const COMPLAINT_TYPE_FA: Record<ComplaintType, string> = {
   CUSTOMER_OBJECTION: "اعتراض مشتری",
   PAYMENT: "پرداخت و مالی",
   CANCELLATION: "لغو سفارش",
+  TRANSPORT_DAMAGE: "خسارت بار در حمل",
+  TRANSPORT_DELAY: "تأخیر در حمل",
+  TRANSPORT_NO_SHOW: "عدم حضور وانت بار",
   OTHER: "سایر",
 };
 

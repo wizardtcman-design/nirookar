@@ -621,6 +621,10 @@ export const WALLET_LEDGER_KINDS = [
   "COMPLAINT_PARTIAL_REFUND",
   "COMPLAINT_PENALTY",
   "COMPLAINT_PENALTY_CREDIT",
+  // ── بیلد 027 — وانت بار و اجارهٔ غرفه ──
+  "TRANSPORT_CANCEL_FEE",
+  "COMMISSION_ZERO",
+  "RENT_PAYMENT",
 ] as const;
 export type WalletLedgerKind = (typeof WALLET_LEDGER_KINDS)[number];
 
@@ -647,6 +651,10 @@ export const WALLET_LEDGER_KIND_FA: Record<WalletLedgerKind, string> = {
   COMPLAINT_PARTIAL_REFUND: "برگشت جزئی وجه از حل شکایت",
   COMPLAINT_PENALTY: "جریمه از حل شکایت",
   COMPLAINT_PENALTY_CREDIT: "واریز جریمه از حل شکایت",
+  // ── بیلد 027 — وانت بار و اجارهٔ غرفه ──
+  TRANSPORT_CANCEL_FEE: "هزینهٔ لغو سفر حمل",
+  COMMISSION_ZERO: "کمیسیون صفر — رایگان",
+  RENT_PAYMENT: "پرداخت اجارهٔ غرفه",
 };
 
 /** جهت ردیف دفتر — بیلد 023 */

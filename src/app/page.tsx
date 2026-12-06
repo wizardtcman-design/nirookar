@@ -12,6 +12,9 @@ import { GuideView } from "@/components/nirookar/views/guide-view";
 import { HomeView } from "@/components/nirookar/views/home-view";
 import { InstallerPanelView } from "@/components/nirookar/views/installer-panel-view";
 import { ShopPanelView } from "@/components/nirookar/views/shop-panel-view";
+import { VanetbarPanelView } from "@/components/nirookar/views/vanetbar-panel-view";
+import { VanetbarOrderView } from "@/components/nirookar/vanetbar/transport-order-view";
+import { VanetbarPublicProfileView } from "@/components/nirookar/vanetbar/vanetbar-public-profile";
 import { StatusView } from "@/components/nirookar/views/status-view";
 import { SandboxPaymentView } from "@/components/nirookar/payments/sandbox-payment-view";
 import { WarrantyCertificateView } from "@/components/nirookar/warranty/warranty-certificate-view";
@@ -95,6 +98,10 @@ export default function Page() {
               {view === "panel-customer" ? <CustomerPanelView /> : null}
               {view === "panel-installer" ? <InstallerPanelView /> : null}
               {view === "panel-shop" ? <ShopPanelView /> : null}
+              {/* بیلد 027 — پنل مستقل وانت بار + سفارش حمل + پروفایل عمومی */}
+              {view === "panel-vanetbar" ? <VanetbarPanelView /> : null}
+              {view === "vanetbar-order" ? <VanetbarOrderView /> : null}
+              {view === "vanetbar-profile" ? <VanetbarPublicProfileView /> : null}
               {/* بیلد 026 — صفحات قانونی */}
               {view.startsWith("legal-") ? <LegalView view={view} /> : null}
             </main>

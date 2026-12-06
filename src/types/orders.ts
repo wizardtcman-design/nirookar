@@ -52,6 +52,9 @@ export interface OrderCardData {
 
   /* ── بیلد 022 — نوع سفارش (پیش‌فرض SERVICE) ── */
   orderType?: "SERVICE" | "PRODUCT";
+
+  /* ── بیلد 027 — نوع خدمت (پیش‌فرض SERVICE؛ TRANSPORT = سفر حمل وانت بار) ── */
+  serviceKind?: "SERVICE" | "TRANSPORT";
 }
 
 /* ─────────── بیلد 017 — پرداخت امانی ─────────── */

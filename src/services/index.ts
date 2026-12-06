@@ -10,3 +10,4 @@ import { HttpAuthRepository } from "@/services/repositories/http-auth-repository
  */
 export const authRepository: AuthRepository = new HttpAuthRepository();
 export * from "./wallet-api";
+export * from "./vanetbar-api";

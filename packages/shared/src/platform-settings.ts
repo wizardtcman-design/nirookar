@@ -22,7 +22,14 @@ import type { ComplaintPriority } from "./complaint-core";
 import type { ReportRange } from "./report-core";
 import type { ChatSettings } from "./censor";
 import type { AuthSettings, RecoveryMethod, SmsProviderId, SmsSettings } from "./auth-core";
+import type { RevenueInstallerSettings } from "./commission-core";
+import { REVENUE_INSTALLER_DEFAULT } from "./commission-core";
+import type { ShopBillingSettings, RentSuspendBehavior } from "./rent-core";
+import { SHOP_BILLING_DEFAULT, SHOP_BILLING_LIMITS } from "./rent-core";
+import { TRANSPORT_LOAD_TYPES_DEFAULT, VEHICLE_TYPES_DEFAULT } from "./vanetbar-core";
 export type { AuthSettings, RecoveryMethod, SmsProviderId, SmsSettings } from "./auth-core";
+export type { RevenueInstallerSettings, CommissionMode, CommissionRounding, CommissionChargeOn } from "./commission-core";
+export type { ShopBillingSettings, RentSuspendBehavior } from "./rent-core";
 
 /** مدل درآمد پلتفرم از نصاب‌ها */
 export type InstallerRevenueModel = "PERCENTAGE" | "FIXED" | "SUBSCRIPTION";
@@ -56,10 +63,62 @@ export interface CalculatorTradePricing {
   extras: CalculatorExtra[];
 }
 
-/** تنظیمات خدمت وانت بار — بیلد 018 (صفر هاردکد) */
+/** تنظیمات خدمت وانت بار — بیلد 018 + گسترش کامل بیلد 027 (S13 سند مادر) */
 export interface VanetbarSettings {
   /** شعاع پوشش سرویس وانت بار به کیلومتر — از تنظیمات خوانده می‌شود */
   coverageRadiusKm: number;
+
+  // ── بیلد 027 — پنل مستقل وانت بار ──
+  /** کلید سراسری خدمت حمل — خاموش = کارت‌ها و پنل مخفی با پیام روشن */
+  enabled: boolean;
+  /** روش قیمت‌گذاری پیش‌فرض سفارش حمل */
+  defaultPricingMethod: "PROPOSAL" | "CALCULATOR";
+  /** امکان انتخاب روش CALCULATOR توسط مشتری */
+  allowCalculator: boolean;
+  /** پیکربندی محاسبه‌گر کرایه — بدون نقشه و بدون API خارجی */
+  calculator: {
+    baseFare: number;
+    distanceBands: { maxKm: number; price: number }[];
+    freeFloors: number;
+    floorSurchargePerFloor: number;
+    helperFee: number;
+    nightSurchargePercent: number;
+    nightStartHour: number;
+    nightEndHour: number;
+    bulkySurchargePercent: number;
+  };
+  /** حداکثر عکس بار سفارش حمل */
+  maxPhotos: number;
+  /** سقف حجم هر عکس پس از فشرده‌سازی — کیلوبایت */
+  photoMaxKb: number;
+  /** بدون تأیید ادمین وانت بار در جستجو/پیشنهاد نمایش داده نشود */
+  requireVehicleVerification: boolean;
+  /** اعتبار ساعت پیشنهاد وانت بار */
+  proposalValidityHours: number;
+  /** سقف پیشنهاد فعال هم‌زمان روی هر سفارش حمل */
+  maxActiveProposalsPerOrder: number;
+  /** سقف اسلات روزانه تقویم وانت بار */
+  calendarMaxSlotsPerDay: number;
+  /** انقضای بیمه/معاینه فنی پذیرش سفارش جدید را مسدود کند */
+  insuranceExpiryBlocksOrders: boolean;
+  /** چند روز پیش از انقضای بیمه/معاینه هشدار نمایش داده شود */
+  expiryWarningDaysBefore: number;
+  /** درصد هزینهٔ لغو سفر پس از پرداخت امانی — از مشتری کسر و در ledger ثبت می‌شود */
+  cancelFeePercentAfterHeld: number;
+  /** سقف ثبت سفارش حمل روزانه هر مشتری — rate limit */
+  maxOrdersPerCustomerPerDay: number;
+  /** سقف پیشنهاد روزانه هر وانت بار — rate limit */
+  maxProposalsPerProviderPerDay: number;
+  /** سقف ارسال مدارک نقلیه روزانه — rate limit */
+  maxDocSubmissionsPerDay: number;
+  /** فهرست محله‌های شهر — از ادمین مدیریت می‌شود؛ مبنا انتخاب مبدأ/مقصد و محدودهٔ کاری */
+  serviceAreas: string[];
+  /** رجیستری انواع بار — رونویسی پیش‌فرض vanetbar-core */
+  loadTypes: { key: string; labelFa: string; isActive: boolean }[];
+  /** رجیستری انواع خودرو — رونویسی پیش‌فرض */
+  vehicleTypes: string[];
+  /** انواع بار مشمول درصد بار حجیم */
+  bulkyLoadTypes: string[];
 }
 
 /** تنظیمات جستجو و کشف — بیلد 019 (FTS5 + صفحه کشف مشتری؛ صفر هاردکد) */
@@ -567,6 +626,14 @@ export interface PlatformSettings {
   // ── بیلد 026 — صفحات قانونی (CMS) ──
   /** درخواست پذیرش مجدد قوانین پس از تغییر نسخه در ورود بعدی */
   requireTermsReAcceptanceOnVersionChange: boolean;
+
+  // ── بیلد 027 — موتور کمیسیون نصاب و وانت بار (S6) ──
+  /** mode، درصد هر حرفه، وانت بار، ثابت، رایگان، حد/سقف و گرد کردن — همه از ادمین */
+  revenueInstaller: RevenueInstallerSettings;
+
+  // ── بیلد 027 — اجارهٔ غرفه فروشگاه (S7) ──
+  /** کلید سراسری، دورهٔ رایگان، grace، تعلیق و رفتار تعلیق — همه از ادمین */
+  shopBilling: ShopBillingSettings;
 }
 
 /** بخش امتیازدهی چندمعیاره — همه پنجره‌ها و سقف‌ها از ادمین قابل تغییر */
@@ -676,8 +743,52 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
     pollIntervalSeconds: 3,
   },
 
-  // ── بیلد 018 — خدمت وانت بار ──
-  vanetbar: { coverageRadiusKm: 50 },
+  // ── بیلد 018 — خدمت وانت بار + بیلد 027 — پنل مستقل (همهٔ اعداد از ادمین) ──
+  vanetbar: {
+    coverageRadiusKm: 50,
+    enabled: true,
+    defaultPricingMethod: "PROPOSAL",
+    allowCalculator: true,
+    calculator: {
+      baseFare: 200_000,
+      distanceBands: [
+        { maxKm: 5, price: 200_000 },
+        { maxKm: 10, price: 350_000 },
+        { maxKm: 20, price: 550_000 },
+        { maxKm: 999, price: 800_000 },
+      ],
+      freeFloors: 1,
+      floorSurchargePerFloor: 50_000,
+      helperFee: 100_000,
+      nightSurchargePercent: 20,
+      nightStartHour: 21,
+      nightEndHour: 6,
+      bulkySurchargePercent: 15,
+    },
+    maxPhotos: 5,
+    photoMaxKb: 200,
+    requireVehicleVerification: true,
+    proposalValidityHours: 24,
+    maxActiveProposalsPerOrder: 10,
+    calendarMaxSlotsPerDay: 4,
+    insuranceExpiryBlocksOrders: true,
+    expiryWarningDaysBefore: 14,
+    cancelFeePercentAfterHeld: 5,
+    maxOrdersPerCustomerPerDay: 10,
+    maxProposalsPerProviderPerDay: 30,
+    maxDocSubmissionsPerDay: 5,
+    serviceAreas: ["مرکز شهر", "شمال شهر", "جنوب شهر", "شرق شهر", "غرب شهر"],
+    loadTypes: [...TRANSPORT_LOAD_TYPES_DEFAULT],
+    vehicleTypes: [...VEHICLE_TYPES_DEFAULT],
+    bulkyLoadTypes: ["moving", "building_materials", "knauf_panels", "large_appliances"],
+  },
+
+  // ── بیلد 027 — موتور کمیسیون + اجارهٔ غرفه (پیش‌فرض‌ها از هستهٔ مشترک) ──
+  revenueInstaller: { ...REVENUE_INSTALLER_DEFAULT, percentByTrade: {}, fixedByTrade: {}, freeTrades: [] },
+  shopBilling: {
+    ...SHOP_BILLING_DEFAULT,
+    reminderDaysBeforeDue: [...SHOP_BILLING_DEFAULT.reminderDaysBeforeDue],
+  },
 
   // ── بیلد 019 — جستجو و کشف (FTS5) ──
   search: {
@@ -1064,6 +1175,29 @@ export const PLATFORM_SETTINGS_LIMITS = {
   chatPollIntervalSeconds: { min: 2, max: 30 },
   vanetbarCoverageRadiusKm: { min: 5, max: 2000 },
   vanetbarPerKmPrice: { min: 0, max: 1_000_000 },
+  // ── بیلد 027 — وانت بار / کمیسیون / اجارهٔ غرفه ──
+  vanetbarBaseFare: { min: 0, max: 1_000_000_000 },
+  vanetbandBandKm: { min: 1, max: 5000 },
+  vanetbarFloors: { min: 0, max: 50 },
+  vanetbarSurchargePercent: { min: 0, max: 200 },
+  vanetbarNightHour: { min: 0, max: 23 },
+  vanetbarPhotosMax: { min: 0, max: 10 },
+  vanetbarPhotoKb: { min: 50, max: 500 },
+  vanetbarValidityHours: { min: 1, max: 168 },
+  vanetbarActiveProposals: { min: 1, max: 50 },
+  vanetbarExpiryWarningDays: { min: 0, max: 180 },
+  vanetbarCancelFeePercent: { min: 0, max: 50 },
+  vanetbarRateLimitPerDay: { min: 1, max: 200 },
+  vanetbarServiceAreasMax: 200,
+  vanetbarServiceAreaLength: { min: 2, max: 60 },
+  commissionPercent: { min: 0, max: 100 },
+  commissionFixed: { min: 0, max: 1_000_000_000 },
+  commissionMinMax: { min: 0, max: 1_000_000_000 },
+  rentTrialMonths: SHOP_BILLING_LIMITS.freeTrialMonths,
+  rentMonthlyAmount: SHOP_BILLING_LIMITS.monthlyAmount,
+  rentGraceDays: SHOP_BILLING_LIMITS.graceDays,
+  rentBillingDay: SHOP_BILLING_LIMITS.billingDay,
+  rentReminderDay: SHOP_BILLING_LIMITS.reminderDays,
   // ── بیلد 019 — جستجو و کشف ──
   searchMaxPageSize: { min: 5, max: 100 },
   searchFeaturedCount: { min: 3, max: 20 },
@@ -1278,7 +1412,87 @@ export function sanitizePlatformSettings(input: Partial<PlatformSettings>): Plat
     requireTermsReAcceptanceOnVersionChange: Boolean(
       input.requireTermsReAcceptanceOnVersionChange ?? base.requireTermsReAcceptanceOnVersionChange,
     ),
+
+    // ── بیلد 027 — موتور کمیسیون نصاب/وانت بار + اجارهٔ غرفه ──
+    ...sanitizeBuild027Settings(input, base),
   };
+}
+
+/**
+ * پاک‌سازی تنظیمات بیلد 027 — کمیسیون (revenue.installer) + اجارهٔ غرفه (shopBilling).
+ * همهٔ اعداد clamp به محدوده‌های مجاز؛ نقشه‌های percentByTrade/fixedByTrade فقط
+ * مقادیر عددی معتبر نگه می‌دارند و حرفه‌های ناشناخته حذف می‌شوند.
+ */
+function sanitizeBuild027Settings(
+  input: Partial<PlatformSettings>,
+  base: PlatformSettings,
+): Pick<PlatformSettings, "revenueInstaller" | "shopBilling"> {
+  const limits = PLATFORM_SETTINGS_LIMITS;
+
+  const sanitizeTradeMap = (
+    raw: unknown,
+    fallback: Record<string, number>,
+    range: { min: number; max: number },
+  ): Record<string, number> => {
+    const source = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : fallback;
+    const out: Record<string, number> = {};
+    const knownKeys = new Set(TRADES_REGISTRY.map((t) => t.key));
+    for (const [key, value] of Object.entries(source)) {
+      if (!knownKeys.has(key)) continue;
+      out[key] = clampToRange(Math.round(Number(value) || 0), range);
+    }
+    return out;
+  };
+
+  const rawRevenue = (input.revenueInstaller ?? base.revenueInstaller) as RevenueInstallerSettings;
+  const mode = ["PERCENT", "FIXED", "SUBSCRIPTION", "FREE"].includes(String(rawRevenue?.mode))
+    ? (rawRevenue.mode as RevenueInstallerSettings["mode"])
+    : base.revenueInstaller.mode;
+
+  const revenueInstaller: RevenueInstallerSettings = {
+    mode,
+    defaultPercent: clampToRange(Math.round(Number(rawRevenue?.defaultPercent ?? base.revenueInstaller.defaultPercent)), limits.commissionPercent),
+    vanetbarPercent: clampToRange(Math.round(Number(rawRevenue?.vanetbarPercent ?? base.revenueInstaller.vanetbarPercent)), limits.commissionPercent),
+    percentByTrade: sanitizeTradeMap(rawRevenue?.percentByTrade, base.revenueInstaller.percentByTrade, limits.commissionPercent),
+    fixedByTrade: sanitizeTradeMap(rawRevenue?.fixedByTrade, base.revenueInstaller.fixedByTrade, limits.commissionFixed),
+    fixedDefault: clampToRange(Math.round(Number(rawRevenue?.fixedDefault ?? base.revenueInstaller.fixedDefault)), limits.commissionFixed),
+    freeTrades: Array.isArray(rawRevenue?.freeTrades)
+      ? rawRevenue.freeTrades
+          .map((t) => String(t).trim())
+          .filter((t) => TRADES_REGISTRY.some((r) => r.key === t))
+          .slice(0, 50)
+      : base.revenueInstaller.freeTrades,
+    minCommission: clampToRange(Math.round(Number(rawRevenue?.minCommission ?? base.revenueInstaller.minCommission)), limits.commissionMinMax),
+    maxCommission: clampToRange(Math.round(Number(rawRevenue?.maxCommission ?? base.revenueInstaller.maxCommission)), limits.commissionMinMax),
+    rounding: ["NEAREST_1000", "NEAREST_10000", "EXACT"].includes(String(rawRevenue?.rounding))
+      ? (rawRevenue.rounding as RevenueInstallerSettings["rounding"])
+      : base.revenueInstaller.rounding,
+    chargeOn: rawRevenue?.chargeOn === "HOLD" ? "HOLD" : "RELEASE",
+  };
+
+  const rawBilling = (input.shopBilling ?? base.shopBilling) as ShopBillingSettings;
+  const reminderSource = Array.isArray(rawBilling?.reminderDaysBeforeDue) && rawBilling.reminderDaysBeforeDue.length > 0
+    ? rawBilling.reminderDaysBeforeDue
+    : base.shopBilling.reminderDaysBeforeDue;
+  const reminders = [...new Set(reminderSource.map((d) => clampToRange(Math.round(Number(d) || 0), limits.rentReminderDay)))].sort((a, b) => b - a).slice(0, 6);
+
+  const shopBilling: ShopBillingSettings = {
+    enabled: Boolean(input.shopBilling?.enabled ?? rawBilling?.enabled ?? base.shopBilling.enabled),
+    defaultFreeTrialMonths: clampToRange(Math.round(Number(rawBilling?.defaultFreeTrialMonths ?? base.shopBilling.defaultFreeTrialMonths)), limits.rentTrialMonths),
+    defaultMonthlyAmount: clampToRange(Math.round(Number(rawBilling?.defaultMonthlyAmount ?? base.shopBilling.defaultMonthlyAmount)), limits.rentMonthlyAmount),
+    graceDays: clampToRange(Math.round(Number(rawBilling?.graceDays ?? base.shopBilling.graceDays)), limits.rentGraceDays),
+    autoSuspendOnOverdue: Boolean(rawBilling?.autoSuspendOnOverdue ?? base.shopBilling.autoSuspendOnOverdue),
+    suspendBehavior: ["HIDE_PRODUCTS", "READ_ONLY", "FULL_BLOCK"].includes(String(rawBilling?.suspendBehavior))
+      ? (rawBilling.suspendBehavior as RentSuspendBehavior)
+      : base.shopBilling.suspendBehavior,
+    reminderDaysBeforeDue: reminders,
+    allowWalletPayment: Boolean(rawBilling?.allowWalletPayment ?? base.shopBilling.allowWalletPayment),
+    allowGatewayPayment: Boolean(rawBilling?.allowGatewayPayment ?? base.shopBilling.allowGatewayPayment),
+    prorationEnabled: Boolean(rawBilling?.prorationEnabled ?? base.shopBilling.prorationEnabled),
+    freeForeverAllowed: Boolean(rawBilling?.freeForeverAllowed ?? base.shopBilling.freeForeverAllowed),
+  };
+
+  return { revenueInstaller, shopBilling };
 }
 
 /**
@@ -1834,9 +2048,170 @@ function sanitizeBuild018Settings(
       Math.round(Number(input.vanetbar?.coverageRadiusKm ?? base.vanetbar.coverageRadiusKm)),
       limits.vanetbarCoverageRadiusKm,
     ),
+    // ── بیلد 027 — پنل مستقل وانت بار (S13 سند مادر) ──
+    enabled: Boolean(input.vanetbar?.enabled ?? base.vanetbar.enabled),
+    defaultPricingMethod: input.vanetbar?.defaultPricingMethod === "CALCULATOR" ? "CALCULATOR" : "PROPOSAL",
+    allowCalculator: Boolean(input.vanetbar?.allowCalculator ?? base.vanetbar.allowCalculator),
+    calculator: {
+      baseFare: clampToRange(
+        Math.round(Number(input.vanetbar?.calculator?.baseFare ?? base.vanetbar.calculator.baseFare)),
+        limits.vanetbarBaseFare,
+      ),
+      distanceBands: sanitizeDistanceBands(input.vanetbar?.calculator?.distanceBands, base.vanetbar.calculator.distanceBands),
+      freeFloors: clampToRange(
+        Math.round(Number(input.vanetbar?.calculator?.freeFloors ?? base.vanetbar.calculator.freeFloors)),
+        limits.vanetbarFloors,
+      ),
+      floorSurchargePerFloor: clampToRange(
+        Math.round(Number(input.vanetbar?.calculator?.floorSurchargePerFloor ?? base.vanetbar.calculator.floorSurchargePerFloor)),
+        limits.vanetbarBaseFare,
+      ),
+      helperFee: clampToRange(
+        Math.round(Number(input.vanetbar?.calculator?.helperFee ?? base.vanetbar.calculator.helperFee)),
+        limits.vanetbarBaseFare,
+      ),
+      nightSurchargePercent: clampToRange(
+        Math.round(Number(input.vanetbar?.calculator?.nightSurchargePercent ?? base.vanetbar.calculator.nightSurchargePercent)),
+        limits.vanetbarSurchargePercent,
+      ),
+      nightStartHour: clampToRange(
+        Math.round(Number(input.vanetbar?.calculator?.nightStartHour ?? base.vanetbar.calculator.nightStartHour)),
+        limits.vanetbarNightHour,
+      ),
+      nightEndHour: clampToRange(
+        Math.round(Number(input.vanetbar?.calculator?.nightEndHour ?? base.vanetbar.calculator.nightEndHour)),
+        limits.vanetbarNightHour,
+      ),
+      bulkySurchargePercent: clampToRange(
+        Math.round(Number(input.vanetbar?.calculator?.bulkySurchargePercent ?? base.vanetbar.calculator.bulkySurchargePercent)),
+        limits.vanetbarSurchargePercent,
+      ),
+    },
+    maxPhotos: clampToRange(
+      Math.round(Number(input.vanetbar?.maxPhotos ?? base.vanetbar.maxPhotos)),
+      limits.vanetbarPhotosMax,
+    ),
+    photoMaxKb: clampToRange(
+      Math.round(Number(input.vanetbar?.photoMaxKb ?? base.vanetbar.photoMaxKb)),
+      limits.vanetbarPhotoKb,
+    ),
+    requireVehicleVerification: Boolean(input.vanetbar?.requireVehicleVerification ?? base.vanetbar.requireVehicleVerification),
+    proposalValidityHours: clampToRange(
+      Math.round(Number(input.vanetbar?.proposalValidityHours ?? base.vanetbar.proposalValidityHours)),
+      limits.vanetbarValidityHours,
+    ),
+    maxActiveProposalsPerOrder: clampToRange(
+      Math.round(Number(input.vanetbar?.maxActiveProposalsPerOrder ?? base.vanetbar.maxActiveProposalsPerOrder)),
+      limits.vanetbarActiveProposals,
+    ),
+    calendarMaxSlotsPerDay: clampToRange(
+      Math.round(Number(input.vanetbar?.calendarMaxSlotsPerDay ?? base.vanetbar.calendarMaxSlotsPerDay)),
+      limits.maxSlotsPerDay,
+    ),
+    insuranceExpiryBlocksOrders: Boolean(input.vanetbar?.insuranceExpiryBlocksOrders ?? base.vanetbar.insuranceExpiryBlocksOrders),
+    expiryWarningDaysBefore: clampToRange(
+      Math.round(Number(input.vanetbar?.expiryWarningDaysBefore ?? base.vanetbar.expiryWarningDaysBefore)),
+      limits.vanetbarExpiryWarningDays,
+    ),
+    cancelFeePercentAfterHeld: clampToRange(
+      Math.round(Number(input.vanetbar?.cancelFeePercentAfterHeld ?? base.vanetbar.cancelFeePercentAfterHeld)),
+      limits.vanetbarCancelFeePercent,
+    ),
+    maxOrdersPerCustomerPerDay: clampToRange(
+      Math.round(Number(input.vanetbar?.maxOrdersPerCustomerPerDay ?? base.vanetbar.maxOrdersPerCustomerPerDay)),
+      limits.vanetbarRateLimitPerDay,
+    ),
+    maxProposalsPerProviderPerDay: clampToRange(
+      Math.round(Number(input.vanetbar?.maxProposalsPerProviderPerDay ?? base.vanetbar.maxProposalsPerProviderPerDay)),
+      limits.vanetbarRateLimitPerDay,
+    ),
+    maxDocSubmissionsPerDay: clampToRange(
+      Math.round(Number(input.vanetbar?.maxDocSubmissionsPerDay ?? base.vanetbar.maxDocSubmissionsPerDay)),
+      limits.vanetbarRateLimitPerDay,
+    ),
+    serviceAreas: sanitizeServiceAreas(input.vanetbar?.serviceAreas, base.vanetbar.serviceAreas),
+    loadTypes: sanitizeLoadTypes(input.vanetbar?.loadTypes, base.vanetbar.loadTypes),
+    vehicleTypes: sanitizeStringList(input.vanetbar?.vehicleTypes, base.vanetbar.vehicleTypes, 40, limits.vanetbarServiceAreaLength.max),
+    bulkyLoadTypes: sanitizeStringList(input.vanetbar?.bulkyLoadTypes, base.vanetbar.bulkyLoadTypes, 40, 60),
   };
 
   return { chat, vanetbar, chatPoliceEnabled: chat.censorEnabled };
+}
+
+/** پاک‌سازی باندهای فاصلهٔ محاسبه‌گر — مرتب‌شده بر اساس maxKm و کلمپ مبلغ */
+function sanitizeDistanceBands(
+  raw: unknown,
+  fallback: readonly { maxKm: number; price: number }[],
+): { maxKm: number; price: number }[] {
+  const source = Array.isArray(raw) && raw.length > 0 ? raw : fallback;
+  const out = source
+    .map((band) => {
+      const b = band as Record<string, unknown>;
+      return {
+        maxKm: clampToRange(Math.round(Number(b?.maxKm ?? 0)), PLATFORM_SETTINGS_LIMITS.vanetbandBandKm),
+        price: clampToRange(Math.round(Number(b?.price ?? 0)), PLATFORM_SETTINGS_LIMITS.vanetbarBaseFare),
+      };
+    })
+    .filter((b) => b.maxKm > 0)
+    .sort((a, b) => a.maxKm - b.maxKm)
+    .slice(0, 10);
+  return out.length > 0 ? out : [...fallback].slice(0, 10);
+}
+
+/** پاک‌سازی فهرست رشته‌ای عمومی — حذف تکراری، خالی و طول خارج از محدوده */
+function sanitizeStringList(
+  raw: unknown,
+  fallback: readonly string[],
+  maxItems: number,
+  maxLength: number,
+): string[] {
+  const source = Array.isArray(raw) ? raw : fallback;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of source) {
+    const value = String(item ?? "").trim().slice(0, maxLength);
+    if (!value || seen.has(value)) continue;
+    seen.add(value);
+    out.push(value);
+    if (out.length >= maxItems) break;
+  }
+  return out.length > 0 ? out : [...fallback].slice(0, maxItems);
+}
+
+/** پاک‌سازی فهرست محله‌ها — از ادمین؛ خالی شدن کامل = پیش‌فرض حفظ می‌شود */
+function sanitizeServiceAreas(raw: unknown, fallback: readonly string[]): string[] {
+  const list = sanitizeStringList(
+    raw,
+    fallback,
+    PLATFORM_SETTINGS_LIMITS.vanetbarServiceAreasMax,
+    PLATFORM_SETTINGS_LIMITS.vanetbarServiceAreaLength.max,
+  );
+  return list.length > 0
+    ? list
+    : sanitizeStringList(fallback, ["مرکز شهر", "شمال شهر"], PLATFORM_SETTINGS_LIMITS.vanetbarServiceAreasMax, PLATFORM_SETTINGS_LIMITS.vanetbarServiceAreaLength.max);
+}
+
+/** پاک‌سازی رجیستری انواع بار — کلید انگلیسی یکتا + برچسب فارسی */
+function sanitizeLoadTypes(
+  raw: unknown,
+  fallback: readonly { key: string; labelFa: string; isActive: boolean }[],
+): { key: string; labelFa: string; isActive: boolean }[] {
+  const source = Array.isArray(raw) && raw.length > 0 ? raw : fallback;
+  const seen = new Set<string>();
+  const out: { key: string; labelFa: string; isActive: boolean }[] = [];
+  for (const item of source) {
+    const t = item as Record<string, unknown>;
+    const key = String(t?.key ?? "").trim().toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 40);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      key,
+      labelFa: String(t?.labelFa ?? key).trim().slice(0, 60) || key,
+      isActive: Boolean(t?.isActive ?? true),
+    });
+    if (out.length >= 20) break;
+  }
+  return out.length > 0 ? out : [...fallback];
 }
 
 /** پاک‌سازی تنظیمات بیلد 017 — درگاه پرداخت، امانی، گارانتی (صفر هاردکد) */

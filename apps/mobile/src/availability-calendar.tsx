@@ -41,7 +41,7 @@ function buildWeekGroups(slots: AvailabilitySlotData[], today: string): DayColum
   return days;
 }
 
-export function AvailabilityCalendarTab() {
+export function AvailabilityCalendarTab({ apiBase = "/api/installer/availability" }: { apiBase?: string }) {
   const [data, setData] = useState<InstallerAvailabilityData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -58,7 +58,7 @@ export function AvailabilityCalendarTab() {
     setLoading(true);
     setError(null);
     try {
-      const result = await apiGet<InstallerAvailabilityData & { ok: boolean }>("/api/installer/availability");
+      const result = await apiGet<InstallerAvailabilityData & { ok: boolean }>(apiBase);
       setData(result);
     } catch (err) {
       setError(connectionErrorMessage(err));
@@ -76,7 +76,7 @@ export function AvailabilityCalendarTab() {
   async function createQuickPreset(date: string, start: string, end: string) {
     setBusySlotId(date);
     try {
-      await apiPost("/api/installer/availability", { date, startTime: start, endTime: end });
+      await apiPost(apiBase, { date, startTime: start, endTime: end });
       await load();
     } catch (err) {
       Alert.alert("خطا", connectionErrorMessage(err));
@@ -88,7 +88,7 @@ export function AvailabilityCalendarTab() {
   async function handleCreate() {
     setFormBusy(true);
     try {
-      await apiPost("/api/installer/availability", {
+      await apiPost(apiBase, {
         date: formDate.trim(),
         startTime: formStart.trim(),
         endTime: formEnd.trim(),
@@ -106,7 +106,7 @@ export function AvailabilityCalendarTab() {
   async function toggleBlock(slot: AvailabilitySlotData) {
     setBusySlotId(slot.id);
     try {
-      await apiPatch(`/api/installer/availability/${slot.id}`, {
+      await apiPatch(`${apiBase}/${slot.id}`, {
         status: slot.status === "BLOCKED" ? "AVAILABLE" : "BLOCKED",
       });
       await load();
@@ -127,7 +127,7 @@ export function AvailabilityCalendarTab() {
           void (async () => {
             setBusySlotId(slot.id);
             try {
-              await apiDelete(`/api/installer/availability/${slot.id}`);
+              await apiDelete(`${apiBase}/${slot.id}`);
               await load();
             } catch (err) {
               Alert.alert("خطا", connectionErrorMessage(err));

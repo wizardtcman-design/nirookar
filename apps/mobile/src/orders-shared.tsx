@@ -57,6 +57,9 @@ export interface OrderCardData {
   phoneLocked: boolean;
   paymentPendingNotice: string;
 
+  /* ── بیلد 027 — نوع خدمت (TRANSPORT = سفر حمل وانت بار) ── */
+  serviceKind?: "SERVICE" | "TRANSPORT";
+
   /* ── بیلد 016 — قانون ۲ ساعته + تقویم ── */
   priorityStatus: OrderPriorityStatus;
   priorityUntil: string | null;

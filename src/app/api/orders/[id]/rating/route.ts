@@ -60,6 +60,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       id: true,
       orderNumber: true,
       orderType: true,
+      serviceKind: true,
       installerId: true,
       shopId: true,
       items: { select: { productId: true }, take: 1, orderBy: { createdAt: "asc" } },
@@ -69,7 +70,13 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     return NextResponse.json({ ok: false, error: "سفارش یافت نشد." }, { status: 404 });
   }
 
-  const targetType = order.orderType === "PRODUCT" ? (order.shopId ? "SHOP" : "PRODUCT") : "INSTALLER";
+  /* بیلد 027 — سفارش حمل معیارهای TRANSPORT دارد (وقت‌شناسی/سلامت بار/رضایت کلی) */
+  const targetType =
+    order.orderType === "PRODUCT"
+      ? (order.shopId ? "SHOP" : "PRODUCT")
+      : order.serviceKind === "TRANSPORT"
+        ? ("TRANSPORT" as const)
+        : ("INSTALLER" as const);
   const validation = validateCriteriaInput(body.criteriaScores ?? {}, targetType);
   if (!validation.ok) {
     return NextResponse.json({ ok: false, error: validation.error }, { status: 422 });

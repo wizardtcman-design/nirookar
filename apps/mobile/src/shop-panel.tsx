@@ -279,7 +279,7 @@ interface ShopDashboardData {
 
 /* ─────────── تب‌های پنل فروشگاه — بیلد ۰۲۲ ─────────── */
 
-type ShopPanelTab = "home" | "products" | "orders" | "profile" | "wallet" | "referral";
+type ShopPanelTab = "home" | "products" | "orders" | "profile" | "wallet" | "referral" | "rent";
 /** بخش‌های دوم تب پروفایل — همه از تب «پروفایل» در دسترس‌اند */
 type ShopProfileSection = "docs" | "installers" | "requests" | "showcase" | "chat" | "wallet";
 
@@ -289,6 +289,8 @@ const SHOP_TABS: readonly { key: ShopPanelTab; label: string; icon: IoniconName 
   { key: "orders", label: "📦 سفارش‌ها", icon: "receipt-outline" },
   { key: "wallet", label: "💰 کیف پول", icon: "wallet-outline" },
   { key: "referral", label: "🔗 لینک معرف", icon: "link-outline" },
+  /* بیلد 027 — بخش اجاره و صورتحساب (S7 سند مادر) */
+  { key: "rent", label: "🏷️ اجاره", icon: "pricetag-outline" },
   { key: "profile", label: "👤 پروفایل", icon: "person-outline" },
 ] as const;
 
@@ -331,6 +333,9 @@ export function ShopDashboard({
         complaints: "profile",
         "complaint-list": "profile",
         referral: "referral",
+        /* بیلد 027 — اجارهٔ غرفه از منوی کشویی */
+        rent: "rent",
+        "rent-invoices": "rent",
       };
       const mapped = tab ? mapping[tab] : undefined;
       if (mapped) setActiveTab(mapped);
@@ -401,6 +406,8 @@ export function ShopDashboard({
       {activeTab === "wallet" ? <UnifiedWalletTab /> : null}
       {/* بیلد 023 — لینک معرف فروشگاه + آمار و QR */}
       {activeTab === "referral" ? <ReferralTab /> : null}
+      {/* بیلد 027 — اجاره و صورتحساب */}
+      {activeTab === "rent" ? <ShopRentTab /> : null}
       {activeTab === "profile" ? (
         <View style={{ gap: SPACING.md }}>
           <ProfileTab user={user} section={profileSection} onSectionChange={setProfileSection} />
@@ -3519,4 +3526,149 @@ const styles = StyleSheet.create({
   errorText: { flex: 1, fontSize: 12, fontWeight: "800", color: "#b91c1c", lineHeight: 18 },
   errorRetry: { backgroundColor: "#dc2626", borderRadius: RADII.md, paddingHorizontal: 10, paddingVertical: 6 },
   errorRetryText: { fontSize: 11, fontWeight: "900", color: "#ffffff" },
+
+  /* ── بیلد 027 — استایل‌های اجارهٔ غرفه ── */
+  rentCard: {
+    backgroundColor: "#fff",
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    padding: SPACING.md,
+    gap: SPACING.xs,
+  },
+  rentCardTitle: { fontSize: 13.5, fontWeight: "800", color: COLORS.navy },
+  rentCardBody: { fontSize: 12.5, color: COLORS.slate, lineHeight: 20 },
+  rentSectionTitle: { fontSize: 14, fontWeight: "800", color: COLORS.navy },
+  rentStatusChip: { fontSize: 12.5, fontWeight: "800", color: "#047857" },
 });
+
+/* ═══════════ بیلد 027 — تب اجاره و صورتحساب (S7 سند مادر) ═══════════ */
+
+interface RentInvoiceMobile {
+  id: string;
+  total: number;
+  status: string;
+  statusLabel: string;
+  dueAt: string | null;
+  paidAt: string | null;
+}
+
+interface ShopRentViewMobile {
+  billingEnabled: boolean;
+  subscriptionStatus: string;
+  daysRemaining: number;
+  trialEndsAt: string | null;
+  nextDueAt: string | null;
+  monthlyAmount: number;
+  invoices: RentInvoiceMobile[];
+  suspendNotice: string | null;
+}
+
+const RENT_STATUS_FA_MOBILE: Record<string, string> = {
+  TRIAL: "دورهٔ رایگان",
+  ACTIVE: "فعال",
+  PAST_DUE: "سرسوخته",
+  SUSPENDED: "تعلیق‌شده",
+  CANCELLED: "لغو‌شده",
+  FREE: "رایگان دائمی",
+  NONE: "بدون اشتراک",
+};
+
+function ShopRentTab() {
+  const [rent, setRent] = useState<ShopRentViewMobile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await apiGet<{ ok: boolean; rent: ShopRentViewMobile }>("/api/shop/rent");
+      setRent(result.rent);
+    } catch (err) {
+      setError(connectionErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const payInvoice = async (invoiceId: string) => {
+    setBusyId(invoiceId);
+    try {
+      await apiPost("/api/shop/rent", { invoiceId });
+      Alert.alert("پرداخت شد", "پرداخت فاکتور اجاره با موفقیت انجام شد.");
+      await load();
+    } catch (err) {
+      Alert.alert("خطا", connectionErrorMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  if (loading) return <SkeletonList rows={3} />;
+  if (error || !rent) return <HonestNotice title="خطا" body={error ?? "وضعیت اجاره در دسترس نیست."} />;
+
+  return (
+    <View style={{ gap: SPACING.md }}>
+      <HonestNotice
+        title="اجارهٔ غرفه"
+        body="اجاره فقط برای فروشگاه است — نصاب و وانت بار هیچ فاکتور اجاره نمی‌گیرند."
+      />
+      {rent.suspendNotice ? <HonestNotice title="تعلیق" body={rent.suspendNotice} /> : null}
+
+      <View style={styles.rentCard}>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+          <Text style={styles.rentCardTitle}>وضعیت اشتراک</Text>
+          <Text style={[styles.rentStatusChip, rent.subscriptionStatus === "SUSPENDED" && { color: "#B91C1C" }, rent.subscriptionStatus === "TRIAL" && { color: "#B45309" }]}>
+            {RENT_STATUS_FA_MOBILE[rent.subscriptionStatus] ?? rent.subscriptionStatus}
+          </Text>
+        </View>
+        <Text style={styles.rentCardBody}>
+          {rent.subscriptionStatus === "TRIAL" && rent.daysRemaining > 0
+            ? `${toPersianDigits(rent.daysRemaining)} روز باقی‌ماندهٔ دورهٔ رایگان`
+            : rent.subscriptionStatus === "FREE"
+              ? "این فروشگاه رایگان دائمی است — هیچ فاکتوری صادر نمی‌شود."
+              : rent.nextDueAt
+                ? `سررسید بعدی: ${new Intl.DateTimeFormat("fa-IR", { dateStyle: "short" }).format(new Date(rent.nextDueAt))}`
+                : "—"}
+        </Text>
+        {rent.monthlyAmount > 0 ? (
+          <Text style={styles.rentCardBody}>مبلغ ماهانه: {rent.monthlyAmount.toLocaleString("fa-IR")} تومان</Text>
+        ) : null}
+      </View>
+
+      <Text style={styles.rentSectionTitle}>فاکتورها ({toPersianDigits(rent.invoices.length)})</Text>
+      {rent.invoices.length === 0 ? (
+        <HonestNotice title="فاکتوری نیست" body="پس از پایان دورهٔ رایگان، نخستین فاکتور صادر می‌شود." />
+      ) : (
+        rent.invoices.map((invoice) => {
+          const payable = invoice.status === "ISSUED" || invoice.status === "OVERDUE" || invoice.status === "DRAFT";
+          return (
+            <View key={invoice.id} style={styles.rentCard}>
+              <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                <Text style={styles.rentCardTitle}>{invoice.statusLabel}</Text>
+                <Text style={styles.rentCardBody}>{invoice.total.toLocaleString("fa-IR")} تومان</Text>
+              </View>
+              <Text style={styles.rentCardBody}>
+                سررسید: {invoice.dueAt ? new Intl.DateTimeFormat("fa-IR", { dateStyle: "short" }).format(new Date(invoice.dueAt)) : "—"}
+                {invoice.paidAt ? ` · پرداخت: ${new Intl.DateTimeFormat("fa-IR", { dateStyle: "short" }).format(new Date(invoice.paidAt))}` : ""}
+              </Text>
+              {payable ? (
+                <PrimaryButton
+                  label={busyId === invoice.id ? "در حال پرداخت…" : "پرداخت از کیف پول"}
+                  onPress={() => void payInvoice(invoice.id)}
+                  disabled={busyId === invoice.id}
+                />
+              ) : null}
+            </View>
+          );
+        })
+      )}
+    </View>
+  );
+}

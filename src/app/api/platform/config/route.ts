@@ -62,6 +62,31 @@ export async function GET() {
       showVanetbarCard: settings.search.showVanetbarCard,
       emptyQuerySuggestion: settings.search.emptyQuerySuggestion,
     },
+    // بیلد 027 — وانت بار: پیکربندی عمومی سفارش حمل برای فرم مشتری
+    // (کمیسیون و مبالغ داخلی منتشر نمی‌شود؛ فقط رجیستری‌های عمومی)
+    vanetbar: {
+      enabled: settings.vanetbar.enabled,
+      defaultPricingMethod: settings.vanetbar.defaultPricingMethod,
+      allowCalculator: settings.vanetbar.allowCalculator,
+      maxPhotos: settings.vanetbar.maxPhotos,
+      photoMaxKb: settings.vanetbar.photoMaxKb,
+      serviceAreas: settings.vanetbar.serviceAreas,
+      loadTypes: settings.vanetbar.loadTypes.filter((t) => t.isActive),
+      calculator: settings.vanetbar.allowCalculator
+        ? {
+            baseFare: settings.vanetbar.calculator.baseFare,
+            distanceBands: settings.vanetbar.calculator.distanceBands,
+            freeFloors: settings.vanetbar.calculator.freeFloors,
+            floorSurchargePerFloor: settings.vanetbar.calculator.floorSurchargePerFloor,
+            helperFee: settings.vanetbar.calculator.helperFee,
+            nightSurchargePercent: settings.vanetbar.calculator.nightSurchargePercent,
+            nightStartHour: settings.vanetbar.calculator.nightStartHour,
+            nightEndHour: settings.vanetbar.calculator.nightEndHour,
+            bulkySurchargePercent: settings.vanetbar.calculator.bulkySurchargePercent,
+          }
+        : null,
+      bulkyLoadTypes: settings.vanetbar.bulkyLoadTypes,
+    },
     // بیلد 015 — موتور سفارش: پیکربندی عمومی سه روش قیمت‌گذاری و BNPL برای
     // فرم‌های ثبت سفارش (مبالغ و سقف‌ها پویا از پنل ادمین؛ کمیسیون منتشر نمی‌شود)
     orders: {

@@ -436,9 +436,11 @@ function CustomerOrderCard({
           </View>
         ) : null}
       </View>
-      <Text style={styles.orderCardTrade}>{order.tradeLabel}</Text>
+      <Text style={styles.orderCardTrade}>{order.serviceKind === "TRANSPORT" ? "🚚 سفر حمل وانت بار" : order.tradeLabel}</Text>
       <Text style={styles.orderCardInstaller}>
-        {order.installerName ? `🔧 نصاب: ${order.installerName}` : "⏳ در انتظار پیشنهاد نصاب‌ها"}
+        {order.serviceKind === "TRANSPORT"
+          ? (order.installerName ? `🚚 وانت بار: ${order.installerName}` : "⏳ در انتظار پیشنهاد وانت بارها")
+          : (order.installerName ? `🔧 نصاب: ${order.installerName}` : "⏳ در انتظار پیشنهاد نصاب‌ها")}
       </Text>
       <Text style={styles.orderCardAmount}>{amountText}</Text>
       {canPayEscrow ? (

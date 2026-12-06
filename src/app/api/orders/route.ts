@@ -11,10 +11,14 @@ import { PLATFORM_SETTINGS_LIMITS } from "@shared/platform-settings";
 import { computeBestDiscount, filterValidDiscounts, type EngineDiscount } from "@shared/discount-engine";
 import { PRODUCT_PRICING_METHOD, PRODUCT_ORDER_STATUS_FA, type ProductOrderStatus } from "@shared/shop-products";
 import { isAvailableTradeKey } from "@shared/trades";
+import { sanitizeTransportPayload, computeTransportFare } from "@shared/vanetbar-core";
 import { db } from "@/lib/db";
 import { writeAudit } from "@/server/audit";
 import { appendOrderEvent, createUniqueOrderNumber, installerTrades, loadPlatformSettings } from "@/server/orders";
 import { getSessionUser } from "@/server/session";
+import { orderCommissionPercent, commissionProviderKind } from "@/server/commission";
+import { notifyEligibleVanetbarsOfNewOrder } from "@/server/vanetbar";
+import { consumeRateLimit } from "@/server/rate-limit";
 import {
   availabilityFor,
   createReservationsForOrderItems,
@@ -69,6 +73,26 @@ interface CreateOrderBody {
   bnplRequested?: boolean;
   /** بیلد 016 — سفارش از طریق لینک/پروفایل فروشگاه خاص (اولویت ۲ ساعته) */
   referringShopId?: string | null;
+  /** ── بیلد 027 — سفارش حمل وانت بار (serviceKind=TRANSPORT) ── */
+  serviceKind?: "SERVICE" | "TRANSPORT";
+  transport?: {
+    originArea?: string;
+    destinationArea?: string;
+    loadType?: string;
+    loadDescription?: string;
+    itemsCount?: number;
+    itemsDimensions?: string;
+    originFloor?: number;
+    destinationFloor?: number;
+    originElevator?: boolean;
+    destinationElevator?: boolean;
+    helperNeeded?: boolean;
+    transportDate?: string;
+    timeWindow?: string;
+    estimatedDistanceKm?: number;
+    photos?: string[];
+    method?: "PROPOSAL" | "CALCULATOR";
+  };
 }
 
 export async function POST(request: Request) {
@@ -93,6 +117,11 @@ export async function POST(request: Request) {
   /* ═══ بیلد 022 — سفارش محصول (چک‌اوت بازار باسلامی) ═══ */
   if (body.type === "PRODUCT") {
     return createProductOrder(body, session);
+  }
+
+  /* ═══ بیلد 027 — سفارش حمل وانت بار (S3 سند مادر) ═══ */
+  if (body.serviceKind === "TRANSPORT") {
+    return createTransportOrder(body, session);
   }
 
   /* ── شغل ── */
@@ -249,9 +278,13 @@ export async function POST(request: Request) {
   /* ── BNPL — فقط وقتی فعال و مبلغ تخمینی در بازه تنظیمات است ── */
   const bnplRequested = Boolean(body.bnplRequested) && isBnplEligible(estimatedAmount, settings.bnpl);
 
-  /* ── snapshot کمیسیون لحظه ثبت (سند مادر) ── */
-  const commissionPercent =
-    settings.installerRevenueModel === "PERCENTAGE" ? settings.installerRevenuePercentage : 0;
+  /* ── snapshot کمیسیون لحظهٔ ثبت (سند مادر — بیلد 027 با موتور جدید S6) ── */
+  const commissionContext = {
+    tradeCode,
+    providerKind: commissionProviderKind("SERVICE", tradeCode),
+    hasReferringShop: Boolean(referringShopId),
+  };
+  const commissionPercent = orderCommissionPercent(commissionContext, settings);
 
   const orderNumber = await createUniqueOrderNumber();
 
@@ -270,6 +303,11 @@ export async function POST(request: Request) {
       estimatedAmount,
       depositAmount,
       commissionPercent,
+      commissionModeSnapshot: settings.revenueInstaller.mode,
+      commissionFixedSnapshot:
+        settings.revenueInstaller.mode === "FIXED"
+          ? (settings.revenueInstaller.fixedByTrade[tradeCode] ?? settings.revenueInstaller.fixedDefault)
+          : 0,
       bnplRequested,
     },
   });
@@ -693,3 +731,143 @@ async function createProductOrder(
 
 /** خطای معنادار چک‌اوت — پیام فارسی مستقیم به مشتری */
 class CheckoutError extends Error {}
+
+/* ═══ بیلد 027 — سفارش حمل وانت بار (S3 سند مادر) ═══ */
+
+type TransportSession = { id: string; role: string; displayName: string };
+
+/**
+ * createTransportOrder — ثبت سفارش حمل با serviceKind=TRANSPORT.
+ * دو روش قیمت: PROPOSAL (پیش‌فرض) و CALCULATOR (اگر از تنظیمات فعال باشد).
+ * محاسبهٔ کرایه فقط روی سرور با فرمول مشترک vanetbar-core — بدون نقشه و
+ * بدون API خارجی؛ همهٔ اعداد از PlatformSettings.vanetbar.calculator.
+ * پس از ثبت فقط برای وانت بارهای تأییدشدهٔ همان محلهٔ مبدأ اعلان می‌رود
+ * (notifyEligibleVanetbarsOfNewOrder). commission snapshot با موتور S6.
+ */
+async function createTransportOrder(body: CreateOrderBody, session: TransportSession) {
+  const settings = await loadPlatformSettings();
+
+  if (!settings.vanetbar.enabled) {
+    return NextResponse.json({ ok: false, error: "خدمت حمل وانت بار در حال حاضر فعال نیست." }, { status: 400 });
+  }
+
+  /* rate limit — ثبت سفارش حمل ۱۰ در روز از تنظیمات (S11) */
+  if (!consumeRateLimit(`transport-order:${session.id}`, settings.vanetbar.maxOrdersPerCustomerPerDay, 86_400_000)) {
+    return NextResponse.json(
+      { ok: false, error: `سقف ثبت سفارش حمل روزانه (${settings.vanetbar.maxOrdersPerCustomerPerDay} سفارش) پر شده است — فردا دوباره تلاش کنید.` },
+      { status: 429 },
+    );
+  }
+
+  const activeLoadTypes = settings.vanetbar.loadTypes.filter((t) => t.isActive).map((t) => t.key);
+  const sanitized = sanitizeTransportPayload(
+    body.transport,
+    {
+      maxPhotos: settings.vanetbar.maxPhotos,
+      maxDescriptionLength: 500,
+      maxDimensionsLength: 200,
+      maxDistanceKm: 999,
+      maxFloors: 50,
+      maxItemsCount: 500,
+    },
+    settings.vanetbar.serviceAreas,
+    activeLoadTypes,
+  );
+  if (!sanitized.ok) {
+    return NextResponse.json({ ok: false, error: sanitized.error }, { status: 400 });
+  }
+
+  /* روش قیمت‌گذاری — پیش‌فرض از تنظیمات؛ CALCULATOR فقط با اجازهٔ تنظیمات */
+  const requestedMethod = body.transport?.method;
+  let method: "PROPOSAL" | "CALCULATOR" = settings.vanetbar.defaultPricingMethod;
+  if (requestedMethod === "PROPOSAL" || requestedMethod === "CALCULATOR") {
+    method = requestedMethod;
+  }
+  if (method === "CALCULATOR" && !settings.vanetbar.allowCalculator) {
+    method = "PROPOSAL";
+  }
+
+  /* مبلغ محاسبه‌گر فقط روی سرور */
+  let estimatedAmount: number | null = null;
+  if (method === "CALCULATOR") {
+    const fare = computeTransportFare(sanitized.payload, settings.vanetbar.calculator, settings.vanetbar.bulkyLoadTypes);
+    estimatedAmount = fare.total;
+    sanitized.payload.calculatorEstimate = fare.total;
+  }
+
+  /* commission snapshot با موتور S6 — providerKind=TRANSPORT */
+  const commissionContext = {
+    tradeCode: "pickup_truck_driver",
+    providerKind: "TRANSPORT" as const,
+    hasReferringShop: false,
+  };
+  const commissionPercent = orderCommissionPercent(commissionContext, settings);
+
+  const orderNumber = await createUniqueOrderNumber();
+  const order = await db.order.create({
+    data: {
+      orderNumber,
+      customerId: session.id,
+      tradeCode: "pickup_truck_driver",
+      serviceKind: "TRANSPORT",
+      transportPayload: JSON.stringify(sanitized.payload),
+      pricingMethod: method,
+      pricingPayload: JSON.stringify({
+        method,
+        originArea: sanitized.payload.originArea,
+        destinationArea: sanitized.payload.destinationArea,
+        timeWindow: sanitized.payload.timeWindow,
+      }),
+      status: "AWAITING_INSTALLER",
+      estimatedAmount,
+      commissionPercent,
+      commissionModeSnapshot: settings.revenueInstaller.mode,
+      commissionFixedSnapshot:
+        settings.revenueInstaller.mode === "FIXED"
+          ? (settings.revenueInstaller.fixedByTrade["pickup_truck_driver"] ?? settings.revenueInstaller.fixedDefault)
+          : 0,
+    },
+  });
+
+  await appendOrderEvent({
+    orderId: order.id,
+    fromStatus: null,
+    toStatus: "AWAITING_INSTALLER",
+    eventType: "CREATED",
+    actorId: session.id,
+    actorName: session.displayName,
+    actorRole: session.role,
+    note: `سفارش حمل ثبت شد — از ${sanitized.payload.originArea} به ${sanitized.payload.destinationArea} (${method === "CALCULATOR" ? "کرایهٔ محاسبه‌شده" : "در انتظار پیشنهاد وانت بار"})`,
+    metadata: JSON.stringify({ method, loadType: sanitized.payload.loadType, timeWindow: sanitized.payload.timeWindow }),
+  });
+
+  /* اعلان فقط برای وانت بارهای تأییدشدهٔ همان محلهٔ مبدأ */
+  const notified = await notifyEligibleVanetbarsOfNewOrder(
+    { id: order.id, orderNumber, serviceKind: "TRANSPORT", transportPayload: JSON.stringify(sanitized.payload) },
+    settings,
+  );
+
+  await writeAudit({
+    actorId: session.id,
+    actorName: session.displayName,
+    actorRole: session.role,
+    action: "TRANSPORT_ORDER_CREATED",
+    entityType: "Order",
+    entityId: order.id,
+    details: { orderNumber, method, estimatedAmount, originArea: sanitized.payload.originArea, destinationArea: sanitized.payload.destinationArea, notifiedVanetbars: notified },
+  });
+
+  return NextResponse.json({
+    ok: true,
+    order: {
+      id: order.id,
+      orderNumber: order.orderNumber,
+      serviceKind: "TRANSPORT",
+      status: "AWAITING_INSTALLER",
+      statusLabel: "در انتظار پیشنهاد وانت بار",
+    },
+    estimatedAmount,
+    method,
+    notifiedVanetbars: notified,
+  });
+}

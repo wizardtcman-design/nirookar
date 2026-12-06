@@ -415,10 +415,12 @@ export function CustomerOrdersTab({ refreshSignal = 0, onOpenWizard }: CustomerO
                 <div className="min-w-0 space-y-1">
                   <p className="flex items-center gap-2 text-[13.5px] font-black text-brand-navy">
                     <span dir="ltr" className="text-[12px] text-brand-teal-dark">{order.orderNumber}</span>
-                    {order.tradeLabel}
+                    {order.serviceKind === "TRANSPORT" ? "🚚 سفر حمل وانت بار" : order.tradeLabel}
                   </p>
                   <p className="text-[12px] text-slate-500">
-                    نصاب: {order.installerName ?? (order.status === "AWAITING_INSTALLER" ? "در انتظار پیشنهاد نصاب‌ها" : "—")}
+                    {order.serviceKind === "TRANSPORT"
+                      ? `وانت بار: ${order.installerName ?? (order.status === "AWAITING_INSTALLER" ? "در انتظار پیشنهاد وانت بارها" : "—")}`
+                      : `نصاب: ${order.installerName ?? (order.status === "AWAITING_INSTALLER" ? "در انتظار پیشنهاد نصاب‌ها" : "—")}`}
                   </p>
                   <p className="text-[12px] text-slate-500">{formatJalaliDateTime(order.createdAt)}</p>
                   {order.scheduledSlotLabel ? (
@@ -442,6 +444,17 @@ export function CustomerOrdersTab({ refreshSignal = 0, onOpenWizard }: CustomerO
                   {order.estimatedAmount != null ? `تخمین: ${formatToman(order.estimatedAmount)}` : order.depositAmount != null ? `بیعانه: ${formatToman(order.depositAmount)}` : "مبلغ پس از قیمت‌دهی نصاب"}
                 </p>
                 <div className="flex items-center gap-1.5">
+                  {/* بیلد 027 — رسید قابل چاپ سفارش حمل/خدمت (S8) */}
+                  {order.escrowStatus === "HELD" || order.escrowStatus === "RELEASED" ? (
+                    <a
+                      href={`/receipt/order/${order.id}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[12px] font-extrabold text-slate-600 transition-colors hover:border-slate-300"
+                    >
+                      🧾 رسید
+                    </a>
+                  ) : null}
                   {/* بیلد 017 — دکمه برجسته پرداخت امانی روی سفارش پذیرفته‌شده */}
                   {order.status === "INSTALLER_ACCEPTED" && order.escrowStatus === "NONE" ? (
                     <button

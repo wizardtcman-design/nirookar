@@ -272,9 +272,29 @@ export async function processPaymentCapture(
     };
   }
 
-  /* ── امانی اصلی خدمت — Snapshot کمیسیون لحظه پرداخت (سند مادر) ── */
+  /* ── امانی اصلی خدمت — Snapshot کمیسیون لحظهٔ پرداخت (سند مادر + بیلد 027 S6) ──
+   * mode لحظهٔ ثبت از snapshot سفارش خوانده می‌شود (PERCENT/FIXED/FREE) —
+   * کمیسیون صفر → ردیف ledger با مقدار صفر ثبت می‌شود و کل مبلغ به ارائه‌دهنده می‌رسد. */
   const shopSharePercent = settings.referrerShopSharePercentage;
-  const split = computeEscrowSplit(intent.amount, order.commissionPercent, shopSharePercent, Boolean(order.referringShopId));
+  const commissionMode = order.commissionModeSnapshot === "FIXED"
+    ? "FIXED"
+    : order.commissionModeSnapshot === "SUBSCRIPTION" || order.commissionModeSnapshot === "FREE"
+      ? "FREE"
+      : "PERCENT";
+  const fixedSnapshot = order.commissionFixedSnapshot ?? 0;
+  const platformShareAmount =
+    commissionMode === "FIXED"
+      ? Math.min(fixedSnapshot, intent.amount)
+      : commissionMode === "PERCENT"
+        ? Math.round((intent.amount * order.commissionPercent) / 100)
+        : 0;
+  const split = {
+    commissionPercentSnapshot: order.commissionPercent,
+    shopSharePercentSnapshot: shopSharePercent,
+    platformShareAmount,
+    shopShareAmount: Boolean(order.referringShopId) ? Math.round((platformShareAmount * shopSharePercent) / 100) : 0,
+    installerShareAmount: Math.max(0, intent.amount - platformShareAmount),
+  };
 
   const hold = await db.escrowHold.upsert({
     where: { orderId: order.id },
@@ -288,11 +308,29 @@ export async function processPaymentCapture(
       status: "HELD",
       commissionPercentSnapshot: split.commissionPercentSnapshot,
       shopSharePercentSnapshot: split.shopSharePercentSnapshot,
+      commissionModeSnapshot: commissionMode,
+      commissionFixedSnapshot: commissionMode === "FIXED" ? fixedSnapshot : 0,
+      serviceKind: order.serviceKind,
       platformShareAmount: split.platformShareAmount,
       shopShareAmount: split.shopShareAmount,
       installerShareAmount: split.installerShareAmount,
     },
   });
+
+  /* بیلد 027 — کمیسیون صفر → ردیف ledger با مقدار صفر (S6 سند مادر) */
+  if (split.platformShareAmount === 0 && order.installerId) {
+    await db.walletLedger.create({
+      data: {
+        userId: order.installerId,
+        role: "INSTALLER",
+        kind: "COMMISSION_ZERO",
+        amount: 0,
+        orderId: order.id,
+        description: `کمیسیون صفر — سفارش ${order.orderNumber} (${commissionMode === "FREE" ? "رایگان" : "بدون کارمزد"})`,
+        balanceAfter: 0,
+      },
+    });
+  }
 
   /* بیلد 023 — کیف پول یکپارچه نصاب */
   if (order.installerId) {

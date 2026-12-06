@@ -649,12 +649,84 @@ export async function settleCustomerCancellation(
     installerId: string | null;
     pricingMethod: string;
     escrowStatus: string;
+    serviceKind?: string;
   },
   actor: { id: string; name: string; role: string },
   settings: PlatformSettings,
 ): Promise<void> {
   const hold = await db.escrowHold.findUnique({ where: { orderId: order.id } });
   if (!hold || hold.status !== "HELD") return;
+
+  /* ── بیلد 027 — لغو سفر حمل پس از پرداخت امانی (S11 سند مادر) ──
+   * هزینهٔ لغو درصد از تنظیمات (vanetbar.cancelFeePercentAfterHeld)؛
+   * باقی مبلغ به مشتری برگردانده و هزینه در ledger پلتفرم ثبت می‌شود. */
+  if (order.serviceKind === "TRANSPORT") {
+    const percent = Math.min(50, Math.max(0, Math.round(settings.vanetbar.cancelFeePercentAfterHeld)));
+    const cancelFee = percent > 0 ? roundToman((hold.amountCaptured * percent) / 100) : 0;
+    const refund = Math.max(0, hold.amountCaptured - cancelFee);
+
+    await db.escrowHold.update({
+      where: { id: hold.id },
+      data: {
+        status: "REFUNDED",
+        refundedAt: new Date(),
+        reason: `لغو سفر توسط مشتری — هزینهٔ لغو ${percent}٪`,
+      },
+    });
+
+    const gatewayMod = await import("@/lib/payment");
+    const gateway = gatewayMod.resolveGateway(settings);
+    const intents = await db.paymentIntent.findMany({ where: { orderId: order.id, status: "CAPTURED" } });
+    for (const intent of intents) {
+      await gateway.refund(intent.refId ?? "", refund);
+      await db.paymentIntent.update({
+        where: { id: intent.id },
+        data: { status: "REFUNDED" },
+      });
+    }
+
+    if (order.installerId) {
+      await dropPendingBalance(order.installerId, "INSTALLER", hold.installerShareAmount);
+    }
+
+    /* برگشت به مشتری کم‌شدهٔ هزینهٔ لغو */
+    if (refund > 0) {
+      await writeLedger({
+        userId: order.customerId,
+        role: "customer",
+        kind: "REFUND",
+        amount: refund,
+        orderId: order.id,
+        description: `بازگشت مبلغ امانی سفر — لغو ${order.orderNumber} (کم‌شدهٔ هزینهٔ لغو ${percent}٪)`,
+        balanceAfter: 0,
+      });
+    }
+    /* هزینهٔ لغو → پلتفرم */
+    if (cancelFee > 0) {
+      await writeLedger({
+        userId: null,
+        role: "platform",
+        kind: "TRANSPORT_CANCEL_FEE",
+        amount: cancelFee,
+        orderId: order.id,
+        description: `هزینهٔ لغو سفر ${order.orderNumber} — ${percent}٪ از تنظیمات`,
+        balanceAfter: 0,
+      });
+    }
+
+    await appendOrderEvent({
+      orderId: order.id,
+      fromStatus: order.escrowStatus,
+      toStatus: "CANCELLED",
+      eventType: "ESCROW_REFUNDED",
+      actorId: actor.id,
+      actorName: actor.name,
+      actorRole: actor.role,
+      note: `لغو سفر — هزینهٔ لغو ${cancelFee.toLocaleString("fa-IR")} و بازگشت ${refund.toLocaleString("fa-IR")} تومان`,
+      metadata: JSON.stringify({ cancelFee, refund, percent }),
+    });
+    return;
+  }
 
   if (order.pricingMethod === "IN_PERSON_VISIT") {
     const split = settings.escrow.forfeitSplitOnCancel;

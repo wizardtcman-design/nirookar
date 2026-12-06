@@ -142,6 +142,8 @@ export interface PanelContext {
 export type NavCategoryId =
   | "account"
   | "orders"
+  | "revenue"
+  | "settings"
   | "finance"
   | "communications"
   | "ads"
@@ -155,6 +157,8 @@ export type NavCategoryId =
 export const NAV_CATEGORY_FA: Record<NavCategoryId, string> = {
   account: "حساب من",
   orders: "سفارش‌ها و درخواست‌ها",
+  revenue: "درآمد و آمار",
+  settings: "تنظیمات",
   finance: "مالی و کیف پول",
   communications: "ارتباطات و اعلان‌ها",
   ads: "تبلیغات من",
@@ -328,36 +332,45 @@ export const NAV_REGISTRY: Record<DashboardType, readonly NavCategory[]> = {
       items: [{ id: "logout", labelFa: "خروج از حساب", icon: "🚪", route: "logout" }],
     },
   ],
-  /* پنل مستقل وانت بار — فاز اول (بیلد 026): مسیرها آماده، پنل کامل در بیلد 027 */
+  /* پنل مستقل وانت بار — بیلد 027: پنل صددرصد جدا از نصاب با مسیرهای خودش */
   VANETBAR: [
     {
       id: "account",
-      items: [{ id: "profile", labelFa: "پروفایل و وسیله نقلیه", icon: "👤", route: "panel/installer" }],
-    },
-    {
-      id: "orders",
-      items: [{ id: "trips", labelFa: "سفرهای حمل", icon: "🚚", route: "panel/installer?tab=orders", badgeKey: "openOrders" }],
-    },
-    {
-      id: "finance",
-      items: [{ id: "wallet", labelFa: "کیف پول و تسویه", icon: "💳", route: "panel/installer?tab=wallet" }],
-    },
-    {
-      id: "communications",
       items: [
-        { id: "chats", labelFa: "گفتگوها", icon: "💬", route: "panel/installer?tab=chats", badgeKey: "unreadMessages" },
-        { id: "notifications", labelFa: "اعلان‌ها", icon: "🔔", route: "panel/installer?tab=notifications", badgeKey: "unreadNotifications" },
+        { id: "profile", labelFa: "حساب من", icon: "👤", route: "panel/vanetbar" },
+        { id: "vehicle", labelFa: "پروفایل نقلیه و مدارک", icon: "🚚", route: "panel/vanetbar?tab=profile" },
+        { id: "calendar", labelFa: "تقویم سفرها", icon: "📅", route: "panel/vanetbar?tab=calendar" },
       ],
     },
     {
+      id: "revenue",
+      items: [
+        { id: "revenue", labelFa: "درآمد و آمار", icon: "📈", route: "panel/vanetbar?tab=home" },
+        { id: "trips", labelFa: "درخواست‌های حمل", icon: "📦", route: "panel/vanetbar?tab=trips", badgeKey: "openOrders" },
+      ],
+    },
+    {
+      id: "finance",
+      items: [{ id: "wallet", labelFa: "کیف پول و تسویه", icon: "💳", route: "panel/vanetbar?tab=wallet" }],
+    },
+    {
       id: "ratings",
-      items: [{ id: "ratings", labelFa: "امتیازها", icon: "⭐", route: "panel/installer?tab=ratings" }],
+      items: [{ id: "ratings", labelFa: "امتیازها", icon: "⭐", route: "panel/vanetbar?tab=ratings" }],
     },
     {
       id: "complaints",
       items: [
-        { id: "complaint-list", labelFa: "شکایات و پشتیبانی", icon: "🗂️", route: "panel/installer?tab=complaints", badgeKey: "openComplaints" },
+        { id: "complaint-list", labelFa: "شکایات و پشتیبانی", icon: "🗂️", route: "panel/vanetbar?tab=complaints", badgeKey: "openComplaints" },
+        { id: "complaint-chat", labelFa: "گفتگو با پشتیبانی", icon: "💬", route: "panel/vanetbar?tab=complaints" },
       ],
+    },
+    {
+      id: "ads",
+      items: [{ id: "showcase", labelFa: "تبلیغات من", icon: "📣", route: "panel/vanetbar?tab=profile" }],
+    },
+    {
+      id: "settings",
+      items: [{ id: "settings", labelFa: "تنظیمات", icon: "⚙️", route: "panel/vanetbar?tab=profile" }],
     },
     {
       id: "legal",

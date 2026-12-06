@@ -87,7 +87,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     note: `سفارش توسط مشتری لغو شد — دلیل: ${reason}`,
   });
 
-  /* تسویه امانی طبق روش سفارش — قبل از لغو، امانی HELD است */
+  /* تسویه امانی طبق روش سفارش — قبل از لغو، امانی HELD است
+   * بیلد 027 — سفارش حمل: هزینهٔ لغو درصد از تنظیمات (S11) */
   await settleCustomerCancellation(
     {
       id: order.id,
@@ -96,6 +97,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       installerId: order.installerId,
       pricingMethod: order.pricingMethod,
       escrowStatus: order.escrowStatus,
+      serviceKind: order.serviceKind,
     },
     { id: session.id, name: session.displayName, role: session.role },
     settings,

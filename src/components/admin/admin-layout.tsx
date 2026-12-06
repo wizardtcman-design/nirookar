@@ -14,6 +14,7 @@ import {
   Settings,
   ShieldAlert,
   Store,
+  Truck,
   Users,
   Wallet,
   type LucideIcon,
@@ -38,6 +39,9 @@ import { ViolationsSection } from "@/components/admin/sections/violations";
 import { ReportsSection } from "@/components/admin/sections/reports";
 import { SettingsSection } from "@/components/admin/sections/settings";
 import { AffiliationsSection } from "@/components/admin/sections/affiliations";
+import { CommissionConfigTab } from "@/components/admin/sections/commission-config";
+import { RentTab } from "@/components/admin/sections/rent";
+import { VanetbarsSection } from "@/components/admin/sections/vanetbars";
 import { cn } from "@/lib/utils";
 
 interface AdminNavItem {
@@ -53,6 +57,8 @@ const ADMIN_NAV: readonly AdminNavItem[] = [
   { id: "broadcasts", label: "ارسال اعلان", icon: Megaphone, permission: "users.manage" },
   { id: "shops", label: "فروشگاه‌ها", icon: Store, permission: "shops.view" },
   { id: "installers", label: "نصاب‌ها", icon: HardHat, permission: "installers.view" },
+  /* ── بیلد 027 — پنل ادمین وانت بارها (S9 سند مادر) ── */
+  { id: "vanetbars", label: "وانت بارها", icon: Truck, permission: "installers.view" },
   { id: "affiliations", label: "اتصال نصاب‌ها", icon: Handshake, permission: "installers.view" },
   { id: "orders", label: "سفارش‌ها", icon: ClipboardList, permission: "orders.view" },
   { id: "products", label: "محصولات", icon: Package, permission: "products.view" },
@@ -74,6 +80,8 @@ const SECTIONS: Record<string, (props: SectionProps) => React.ReactNode> = {
   broadcasts: () => <BroadcastsSection />,
   shops: () => <ShopsSection />,
   installers: () => <InstallersSection />,
+  /* بیلد 027 — وانت بارها */
+  vanetbars: () => <VanetbarsSection />,
   affiliations: () => <AffiliationsSection />,
   orders: () => <OrdersSection />,
   products: ({ role }: SectionProps) => <ProductsSection role={role} />,

@@ -114,8 +114,8 @@ export function formatTrustScoreLine(key: TrustScoreKey, value: number): string 
 
 /* ═══════════════ بیلد 025 — امتیازدهی چندمعیاره ═══════════════ */
 
-/** هدف امتیاز — نصاب سفارش خدمت / فروشگاه سفارش محصول / محصول */
-export type RatingTargetType = "INSTALLER" | "SHOP" | "PRODUCT";
+/** هدف امتیاز — نصاب سفارش خدمت / فروشگاه سفارش محصول / محصول / سفر وانت بار (بیلد 027) */
+export type RatingTargetType = "INSTALLER" | "SHOP" | "PRODUCT" | "TRANSPORT";
 
 /** وضعیت نمایشی امتیاز — حذف واقعی ممنوع؛ فقط مخفی‌سازی با Audit */
 export type RatingRecordStatus = "ACTIVE" | "HIDDEN_BY_ADMIN" | "REMOVED";
@@ -154,6 +154,10 @@ export const RATING_CRITERIA_REGISTRY: readonly RatingCriterion[] = [
   { code: "shipping_speed", labelFa: "سرعت ارسال", appliesTo: "SHOP", isActive: true },
   { code: "responsiveness", labelFa: "پاسخ‌گویی", appliesTo: "SHOP", isActive: true },
   { code: "product_quality", labelFa: "کیفیت کالا", appliesTo: "PRODUCT", isActive: true },
+  /* ── بیلد 027 — معیارهای حمل وانت بار (S3 سند مادر) ── */
+  { code: "punctuality", labelFa: "وقت‌شناسی", appliesTo: "TRANSPORT", isActive: true },
+  { code: "cargo_safety", labelFa: "سلامت بار", appliesTo: "TRANSPORT", isActive: true },
+  { code: "satisfaction", labelFa: "رضایت کلی", appliesTo: "TRANSPORT", isActive: true },
 ];
 
 /** رونویسی ادمین روی رجیستری — برچسب/فعال بودن هر معیار */

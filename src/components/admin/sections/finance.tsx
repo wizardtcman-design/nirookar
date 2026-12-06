@@ -33,6 +33,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { CommissionConfigTab } from "@/components/admin/sections/commission-config";
+import { RentTab } from "@/components/admin/sections/rent";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Table,
@@ -186,12 +188,15 @@ export function FinanceSection({ role }: FinanceSectionProps) {
       />
 
       <Tabs defaultValue="overview" className="gap-4">
-        <TabsList className="grid h-auto w-full grid-cols-3 gap-1.5 rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-sm lg:grid-cols-6">
+        <TabsList className="grid h-auto w-full grid-cols-3 gap-1.5 rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-sm lg:grid-cols-8">
           {[
             { id: "overview", label: "خلاصه" },
             { id: "withdrawals", label: "درخواست‌های تسویه" },
             { id: "shebas", label: "تأیید شباها" },
             { id: "commissions", label: "گزارش کمیسیون" },
+            /* ── بیلد 027 — کمیسیون حرفه‌ها + اجارهٔ غرفه (S9 سند مادر) ── */
+            { id: "commission-config", label: "کمیسیون حرفه‌ها" },
+            { id: "rent", label: "اجارهٔ غرفه" },
             { id: "referrals", label: "گزارش معرف" },
             { id: "ledger", label: "جریان نقدی" },
           ].map((tab) => (
@@ -217,6 +222,14 @@ export function FinanceSection({ role }: FinanceSectionProps) {
         </TabsContent>
         <TabsContent value="commissions" className="space-y-5">
           <CommissionsTab />
+        </TabsContent>
+        {/* ── بیلد 027 — S6/S9: پیکربندی کمیسیون حرفه‌ها با پیش‌نمایش و Snapshot ── */}
+        <TabsContent value="commission-config" className="space-y-5">
+          <CommissionConfigTab canManage={canManage} />
+        </TabsContent>
+        {/* ── بیلد 027 — S7/S9: اجارهٔ غرفه (پلن‌ها/اشتراک‌ها/فاکتورها) ── */}
+        <TabsContent value="rent" className="space-y-5">
+          <RentTab canManage={canManage} />
         </TabsContent>
         <TabsContent value="referrals" className="space-y-5">
           <ReferralsTab />

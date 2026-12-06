@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter, type Router } from "expo-router";
-import { useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -19,6 +19,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { COLORS, RADII, SPACING } from "./theme";
+import { apiGet } from "./lib/api-client";
 import { useSession, type AppRole } from "./session";
 import { toPersianDigits } from "@shared/installer-catalog";
 import { useChatUnreadCount } from "./chat";
@@ -325,11 +326,33 @@ export function BottomNav({ active }: { active: MainTabId }) {
      - نصاب لاگین: خانه / کارتابل / تقویم / پروفایل
      - فروشگاه لاگین: خانه / نصاب‌ها / درخواست‌ها / پروفایل
      - مهمان یا مدیر: همان ۴ دکمه قبلی (خانه / آزمایش نقش‌ها / ورود یا پنل / وضعیت توسعه) */
+  /* بیلد 027 — برچسب تب‌های نصاب برای وانت بار: خانه / درخواست‌های حمل / تقویم / پروفایل
+     (پنل مستقل وانت بار — providerKind از panel-context یک‌بار خوانده می‌شود) */
+  const [transportKind, setTransportKind] = useState(false);
+  useEffect(() => {
+    if (!user || user.role !== "installer") return;
+    let cancelled = false;
+    apiGet<{ ok: boolean; context?: { providerKind?: string } }>("/api/me/panel-context")
+      .then((data) => {
+        if (!cancelled && data.ok && data.context?.providerKind === "TRANSPORT") setTransportKind(true);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
   const tabs: { id: MainTabId; label: string; icon: keyof typeof Ionicons.glyphMap; panelTab?: string }[] = isMainRole && user
-    ? [
-        { id: "home", label: "خانه", icon: "home-outline" },
-        ...ROLE_BOTTOM_TABS[user.role as "customer" | "installer" | "shop"],
-      ]
+    ? (() => {
+        const baseTabs = ROLE_BOTTOM_TABS[user.role as "customer" | "installer" | "shop"];
+        const roleTabs = transportKind && user.role === "installer"
+          ? baseTabs.map((tab) => (tab.id === "panel-orders" ? { ...tab, label: "درخواست‌های حمل" } : tab))
+          : baseTabs;
+        return [
+          { id: "home", label: "خانه", icon: "home-outline" },
+          ...roleTabs,
+        ];
+      })()
     : (() => {
         // تب سوم پویاست: بدون نشست «ورود»، با نشست «پنل کاربری/پنل مدیریت»
         const authTabLabel = user ? (isAdminRoleSafe(user.role) ? "پنل مدیریت" : "پنل کاربری") : "ورود";

@@ -207,7 +207,7 @@ export function CustomerHomeSection() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="ثبت سفارش حمل بار با وانت بار"
-          onPress={() => router.replace({ pathname: "/panel", params: { tab: "orders" } })}
+          onPress={() => router.push("/vanetbar-order")}
           style={({ pressed }) => [pressed && { opacity: 0.95 }]}
         >
           <LinearGradient

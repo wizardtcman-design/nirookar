@@ -227,6 +227,11 @@ model User {
    * پیام‌های گفتگوی شکایت ارسال‌شده توسط این کاربر
    */
   complaintMessagesSent ComplaintMessage[] @relation("ComplaintMessageSender")
+  /**
+   * بیلد 027 — اشتراک اجارهٔ غرفه و فاکتورهای اجاره (فقط فروشگاه)
+   */
+  shopSubscription  ShopSubscription? @relation("ShopSubscriptionUser")
+  rentInvoices      RentInvoice[]     @relation("RentInvoiceShop")
 
   @@unique([phone, role])
   @@unique([nationalId, role])
@@ -411,8 +416,38 @@ model InstallerProfile {
    */
   vehicleVerified     Boolean @default(false)
 
+  // ── بیلد 027 — پروفایل نقلیه کامل وانت بار (بدون تغییر نام جدول) ──
+  /**
+   * نوع خودرو — از رجیستری قابل مدیریت ادمین (platformSettings.vanetbar.vehicleTypes)
+   */
+  vehicleType         String?
+  /**
+   * عکس خودرو (dataURL فشرده‌شده)
+   */
+  vehiclePhotoUrl     String?
+  /**
+   * تاریخ انقضای بیمه — بر اساس تنظیمات هشدار/مسدودسازی پذیرش سفارش
+   */
+  insuranceExpiryDate DateTime?
+  /**
+   * تاریخ انقضای معاینه فنی — بر اساس تنظیمات هشدار/مسدودسازی پذیرش سفارش
+   */
+  inspectionExpiryDate DateTime?
+  /**
+   * زمان تأیید نقلیه + نام تأییدکننده ادمین
+   */
+  vehicleVerifiedAt   DateTime?
+  vehicleVerifiedByName String?
+  /**
+   * دلیل رد مدارک نقلیه — اجباری در رد و نمایش به وانت بار
+   */
+  vehicleRejectionReason String?
+
   @@index([status])
   @@index([isShowcase, status])
+  // بیلد 027 — ایندکس جداسازی پنل‌ها و فیلتر جستجوی وانت بارهای تأییدشده
+  @@index([providerKind, vehicleVerified])
+  @@index([mainTrade])
 }
 
 /**
@@ -891,7 +926,22 @@ model Order {
    */
   tradeCode     String?
   /**
+   * ── بیلد 027 — نوع خدمت سفارش ──
+   * SERVICE = خدمت نصاب | TRANSPORT = سفارش حمل وانت بار.
+   * سفارش‌های موجود مقدار SERVICE می‌گیرند؛ در سفارش محصول هم SERVICE است
+   * (تفکیک محصول با orderType) — پنل‌ها فقط از serviceKind=TRANSPORT برای حمل می‌خوانند.
+   */
+  serviceKind   String    @default("SERVICE")
+  /**
+   * ── بیلد 027 — پایدلود سفارش حمل ──
+   * JSON packages/shared/vanetbar-core.ts: مبدأ/مقصد محله، نوع بار، توضیح،
+   * تعداد و ابعاد، طبقه‌ها، آسانسور، کمک‌کار، تاریخ+بازه ساعتی، عکس‌ها.
+   */
+  transportPayload String?
+
+  /**
    * CALCULATOR / PHOTO_VISIT / IN_PERSON_VISIT — بیلد 022: سفارش محصول = DIRECT_PURCHASE
+   * بیلد 027: سفارش حمل = PROPOSAL (پیش‌فرض) | CALCULATOR (اگر از تنظیمات فعال باشد)
    */
   pricingMethod String
 
@@ -962,6 +1012,14 @@ model Order {
    * درصد کارمزد لحظه ثبت — snapshot از تنظیمات (سند مادر)
    */
   commissionPercent Float     @default(0)
+  /**
+   * ── بیلد 027 — Snapshot موتور کمیسیون (S6) ──
+   * mode لحظهٔ ثبت: PERCENT | FIXED | SUBSCRIPTION | FREE؛ در FIXED
+   * مبلغ ثابت اسنپ‌شات در commissionFixedSnapshot. تغییر تنظیمات بعدی
+   * هیچ‌گاه سفارش قبلی را تغییر نمی‌دهد.
+   */
+  commissionModeSnapshot   String @default("PERCENT")
+  commissionFixedSnapshot  Int    @default(0)
   /**
    * درخواست خرید اقساطی مشتری — فقط وقتی bnpl.enabled و مبلغ در بازه تنظیمات
    */
@@ -1050,6 +1108,9 @@ model Order {
   // ── بیلد 022 — سفارش محصول ──
   @@index([orderType, status])
   @@index([shopId, orderType, status])
+  // ── بیلد 027 — سفارش حمل وانت بار ──
+  @@index([serviceKind, status])
+  @@index([serviceKind, createdAt])
 }
 
 /**
@@ -1267,6 +1328,20 @@ model EscrowHold {
    * SERVICE | PRODUCT — بیلد 022
    */
   orderType                 String    @default("SERVICE")
+  /**
+   * ── بیلد 027 — Snapshot موتور کمیسیون (S6 سند مادر) ──
+   * mode لحظه محاسبه: PERCENT | FIXED | SUBSCRIPTION | FREE
+   * — تغییر تنظیمات بعدی روی این snapshot اثری ندارد.
+   */
+  commissionModeSnapshot    String    @default("PERCENT")
+  /**
+   * کمیسیون مبلغ ثابت اسنپ‌شات (اگر mode=FIXED) — تومان
+   */
+  commissionFixedSnapshot   Int       @default(0)
+  /**
+   * SERVICE | TRANSPORT — بیلد 027
+   */
+  serviceKind               String    @default("SERVICE")
   /**
    * بخش بیعانه سوخته در لغو مشتری (تقسیم طبق تنظیمات لحظه پرداخت)
    */
@@ -2436,4 +2511,106 @@ model OrderItem {
 
   @@index([orderId])
   @@index([productId])
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   بیلد 027 — اجارهٔ غرفه فروشگاه (S7 سند مادر)
+   RentPlan: پلن‌های اجاره — فقط برای فروشگاه؛ نصاب و وانت بار هیچ فاکتور
+   اجاره نمی‌گیرند. shopBilling.enabled خاموش → همه فروشگاه‌ها FREE و بدون فاکتور.
+   ═══════════════════════════════════════════════════════════════════════ */
+model RentPlan {
+  id                String   @id @default(cuid())
+  /** نام پلن — فارسی */
+  name              String
+  /** مبلغ ماهانه به تومان */
+  monthlyAmount     Int
+  /** ماه‌های دورهٔ رایگان — پیش‌فرض ۳ از تنظیمات */
+  freeTrialMonths   Int      @default(3)
+  /** روز صورتحساب ماه — بین ۱ تا ۲۸ */
+  billingDay        Int      @default(1)
+  /** روزهای مهلت پرداخت پس از سررسید — پیش‌فرض ۷ */
+  graceDays         Int      @default(7)
+  /** تعلیق خودکار پس از عبور از مهلت */
+  autoSuspend       Boolean  @default(true)
+  /** دسته فروشگاه هدف — خالی = همه دسته‌ها */
+  appliesToCategory String?
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  subscriptions ShopSubscription[]
+
+  @@index([isActive])
+}
+
+/**
+ * اشتراک اجارهٔ غرفه هر فروشگاه — یک رکورد به‌ازای هر فروشگاه.
+ * TRIAL → ACTIVE → (PAST_DUE → SUSPENDED) | CANCELLED | FREE
+ */
+model ShopSubscription {
+  id                String    @id @default(cuid())
+  shopId            String    @unique
+  planId            String?
+  /**
+   * TRIAL | ACTIVE | PAST_DUE | SUSPENDED | CANCELLED | FREE
+   */
+  status            String    @default("TRIAL")
+  trialStartsAt     DateTime?
+  trialEndsAt       DateTime?
+  currentPeriodStart DateTime?
+  currentPeriodEnd  DateTime?
+  /** سررسید فاکتور جاری */
+  nextDueAt         DateTime?
+  /** snapshot مبلغ ماهانه هنگام صدور */
+  amountSnapshot    Int?
+  /** تخفیف ماهانه دائمی — تومان */
+  discount          Int       @default(0)
+  /** یادداشت ادمین */
+  notes             String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  shop     User      @relation("ShopSubscriptionUser", fields: [shopId], references: [id], onDelete: Cascade)
+  plan     RentPlan? @relation(fields: [planId], references: [id], onDelete: SetNull)
+  invoices RentInvoice[]
+
+  @@index([status])
+  @@index([planId])
+}
+
+/**
+ * فاکتور اجارهٔ غرفه — Append-Only از نظر مبلغ؛ وضعیت فقط از مسیرهای API.
+ * DRAFT → ISSUED → (PAID | OVERDUE → PAID | WAIVED | CANCELLED)
+ */
+model RentInvoice {
+  id              String    @id @default(cuid())
+  subscriptionId  String
+  shopId          String
+  periodStart     DateTime
+  periodEnd       DateTime
+  /** مبلغ پایه دوره */
+  amount          Int
+  /** تخفیف این دوره */
+  discount        Int       @default(0)
+  /** مبلغ نهایی = amount − discount */
+  total           Int
+  /**
+   * DRAFT | ISSUED | PAID | OVERDUE | WAIVED | CANCELLED
+   */
+  status          String    @default("DRAFT")
+  dueAt           DateTime?
+  paidAt          DateTime?
+  /** مرجع پرداخت — PaymentIntent درگاه یا ردیف دفتر کیف پول */
+  paymentIntentId String?
+  /** دلیل معافیت — اجباری در waive */
+  waiverReason    String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  subscription ShopSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  shop         User             @relation("RentInvoiceShop", fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, status])
+  @@index([subscriptionId, status])
+  @@index([dueAt, status])
 }

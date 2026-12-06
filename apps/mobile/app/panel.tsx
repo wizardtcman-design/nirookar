@@ -20,6 +20,7 @@ import {
 import { COLORS, RADII, SPACING } from "../src/theme";
 import { getRoleTitle, isAdminRole, useSession, type RegisteredUser } from "../src/session";
 import { InstallerDashboard } from "../src/installer-panel";
+import { VanetbarDashboard } from "../src/vanetbar-panel";
 import { ShopDashboard } from "../src/shop-panel";
 import { ChatThreadsSection, useChatUnreadCount } from "../src/chat";
 import { DiscoverSection } from "../src/discover";
@@ -48,6 +49,7 @@ import { AdminAnalytics } from "../src/admin-analytics";
 import { AdminComplaintsMobile, AdminRatingsMobile, AdminReportsSummaryMobile } from "../src/ratings-complaints";
 import { AdminUsers } from "../src/admin-users";
 import { AdminBroadcasts } from "../src/admin-broadcasts";
+import { AdminVanetbarsMobile, AdminCommissionMobile, AdminRentMobile } from "../src/admin-vanetbar";
 import { MarketCartSection } from "../src/market-cart";
 import * as ImagePicker from "expo-image-picker";
 
@@ -338,7 +340,7 @@ function CustomerDashboard({ user, initialTab, initialQuery, initialCategory, on
         <DiscoverSection
           initialQuery={initialQuery}
           initialCategory={initialCategory}
-          onOpenVanetbar={() => setActiveTab("orders")}
+          onOpenVanetbar={() => router.push("/vanetbar-order")}
         />
       ) : null}
 
@@ -877,13 +879,15 @@ const TONE_COLORS: Record<string, { bg: string; text: string }> = {
 
 function AdminDashboard({ adminTitle }: { adminTitle: string }) {
   /* بیلد 025 — تب چهارم: شکایات/امتیازها/گزارش (نوار پایین تغییری نمی‌کند) */
-  const [adminTab, setAdminTab] = useState<"analytics" | "users" | "broadcasts" | "reviews">("analytics");
+  const [adminTab, setAdminTab] = useState<"analytics" | "users" | "broadcasts" | "reviews" | "b027">("analytics");
 
-  const TABS: { id: "analytics" | "users" | "broadcasts" | "reviews"; label: string; icon: ComponentProps<typeof Ionicons>["name"] }[] = [
+  const TABS: { id: "analytics" | "users" | "broadcasts" | "reviews" | "b027"; label: string; icon: ComponentProps<typeof Ionicons>["name"] }[] = [
     { id: "analytics", label: "📊 آمار", icon: "stats-chart-outline" },
     { id: "users", label: "👥 کاربران", icon: "people-outline" },
     { id: "broadcasts", label: "📨 اعلان", icon: "megaphone-outline" },
     { id: "reviews", label: "🛡️ شکایات/امتیاز", icon: "shield-outline" },
+    /* بیلد 027 — وانت بارها + کمیسیون + اجارهٔ غرفه (S9) */
+    { id: "b027", label: "🚚 وانت/مالی", icon: "cube-outline" },
   ];
 
   return (
@@ -917,6 +921,8 @@ function AdminDashboard({ adminTitle }: { adminTitle: string }) {
       {adminTab === "users" ? <AdminUsers /> : null}
       {adminTab === "broadcasts" ? <AdminBroadcasts /> : null}
       {adminTab === "reviews" ? <AdminReviewsTabMobile /> : null}
+      {/* بیلد 027 — وانت بارها + کمیسیون + اجاره */}
+      {adminTab === "b027" ? <AdminBuild027TabMobile /> : null}
 
       <HonestNotice
         title="مدیریت کامل"
@@ -951,6 +957,35 @@ function AdminReviewsTabMobile() {
       {subTab === "complaints" ? <AdminComplaintsMobile /> : null}
       {subTab === "ratings" ? <AdminRatingsMobile /> : null}
       {subTab === "reports" ? <AdminReportsSummaryMobile /> : null}
+    </View>
+  );
+}
+
+/** بیلد 027 — تب وانت بار/کمیسیون/اجاره پنل مدیریت موبایل (S9) */
+function AdminBuild027TabMobile() {
+  const [subTab, setSubTab] = useState<"vanetbars" | "commission" | "rent">("vanetbars");
+
+  return (
+    <View>
+      <View style={styles.adminTabRow}>
+        {([
+          { id: "vanetbars", label: "🚚 وانت بارها" },
+          { id: "commission", label: "💰 کمیسیون حرفه‌ها" },
+          { id: "rent", label: "🏷️ اجارهٔ غرفه" },
+        ] as const).map((tab) => (
+          <Pressable
+            key={tab.id}
+            accessibilityRole="button"
+            onPress={() => setSubTab(tab.id)}
+            style={[styles.adminTabChip, subTab === tab.id && styles.adminTabChipActive]}
+          >
+            <Text style={[styles.adminTabChipText, subTab === tab.id && styles.adminTabChipTextActive]}>{tab.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {subTab === "vanetbars" ? <AdminVanetbarsMobile /> : null}
+      {subTab === "commission" ? <AdminCommissionMobile /> : null}
+      {subTab === "rent" ? <AdminRentMobile /> : null}
     </View>
   );
 }
@@ -1084,6 +1119,10 @@ export default function PanelScreen() {
       calendar: "panel-calendar",
       installers: "panel-installers",
       requests: "panel-requests",
+      /* بیلد 027 — تب‌های پنل وانت بار */
+      trips: "panel-orders",
+      revenue: "home",
+      vehicle: "panel-profile",
     };
     const next = mapped[tab];
     if (next) setNavTab(next);
@@ -1129,19 +1168,26 @@ export default function PanelScreen() {
       />
 
       {isInstaller ? (
-        <InstallerDashboard
-          user={user}
-          docStatus={docStatus ?? "INCOMPLETE"}
-          onTabChange={handlePanelTabChange}
-          documentsCard={
-            <DocumentsCard
-              roleLabel={roleLabel}
-              isShop={false}
-              status={docStatus ?? "INCOMPLETE"}
-              onSubmitted={refreshStatus}
-            />
-          }
-        />
+        providerKind === "TRANSPORT" ? (
+          /* بیلد 027 — پنل مستقل وانت بار موبایل (جدای پنل نصاب) */
+          <VanetbarDashboard
+            onTabChange={handlePanelTabChange}
+          />
+        ) : (
+          <InstallerDashboard
+            user={user}
+            docStatus={docStatus ?? "INCOMPLETE"}
+            onTabChange={handlePanelTabChange}
+            documentsCard={
+              <DocumentsCard
+                roleLabel={roleLabel}
+                isShop={false}
+                status={docStatus ?? "INCOMPLETE"}
+                onSubmitted={refreshStatus}
+              />
+            }
+          />
+        )
       ) : isShop ? (
         <ShopDashboard user={user} initialTab={shopInitialTab} onTabChange={handlePanelTabChange} />
       ) : (

@@ -31,6 +31,17 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     },
   });
 
+  /* ── بیلد 027 — ساخت اشتراک اجارهٔ غرفه هنگام فعال‌شدن فروشگاه (S7) ──
+   * دورهٔ رایگان از پلن/تنظیمات؛ shopBilling.enabled خاموش → FREE بدون فاکتور */
+  try {
+    const { ensureShopSubscription } = await import("@/server/rent");
+    const { loadPlatformSettings } = await import("@/server/installer-view");
+    const settings = await loadPlatformSettings();
+    await ensureShopSubscription(updated.userId, settings);
+  } catch {
+    /* اشتراک اجاره هرگز تأیید فروشگاه را نمی‌شکند */
+  }
+
   await writeAudit({
     actorId: guard.user.id,
     actorName: guard.user.displayName,

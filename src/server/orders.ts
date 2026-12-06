@@ -161,6 +161,10 @@ export interface OrderCardView {
   /* ── بیلد 022 — نوع سفارش ── */
   /** SERVICE (خدمت نصاب) | PRODUCT (سفارش محصول فروشگاه) */
   orderType: "SERVICE" | "PRODUCT";
+
+  /* ── بیلد 027 — نوع خدمت ── */
+  /** SERVICE (خدمت نصاب) | TRANSPORT (سفر حمل وانت بار) */
+  serviceKind: "SERVICE" | "TRANSPORT";
 }
 
 interface OrderRowInput {
@@ -189,6 +193,8 @@ interface OrderRowInput {
   escrowStatus?: string | null;
   /* ── بیلد 022 — نوع سفارش و ارسال مرسوله (همه اختیاری تا مسیرهای قدیمی نشکنند) ── */
   orderType?: string | null;
+  /* ── بیلد 027 — نوع خدمت (اختیاری تا مسیرهای قدیمی نشکنند) ── */
+  serviceKind?: string | null;
   shippingAddress?: string | null;
   shippingPhone?: string | null;
   shippingNotes?: string | null;
@@ -243,6 +249,9 @@ export function serializeOrderCard(
 
     /* ── بیلد 022 — نوع سفارش (پیش‌فرض SERVICE برای ردیف‌های قدیمی) ── */
     orderType: order.orderType === "PRODUCT" ? "PRODUCT" : "SERVICE",
+
+    /* ── بیلد 027 — نوع خدمت (پیش‌فرض SERVICE برای ردیف‌های قدیمی) ── */
+    serviceKind: order.serviceKind === "TRANSPORT" ? "TRANSPORT" : "SERVICE",
   };
 }
 

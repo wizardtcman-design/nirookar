@@ -51,7 +51,7 @@ interface SearchDiscoveryTabProps {
   initialCategory?: string;
 }
 
-type ResultTab = "blended" | "posts" | "installers" | "shops" | "products";
+type ResultTab = "blended" | "posts" | "installers" | "shops" | "products" | "vanetbars";
 
 interface DiscoveryConfig {
   showVanetbarCard: boolean;
@@ -75,6 +75,18 @@ export function SearchDiscoveryTab({
   const [debouncedQuery, setDebouncedQuery] = useState(initialQuery ?? "");
   /* بیلد 020 — تب اول «همه گروه‌ها» است */
   const [resultTab, setResultTab] = useState<ResultTab>("blended");
+  /* بیلد 027 — فهرست وانت بارها برای فیلتر جداگانه (S10) */
+  const [vanetbars, setVanetbars] = useState<{
+    id: string;
+    fullName: string;
+    vehicleType: string | null;
+    loadCapacityKg: number | null;
+    serviceAreas: string[];
+    verified: boolean;
+    ratingAverage: number | null;
+    completedTrips: number;
+  }[] | null>(null);
+  const [vanetbarArea, setVanetbarArea] = useState<string>("all");
   const [activeCategory, setActiveCategory] = useState(initialCategory ?? "all");
   const [sort, setSort] = useState<SearchSortId>("relevance");
 
@@ -149,6 +161,17 @@ export function SearchDiscoveryTab({
     const seq = ++requestSeq.current;
     void fetchResults(seq);
   }, [fetchResults]);
+
+  /* بیلد 027 — بارگذاری فهرست وانت بارها وقتی تب «وانت بار» باز می‌شود */
+  useEffect(() => {
+    if (resultTab !== "vanetbars" || vanetbars) return;
+    fetch("/api/vanetbars", { credentials: "same-origin" })
+      .then((r) => r.json())
+      .then((data) => {
+        if (data?.ok) setVanetbars(data.vanetbars ?? []);
+      })
+      .catch(() => setVanetbars([]));
+  }, [resultTab, vanetbars]);
 
   /* پیشنهادهای فروشگاه مکمل — با انتخاب هر شغل (در تب همه/نصاب‌ها) */
   useEffect(() => {
@@ -252,6 +275,8 @@ export function SearchDiscoveryTab({
     { id: "blended", label: "همه گروه‌ها", icon: "✨", count: !isFeatured && results ? totalAll : null },
     { id: "posts", label: "آگهی‌ها", icon: "📢", count: !isFeatured && results ? results.totalPosts : null },
     { id: "installers", label: "نصاب‌ها", icon: "🔧", count: !isFeatured && results ? results.totalInstallers : null },
+    /* بیلد 027 — فیلتر جداگانه وانت بار (S10 سند مادر) */
+    { id: "vanetbars", label: "وانت بار", icon: "🚚", count: vanetbars ? vanetbars.length : null },
     { id: "shops", label: "فروشگاه‌ها", icon: "🏪", count: !isFeatured && results ? results.totalShops : null },
     { id: "products", label: "محصولات", icon: "🛍️", count: !isFeatured && results ? results.totalProducts : null },
   ];
@@ -501,6 +526,67 @@ export function SearchDiscoveryTab({
           >
             <RefreshCw className="size-4" aria-hidden="true" />
             تلاش دوباره
+          </button>
+        </div>
+      ) : resultTab === "vanetbars" ? (
+        /* ── بیلد 027 — گروه وانت بار با بج نوع خودرو و ظرفیت (S10) ── */
+        <div className="space-y-3 rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
+          <h2 className="flex items-center gap-2 text-[15px] font-black text-brand-navy">
+            <Truck className="size-4.5 text-orange-500" aria-hidden="true" />
+            🚚 وانت بارهای تأییدشده
+          </h2>
+          <div className="scrollbar-thin -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+            <button
+              type="button"
+              onClick={() => setVanetbarArea("all")}
+              className={cn(
+                "shrink-0 rounded-full border px-3 py-1.5 text-[12px] font-bold",
+                vanetbarArea === "all" ? "border-orange-500 bg-orange-500 text-white" : "border-slate-200 text-slate-500",
+              )}
+            >
+              همه محله‌ها
+            </button>
+          </div>
+          {!vanetbars ? (
+            <p className="py-6 text-center text-[12px] text-slate-400">در حال بارگذاری…</p>
+          ) : vanetbars.filter((v) => vanetbarArea === "all" || v.serviceAreas.includes(vanetbarArea)).length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-slate-200 bg-brand-slate-light/50 p-4 text-center text-[12px] text-slate-500">
+              هنوز وانت باری تأیید شده نیست — پس از تأیید مدارک، اینجا نمایش داده می‌شوند.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {vanetbars
+                .filter((v) => vanetbarArea === "all" || v.serviceAreas.includes(vanetbarArea))
+                .map((vanetbar) => (
+                  <button
+                    key={vanetbar.id}
+                    type="button"
+                    onClick={() => {
+                      window.location.hash = `#/vanetbar/profile/${vanetbar.id}`;
+                    }}
+                    className="rounded-2xl border border-slate-200 p-3 text-right transition-colors hover:border-orange-300"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[13px] font-black text-brand-navy">{vanetbar.fullName}</span>
+                      <span className="text-[11px] font-bold text-emerald-600">✅ تأییدشده</span>
+                    </div>
+                    <p className="mt-1 text-[11.5px] text-slate-500">
+                      {vanetbar.vehicleType ?? "وانت"}
+                      {vanetbar.loadCapacityKg ? ` · ظرفیت ${toPersianDigits(String(vanetbar.loadCapacityKg))} کیلوگرم` : ""}
+                      {` · ${toPersianDigits(String(vanetbar.completedTrips))} سفر`}
+                      {vanetbar.ratingAverage ? ` · امتیاز ${vanetbar.ratingAverage.toFixed(1).replace(".", "٫")}` : ""}
+                    </p>
+                    <p className="mt-1 truncate text-[11px] text-slate-400">محدوده: {vanetbar.serviceAreas.join("، ") || "—"}</p>
+                  </button>
+                ))}
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => onOrderVanetbar?.()}
+            className="w-full rounded-2xl border border-orange-200 bg-orange-50 px-4 py-2.5 text-[12.5px] font-black text-orange-600 hover:bg-orange-100"
+          >
+            🚚 ثبت سفارش حمل جدید
           </button>
         </div>
       ) : results ? (
