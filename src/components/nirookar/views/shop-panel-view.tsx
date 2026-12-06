@@ -33,6 +33,8 @@ import {
   validateSheba,
   type FieldValidation,
 } from "@shared/validation";
+import { PanelRatingsSection } from "@/components/nirookar/ratings/panel-ratings-section";
+import { ComplaintsSection } from "@/components/nirookar/complaints/complaints-ui";
 import { toPersianDigits } from "@shared/installer-catalog";
 import { getTradeLabel } from "@shared/trades";
 
@@ -209,14 +211,20 @@ export function ShopPanelView() {
 
       {/* ── محتوای تب‌ها ── */}
       {activeTab === "profile" ? (
-        <ProfileTab
-          user={user}
-          overview={overview}
-          status={status}
-          loading={loading}
-          loadError={loadError}
-          onReload={loadProfile}
-        />
+        <div className="space-y-4">
+          <ProfileTab
+            user={user}
+            overview={overview}
+            status={status}
+            loading={loading}
+            loadError={loadError}
+            onReload={loadProfile}
+          />
+          {/* بیلد 025 — بخش امتیازها (پاسخ‌دادن + روند) */}
+          {user?.id ? <PanelRatingsSection role="shop" userId={user.id} /> : null}
+          {/* بیلد 025 — پشتیبانی و شکایات */}
+          <ComplaintsSection />
+        </div>
       ) : null}
       {activeTab === "installers" ? <AffiliatedTab shopName={profile?.shopName ?? ""} /> : null}
       {activeTab === "requests" ? <RequestsTab /> : null}

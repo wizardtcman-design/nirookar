@@ -13,6 +13,7 @@ import { StartChatButton } from "./chat";
 import { useSession } from "./session";
 import { formatToman } from "./orders-shared";
 import { toPersianDigits } from "@shared/installer-catalog";
+import { RatingsPanelMobile } from "../src/ratings-complaints";
 
 /**
  * بلوک‌های مشترک «بازار باسلامی» موبایل — بیلد ۰۲۲ (دستور مالک، بخش ۴ و ۵).
@@ -507,6 +508,9 @@ export function MarketProductDetail({
         </View>
         <StartChatButton peerRole="SHOP" peerId={shop.id} peerName={shop.name} />
       </View>
+
+      {/* ── بیلد 025 — امتیاز چندمعیاره محصول ── */}
+      <RatingsPanelMobile targetType="PRODUCT" targetId={product.id} />
 
       {/* ── افزودن به سبد ── */}
       <View style={styles.cartCard}>

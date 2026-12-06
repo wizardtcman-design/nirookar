@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { OrderWizardModal, type OrderWizardPreset } from "@/components/nirookar/orders/order-wizard-modal";
 import { StartChatButton } from "@/components/nirookar/chat/chat-conversation";
 import { useAuth } from "@/hooks/use-auth";
+import { RatingsPanel } from "@/components/nirookar/ratings/ratings-display";
 import { showcaseApi } from "@/services/showcase-api";
 import type { ShowcaseInstallerProfile } from "@/types/showcase";
 import { cn } from "@/lib/utils";
@@ -158,6 +159,8 @@ export function InstallerProfileModal({
             {/* هدر: امتیاز و آمار */}
             <div className="space-y-2 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
               <StarRating rating={profile.rating} ratingCount={profile.ratingCount} size="md" />
+              {/* بیلد 025 — امتیاز چندمعیاره: توزیع + تفکیک معیارها + آخرین نظرات */}
+              <RatingsPanel targetType="INSTALLER" targetId={profile.userId ?? profile.id} compact={false} className="shadow-none" />
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-slate-600">
                 <span className="flex items-center gap-1">
                   <Award className="size-4 text-brand-teal" aria-hidden="true" />

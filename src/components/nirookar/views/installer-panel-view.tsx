@@ -27,6 +27,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { SPECIALTIES } from "@shared/specialties";
+import { PanelRatingsSection } from "@/components/nirookar/ratings/panel-ratings-section";
+import { ComplaintsSection } from "@/components/nirookar/complaints/complaints-ui";
 import { getTradeOptions, getTradeLabel, MAX_SECONDARY_TRADES } from "@shared/trades";
 import { TRUST_SCORE_FA, type TrustScoreKey } from "@shared/rating";
 import { toPersianDigits } from "@shared/installer-catalog";
@@ -157,14 +159,20 @@ export function InstallerPanelView() {
       </div>
 
       {activeTab === "profile" ? (
-        <ProfileTab
-          profile={profile}
-          status={status}
-          loading={loading}
-          loadError={loadError}
-          displayName={user?.displayName ?? null}
-          onReload={loadProfile}
-        />
+        <div className="space-y-4">
+          <ProfileTab
+            profile={profile}
+            status={status}
+            loading={loading}
+            loadError={loadError}
+            displayName={user?.displayName ?? null}
+            onReload={loadProfile}
+          />
+          {/* بیلد 025 — بخش امتیازها (پاسخ‌دادن + روند) */}
+          {user?.id ? <PanelRatingsSection role="installer" userId={user.id} /> : null}
+          {/* بیلد 025 — پشتیبانی و شکایات */}
+          <ComplaintsSection />
+        </div>
       ) : null}
 
       {activeTab === "portfolio" ? <PortfolioTab /> : null}

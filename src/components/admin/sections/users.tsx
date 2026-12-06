@@ -40,6 +40,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { blockAdminUser, deleteAdminUser, fetchAdminUserDetail, fetchAdminUsersPage, fetchPlatformCities, patchAdminUser, resetAdminUserPassword, unblockAdminUser, type AdminUserDetail, type AdminUserManagedRow, type AdminUsersQuery } from "@/services/admin-api";
+import { AdminRatingsSection } from "@/components/admin/sections/admin-ratings";
 import { cn } from "@/lib/utils";
 
 /**
@@ -105,6 +106,9 @@ interface UsersSectionProps {
 export function UsersSection({ role }: UsersSectionProps) {
   const isSuperAdmin = role === "super_admin";
   const canManage = role === "super_admin" || role === "ops_manager";
+
+  /* بیلد 025 — «کاربران → امتیازها»: نمای دوم بخش کاربران */
+  const [view, setView] = useState<"users" | "ratings">("users");
 
   const [rows, setRows] = useState<AdminUserManagedRow[] | null>(null);
   const [total, setTotal] = useState(0);
@@ -327,6 +331,26 @@ export function UsersSection({ role }: UsersSectionProps) {
 
   const hasFilters = Boolean(queryDebounced || roleFilter !== "all" || statusFilter !== "all" || cityFilter !== "all" || verifiedOnly || testOnly);
 
+  /* بیلد 025 — نمای «امتیازها» در بخش کاربران */
+  if (view === "ratings") {
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setView("users")}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50"
+            >
+              → بازگشت به کاربران
+            </button>
+          </div>
+        </div>
+        <AdminRatingsSection />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -335,6 +359,13 @@ export function UsersSection({ role }: UsersSectionProps) {
           <LiveBadge />
         </div>
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setView("ratings")}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700 transition-colors hover:bg-amber-100"
+          >
+            ⭐ امتیازها
+          </button>
           <button
             type="button"
             onClick={exportCsv}

@@ -185,6 +185,40 @@ model User {
    */
   stockReservations  StockReservation[]  @relation("StockReservationShop")
 
+  // ── بیلد 025 — امتیازدهی چندمعیاره + شکایات و داوری ──
+  /**
+   * امتیازهایی که این کاربر داده (مشتری)
+   */
+  ratingsGiven        Rating[]            @relation("RatingRater")
+  /**
+   * امتیازهایی که هدف مستقیم آنها این کاربر است (نصاب)
+   */
+  ratingsReceivedUser Rating[]            @relation("RatingTargetUser")
+  /**
+   * امتیازهای هدف این فروشگاه
+   */
+  ratingsReceivedShop Rating[]            @relation("RatingTargetShop")
+  /**
+   * شکایت‌هایی که این کاربر باز کرده
+   */
+  complaintsOpened    Objection[]         @relation("ObjectionOpenedBy")
+  /**
+   * شکایت‌هایی که علیه این کاربر (نصاب) ثبت شده
+   */
+  complaintsAgainst   Objection[]         @relation("ObjectionAgainstUser")
+  /**
+   * شکایت‌هایی که علیه این فروشگاه ثبت شده
+   */
+  complaintsAgainstShop Objection[]       @relation("ObjectionAgainstShop")
+  /**
+   * شکایت‌های اختصاص‌یافته به این ادمین
+   */
+  complaintsAssigned  Objection[]         @relation("ObjectionAssignedAdmin")
+  /**
+   * پیام‌های گفتگوی شکایت ارسال‌شده توسط این کاربر
+   */
+  complaintMessagesSent ComplaintMessage[] @relation("ComplaintMessageSender")
+
   @@unique([phone, role])
   @@unique([nationalId, role])
   @@index([phone])
@@ -305,6 +339,12 @@ model InstallerProfile {
    */
   qualityScore      Int?
 
+  // ── بیلد 025 — تجمیع امتیاز چندمعیاره ──
+  /**
+   * میانگین وزن‌دار امتیازهای ثبت‌شده (۱ تا ۵) — بازمحاسبه در همان تراکنش ثبت امتیاز
+   */
+  ratingAverage Float?
+
   portfolioItems      PortfolioItem[]
   reviews             InstallerReview[]
   favoritedBy         FavoriteInstaller[]
@@ -377,6 +417,16 @@ model ShopProfile {
    * آستانه پیش‌فرض هشدار کم‌موجودی این فروشگاه — خالی = تنظیمات جهانی shopInventory.defaultLowStockThreshold
    */
   lowStockThresholdDefault Int?
+
+  // ── بیلد 025 — تجمیع امتیاز فروشگاه ──
+  /**
+   * میانگین وزن‌دار امتیازهای ثبت‌شده (۱ تا ۵)
+   */
+  ratingAverage Float?
+  /**
+   * تعداد امتیازهای فعال
+   */
+  ratingCount   Int?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -882,6 +932,10 @@ model Order {
 
   // ── بیلد 024 — رزروهای موجودی این سفارش ──
   stockReservations StockReservation[] @relation("StockReservationOrder")
+  /**
+   * بیلد 025 — امتیازهای ثبت‌شده روی این سفارش (حداکثر یکی فعال)
+   */
+  ratings           Rating[]           @relation("RatingOrder")
 
   @@index([customerId, status])
   @@index([installerId, status])
@@ -1439,8 +1493,212 @@ model Objection {
   order    Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
   customer User  @relation("ObjectionCustomer", fields: [customerId], references: [id], onDelete: Cascade)
 
+  // ── بیلد 025 — شکایت و داوری کامل (همان جدول گسترش یافت؛ جدول موازی نساخته نشد) ──
+  /**
+   * نوع شکایت: SERVICE_QUALITY | PRODUCT_RETURN | SUPPLEMENTARY_REJECTED | CUSTOMER_OBJECTION | PAYMENT | CANCELLATION | OTHER
+   */
+  type             String   @default("OTHER")
+  /**
+   * LOW | NORMAL | HIGH | URGENT
+   */
+  priority         String   @default("NORMAL")
+  /**
+   * موضوع کوتاه شکایت
+   */
+  subject          String   @default("")
+  /**
+   * شرح کامل شکایت شاکی
+   */
+  description      String   @default("")
+  /**
+   * کاربر بازکننده شکایت (هر طرف سفارش: مشتری/نصاب/فروشگاه)
+   */
+  openedByUserId   String?
+  /**
+   * نقش بازکننده: CUSTOMER | INSTALLER | SHOP | ADMIN
+   */
+  openedByRole     String?
+  /**
+   * کاربر طرف مقابل (نصاب سفارش خدمت)
+   */
+  againstUserId    String?
+  /**
+   * فروشگاه طرف مقابل — سفارش محصول
+   */
+  againstShopId    String?
+  /**
+   * ادمین اختصاص‌یافته
+   */
+  assignedAdminId  String?
+  /**
+   * زمان اولین پاسخ ادمین/طرف مقابل — مبنای SLA پاسخ
+   */
+  firstResponseAt  DateTime?
+  /**
+   * مهلت SLA حل — از priority و تنظیمات complaints.slaHours هنگام باز شدن
+   */
+  slaDueAt         DateTime?
+  /**
+   * زمان عبور از SLA (تشخیص lazy با sweep) — اعلان ادمین
+   */
+  escalatedAt      DateTime?
+  /**
+   * یادداشت حل نهایی
+   */
+  resolutionNotes  String?
+  /**
+   * نوع اقدام حل: REJECTED | REFUND | PARTIAL | PENALTY | NO_ACTION
+   */
+  resolutionType   String?
+  /**
+   * مبلغ برگشتی به مشتری به تومان
+   */
+  refundAmount     Int?
+  /**
+   * مبلغ جریمه به تومان
+   */
+  penaltyAmount    Int?
+  /**
+   * امتیاز جریمه اعتباری (نمایش برچسب هشدار روی پروفایل)
+   */
+  penaltyPoints    Int?
+  /**
+   * زمان بستن پرونده
+   */
+  closedAt         DateTime?
+  /**
+   * JSON پیش‌نویس اقدام مالی در انتظار تأیید دوم (سقف complaints.dualApprovalAmount)
+   */
+  pendingResolutionJson    String?
+  /**
+   * ادمین دوم (مدیر ارشد) که اقدام مالی بالای سقف را تأیید کرد
+   */
+  secondApprovalAdminId String?
+  secondApprovalAt DateTime?
+
+  openedBy     User?              @relation("ObjectionOpenedBy", fields: [openedByUserId], references: [id], onDelete: SetNull)
+  againstUser  User?              @relation("ObjectionAgainstUser", fields: [againstUserId], references: [id], onDelete: SetNull)
+  againstShop  User?              @relation("ObjectionAgainstShop", fields: [againstShopId], references: [id], onDelete: SetNull)
+  assignedAdmin User?             @relation("ObjectionAssignedAdmin", fields: [assignedAdminId], references: [id], onDelete: SetNull)
+  messages     ComplaintMessage[] @relation("ComplaintMessageObjection")
+
   @@index([orderId, status])
   @@index([customerId, createdAt])
+  @@index([status, priority])
+  @@index([openedByUserId, createdAt])
+  @@index([againstUserId])
+  @@index([againstShopId])
+  @@index([assignedAdminId])
+  @@index([type, status])
+  @@index([slaDueAt, status])
+}
+
+/**
+ * بیلد 025 — پیام گفتگوی شکایت (فقط-افزودنی؛ ویرایش/حذف ممنوع).
+ * isInternal=true یعنی یادداشت داخلی ادمین و هرگز در خروجی کاربران نمایش داده نمی‌شود.
+ * attachmentUrl = dataURL تصویر فشرده‌شده با کامپرسور مشترک (زیر ۲۰۰KB).
+ */
+model ComplaintMessage {
+  id            String   @id @default(cuid())
+  complaintId   String
+  senderUserId  String
+  /**
+   * CUSTOMER | INSTALLER | SHOP | نقش ادمین (SUPER_ADMIN / SUPPORT / ...)
+   */
+  senderRole    String
+  body          String
+  attachmentUrl String?
+  /**
+   * یادداشت داخلی ادمین — فقط ادمین می‌بیند
+   */
+  isInternal    Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  complaint Objection @relation("ComplaintMessageObjection", fields: [complaintId], references: [id], onDelete: Cascade)
+  sender    User      @relation("ComplaintMessageSender", fields: [senderUserId], references: [id], onDelete: Cascade)
+
+  @@index([complaintId, createdAt])
+  @@index([senderUserId])
+}
+
+/**
+ * بیلد 025 — امتیاز چندمعیاره (نصاب/فروشگاه/محصول).
+ * فقط مشتری و فقط برای سفارش COMPLETED با escrow RELEASED؛ یک امتیاز به‌ازای هر سفارش
+ * (@@unique orderId+raterRole). امتیازهای مخفی‌شده با Audit حفظ می‌شوند و هرگز حذف نمی‌شوند.
+ */
+model Rating {
+  id          String   @id @default(cuid())
+  orderId     String
+  /**
+   * SERVICE | PRODUCT — از سفارش گرفته می‌شود
+   */
+  orderType   String   @default("SERVICE")
+  raterUserId String
+  /**
+   * CUSTOMER (در این نسخه فقط مشتری امتیاز می‌دهد)
+   */
+  raterRole   String   @default("CUSTOMER")
+  /**
+   * هدف: نصاب سفارش خدمت
+   */
+  targetUserId    String?
+  /**
+   * هدف: فروشگاه سفارش محصول
+   */
+  targetShopId    String?
+  /**
+   * هدف: محصول خریداری‌شده (اولین قلم سفارش)
+   */
+  targetProductId String?
+  /**
+   * JSON امتیاز هر معیار — { code: 1..5 } فقط معیارهای فعال رجیستری
+   */
+  criteriaScores  String
+  /**
+   * میانگین وزن‌دار نهایی ۱ تا ۵ (فرمول computeOverallRating هسته مشترک)
+   */
+  overallScore    Float
+  /**
+   * نظر متنی اختیاری — طول از تنظیمات rating.commentMaxLength
+   */
+  comment         String?
+  /**
+   * امتیاز ناشناس — نام مشتری در هیچ خروجی عمومی نمی‌آید
+   */
+  isAnonymous     Boolean  @default(false)
+  /**
+   * ACTIVE | HIDDEN_BY_ADMIN | REMOVED — فقط مخفی‌سازی با Audit؛ حذف واقعی ندارد
+   */
+  status          String   @default("ACTIVE")
+  /**
+   * دلیل مخفی‌سازی/بازگردانی ادمین
+   */
+  hiddenReason    String?
+  /**
+   * پاسخ نصاب/فروشگاه — فقط یک‌بار و داخل پنجره replyWindowDays
+   */
+  replyBody       String?
+  repliedAt       DateTime?
+  /**
+   * بیلد 025 — ارسال یادآوری یک‌بار پس از rating.reminderAfterDays
+   */
+  reminderSentAt  DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  order         Order    @relation("RatingOrder", fields: [orderId], references: [id], onDelete: Cascade)
+  rater         User     @relation("RatingRater", fields: [raterUserId], references: [id], onDelete: Cascade)
+  targetUser    User?    @relation("RatingTargetUser", fields: [targetUserId], references: [id], onDelete: SetNull)
+  targetShop    User?    @relation("RatingTargetShop", fields: [targetShopId], references: [id], onDelete: SetNull)
+  targetProduct Product? @relation("RatingTargetProduct", fields: [targetProductId], references: [id], onDelete: SetNull)
+
+  @@unique([orderId, raterRole])
+  @@index([targetUserId, status])
+  @@index([targetShopId, status])
+  @@index([targetProductId, status])
+  @@index([orderId])
+  @@index([raterUserId, createdAt])
 }
 
 /**
@@ -1881,6 +2139,10 @@ model Product {
    * رزروهای فعال/تاریخی این محصول
    */
   stockReservations  StockReservation[]  @relation("StockReservationProduct")
+  /**
+   * بیلد 025 — امتیازهای ثبت‌شده روی این محصول
+   */
+  ratingsOnProduct   Rating[]            @relation("RatingTargetProduct")
 
   /**
    * کد کالای فروشگاه — یونیک به‌ازای هر فروشگاه؛ اختیاری
@@ -1914,6 +2176,14 @@ model Product {
    * تعداد فروش موفق (سفارش COMPLETED)
    */
   salesCount   Int       @default(0)
+  /**
+   * بیلد 025 — میانگین وزن‌دار امتیازهای ثبت‌شده (۱ تا ۵)
+   */
+  ratingAverage Float?
+  /**
+   * بیلد 025 — تعداد امتیازهای فعال
+   */
+  ratingCount   Int       @default(0)
   /**
    * حذف نرم — اسنپ‌شات سفارش‌ها حفظ می‌شود
    */

@@ -8,6 +8,7 @@ import { AppShell, ConnectionBanner, HonestNotice, PrimaryButton, SkeletonList }
 import { StartChatButton } from "../src/chat";
 import { COLORS, RADII, SPACING } from "../src/theme";
 import { useSession } from "../src/session";
+import { RatingsPanelMobile } from "../src/ratings-complaints";
 import { apiGet, connectionErrorMessage } from "../src/lib/api-client";
 import {
   InstallerBadges,
@@ -308,6 +309,8 @@ export default function InstallerScreen() {
       />
       {/* بیلد ۰۱۸ — شروع گفتگو: همیشه موجود (نه فقط قبل از سفارش) */}
       {profile ? <StartChatButton peerRole="INSTALLER" peerId={profile.userId ?? profile.id} peerName={profile.fullName} /> : null}
+      {/* ── بیلد 025 — امتیاز چندمعیاره نصاب ── */}
+      {profile ? <RatingsPanelMobile targetType="INSTALLER" targetId={profile.userId ?? profile.id} /> : null}
       <PrimaryButton
         label={favorite ? "✓ در منتخب‌های من" : "⭐ افزودن به نصاب‌های منتخب من"}
         color={favorite ? COLORS.tealDark : COLORS.textSecondary}

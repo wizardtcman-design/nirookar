@@ -43,6 +43,7 @@ import { compressImageTo200KB } from "../src/image-compressor";
 import { formatJalaliDateTime } from "../src/orders-shared";
 import { NotificationsBell } from "../src/notifications-bell";
 import { AdminAnalytics } from "../src/admin-analytics";
+import { AdminComplaintsMobile, AdminRatingsMobile, AdminReportsSummaryMobile } from "../src/ratings-complaints";
 import { AdminUsers } from "../src/admin-users";
 import { AdminBroadcasts } from "../src/admin-broadcasts";
 import { MarketCartSection } from "../src/market-cart";
@@ -851,12 +852,14 @@ const TONE_COLORS: Record<string, { bg: string; text: string }> = {
 };
 
 function AdminDashboard({ adminTitle }: { adminTitle: string }) {
-  const [adminTab, setAdminTab] = useState<"analytics" | "users" | "broadcasts">("analytics");
+  /* بیلد 025 — تب چهارم: شکایات/امتیازها/گزارش (نوار پایین تغییری نمی‌کند) */
+  const [adminTab, setAdminTab] = useState<"analytics" | "users" | "broadcasts" | "reviews">("analytics");
 
-  const TABS: { id: "analytics" | "users" | "broadcasts"; label: string; icon: ComponentProps<typeof Ionicons>["name"] }[] = [
+  const TABS: { id: "analytics" | "users" | "broadcasts" | "reviews"; label: string; icon: ComponentProps<typeof Ionicons>["name"] }[] = [
     { id: "analytics", label: "📊 آمار", icon: "stats-chart-outline" },
     { id: "users", label: "👥 کاربران", icon: "people-outline" },
     { id: "broadcasts", label: "📨 اعلان", icon: "megaphone-outline" },
+    { id: "reviews", label: "🛡️ شکایات/امتیاز", icon: "shield-outline" },
   ];
 
   return (
@@ -870,7 +873,7 @@ function AdminDashboard({ adminTitle }: { adminTitle: string }) {
         </Text>
       </View>
 
-      {/* تب‌های پنل مدیریت — بیلد 021 */}
+      {/* تب‌های پنل مدیریت — بیلد 021 + بیلد 025 */}
       <View style={styles.adminTabRow}>
         {TABS.map((tab) => (
           <Pressable
@@ -889,12 +892,42 @@ function AdminDashboard({ adminTitle }: { adminTitle: string }) {
       {adminTab === "analytics" ? <AdminAnalytics /> : null}
       {adminTab === "users" ? <AdminUsers /> : null}
       {adminTab === "broadcasts" ? <AdminBroadcasts /> : null}
+      {adminTab === "reviews" ? <AdminReviewsTabMobile /> : null}
 
       <HonestNotice
         title="مدیریت کامل"
-        body="عملیات پیشرفته (تنظیمات، Audit Log، فروشگاه‌ها، سفارش‌ها، خروجی CSV) در پنل مدیریت نسخه وب انجام می‌شود؛ این بخش آمار و مدیریت کاربران/اعلان با API واقعی سرور را نمایش می‌دهد."
+        body="عملیات پیشرفته (تنظیمات، Audit Log، فروشگاه‌ها، سفارش‌ها، اقدام مالی شکایت، خروجی CSV) در پنل مدیریت نسخه وب انجام می‌شود؛ این بخش صف شکایات، امتیازها و گزارش خلاصه با API واقعی سرور را نمایش می‌دهد."
       />
     </>
+  );
+}
+
+/** بیلد 025 — تب شکایات/امتیازها/گزارش پنل مدیریت موبایل */
+function AdminReviewsTabMobile() {
+  const [subTab, setSubTab] = useState<"complaints" | "ratings" | "reports">("complaints");
+
+  return (
+    <View>
+      <View style={styles.adminTabRow}>
+        {([
+          { id: "complaints", label: "صف شکایات" },
+          { id: "ratings", label: "امتیازها" },
+          { id: "reports", label: "گزارش خلاصه" },
+        ] as const).map((tab) => (
+          <Pressable
+            key={tab.id}
+            accessibilityRole="button"
+            onPress={() => setSubTab(tab.id)}
+            style={[styles.adminTabChip, subTab === tab.id && styles.adminTabChipActive]}
+          >
+            <Text style={[styles.adminTabChipText, subTab === tab.id && styles.adminTabChipTextActive]}>{tab.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {subTab === "complaints" ? <AdminComplaintsMobile /> : null}
+      {subTab === "ratings" ? <AdminRatingsMobile /> : null}
+      {subTab === "reports" ? <AdminReportsSummaryMobile /> : null}
+    </View>
   );
 }
 

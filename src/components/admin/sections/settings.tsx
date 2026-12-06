@@ -112,6 +112,18 @@ export function SettingsSection({ role }: { role: AdminRole }) {
   function patchShopInventory(update: Partial<PlatformSettings["shopInventory"]>) {
     setSettings((prev) => (prev ? { ...prev, shopInventory: { ...prev.shopInventory, ...update } } : prev));
   }
+  /* بیلد 025 — patch امتیازدهی چندمعیاره */
+  function patchRating(update: Partial<PlatformSettings["rating"]>) {
+    setSettings((prev) => (prev ? { ...prev, rating: { ...prev.rating, ...update } } : prev));
+  }
+  /* بیلد 025 — patch شکایات و داوری */
+  function patchComplaints(update: Partial<PlatformSettings["complaints"]>) {
+    setSettings((prev) => (prev ? { ...prev, complaints: { ...prev.complaints, ...update } } : prev));
+  }
+  /* بیلد 025 — patch گزارش‌ها */
+  function patchReports(update: Partial<PlatformSettings["reports"]>) {
+    setSettings((prev) => (prev ? { ...prev, reports: { ...prev.reports, ...update } } : prev));
+  }
   function patchBlendingWeights(update: Partial<PlatformSettings["search"]["blendingWeights"]>) {
     setSettings((prev) =>
       prev ? { ...prev, search: { ...prev.search, blendingWeights: { ...prev.search.blendingWeights, ...update } } } : prev,
@@ -1084,6 +1096,265 @@ export function SettingsSection({ role }: { role: AdminRole }) {
         <p className="mt-3 rounded-xl bg-slate-50 p-3 text-[11px] leading-5 text-slate-500">
           وضعیت مهاجرت انبار از فیلد قدیمی بیلد ۰۲۲: {settings.shopInventory.inventoryMigrationDone ? "✅ انجام شده (idempotent)" : "⏳ در اولین اجرای reconcile انجام می‌شود"}
         </p>
+      </SettingsCard>
+
+      {/* ── بیلد 025 — امتیازدهی چندمعیاره ── */}
+      <SettingsCard title="⭐ امتیازدهی چندمعیاره (بیلد ۰۲۵)" live>
+        <p className="mb-3 rounded-xl bg-slate-50 p-3 text-[11px] leading-5 text-slate-500">
+          فقط مشتری و فقط برای سفارش تکمیل‌شده با تسویه امانی؛ یک امتیاز به‌ازای هر سفارش.
+          معیارها از رجیستری مشترک خوانده می‌شوند؛ وزن هر معیار در میانگین وزنی (نرمال‌سازی خودکار) اثر می‌کند.
+        </p>
+        <div className="space-y-2">
+          <ToggleRow
+            id="rating-enabled"
+            label="امتیازدهی فعال باشد (کلید سراسری)"
+            checked={settings.rating.enabled}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchRating({ enabled: checked })}
+          />
+          <ToggleRow
+            id="rating-anonymous"
+            label="اجازه امتیاز ناشناس — نام مشتری در خروجی عمومی نمی‌آید"
+            checked={settings.rating.isAnonymousAllowed}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchRating({ isAnonymousAllowed: checked })}
+          />
+        </div>
+        <h3 className="mb-2 mt-5 text-[12.5px] font-black text-brand-navy">⚙️ پنجره‌ها و سقف‌ها</h3>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <NumberField
+            id="rating-submit-window"
+            label="پنجره ثبت امتیاز پس از تکمیل سفارش (روز)"
+            value={settings.rating.submitWindowDays}
+            range={PLATFORM_SETTINGS_LIMITS.ratingSubmitWindowDays}
+            disabled={!canManage}
+            onChange={(value) => patchRating({ submitWindowDays: value })}
+          />
+          <NumberField
+            id="rating-edit-window"
+            label="پنجره ویرایش امتیاز توسط مشتری (ساعت)"
+            value={settings.rating.editWindowHours}
+            range={PLATFORM_SETTINGS_LIMITS.ratingEditWindowHours}
+            disabled={!canManage}
+            onChange={(value) => patchRating({ editWindowHours: value })}
+          />
+          <NumberField
+            id="rating-reply-window"
+            label="پنجره پاسخ نصاب/فروشگاه (روز — فقط یک‌بار)"
+            value={settings.rating.replyWindowDays}
+            range={PLATFORM_SETTINGS_LIMITS.ratingReplyWindowDays}
+            disabled={!canManage}
+            onChange={(value) => patchRating({ replyWindowDays: value })}
+          />
+          <NumberField
+            id="rating-comment-max"
+            label="حداکثر طول نظر متنی (کاراکتر)"
+            value={settings.rating.commentMaxLength}
+            range={PLATFORM_SETTINGS_LIMITS.ratingCommentMaxLength}
+            disabled={!canManage}
+            onChange={(value) => patchRating({ commentMaxLength: value })}
+          />
+          <NumberField
+            id="rating-min-display"
+            label="حداقل تعداد امتیاز برای نمایش عمومی — کمتر: «امتیاز کافی ثبت نشده»"
+            value={settings.rating.minRatingsToDisplay}
+            range={PLATFORM_SETTINGS_LIMITS.ratingMinRatingsToDisplay}
+            disabled={!canManage}
+            onChange={(value) => patchRating({ minRatingsToDisplay: value })}
+          />
+          <NumberField
+            id="rating-reminder"
+            label="یادآوری یک‌بار امتیازدهی، X روز پس از تکمیل (۰ = بدون یادآوری)"
+            value={settings.rating.reminderAfterDays}
+            range={PLATFORM_SETTINGS_LIMITS.ratingReminderAfterDays}
+            disabled={!canManage}
+            onChange={(value) => patchRating({ reminderAfterDays: value })}
+          />
+        </div>
+        <h3 className="mb-2 mt-5 text-[12.5px] font-black text-brand-navy">⚖️ وزن هر معیار در میانگین وزنی (نرمال‌سازی خودکار)</h3>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {Object.entries(settings.rating.criteriaWeights).map(([code, value]) => (
+            <NumberField
+              key={code}
+              id={`rating-weight-${code}`}
+              label={`وزن معیار «${code}» (۰ = بی‌اثر)`}
+              value={value}
+              range={PLATFORM_SETTINGS_LIMITS.ratingCriteriaWeight}
+              disabled={!canManage}
+              onChange={(updated) => patchRating({ criteriaWeights: { ...settings.rating.criteriaWeights, [code]: updated } })}
+            />
+          ))}
+        </div>
+        <p className="mt-3 rounded-xl bg-slate-50 p-3 text-[11px] leading-5 text-slate-500">
+          پس از تغییر وزن‌ها، دکمه «بازمحاسبه تجمیعی» در بخش امتیازهای کاربران را بزنید تا میانگین همه اهداف بازمحاسبه شود.
+        </p>
+      </SettingsCard>
+
+      {/* ── بیلد 025 — شکایات و داوری ── */}
+      <SettingsCard title="🛡️ شکایات و داوری (بیلد ۰۲۵)" live>
+        <p className="mb-3 rounded-xl bg-slate-50 p-3 text-[11px] leading-5 text-slate-500">
+          هر طرف سفارش می‌تواند شکایت باز کند؛ SLA از اولویت و جدول ساعت‌ها محاسبه و با sweep کسری چک می‌شود (بدون cron).
+          اقدام مالی بالای سقف تأیید دوم نیاز دارد و همه در تراکنش + دفتر کیف پول ثبت می‌شود.
+        </p>
+        <div className="space-y-2">
+          <ToggleRow
+            id="complaints-enabled"
+            label="ثبت شکایت فعال باشد (کلید سراسری)"
+            checked={settings.complaints.enabled}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchComplaints({ enabled: checked })}
+          />
+          <ToggleRow
+            id="complaints-freeze"
+            label="قفل امانی سفارش تا حل شکایت (پیش‌فرض روشن) — تأیید خودکار متوقف می‌شود"
+            checked={settings.complaints.freezeEscrowOnOpen}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchComplaints({ freezeEscrowOnOpen: checked })}
+          />
+          <ToggleRow
+            id="complaints-negative"
+            label="اجازه ثبت بدهی منفی وقتی موجودی طرف مقابل کافی نیست (پیش‌فرض خاموش)"
+            checked={settings.complaints.allowNegativeRecovery}
+            disabled={!canManage}
+            onCheckedChange={(checked) => patchComplaints({ allowNegativeRecovery: checked })}
+          />
+        </div>
+        <h3 className="mb-2 mt-5 text-[12.5px] font-black text-brand-navy">⚙️ سقف‌ها، SLA و اقدام مالی</h3>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <NumberField
+            id="complaints-max-open"
+            label="سقف شکایت باز هم‌زمان هر کاربر"
+            value={settings.complaints.maxOpenPerUser}
+            range={PLATFORM_SETTINGS_LIMITS.complaintsMaxOpenPerUser}
+            disabled={!canManage}
+            onChange={(value) => patchComplaints({ maxOpenPerUser: value })}
+          />
+          <NumberField
+            id="complaints-sla-low"
+            label="SLA اولویت کم (ساعت)"
+            value={settings.complaints.slaHours.LOW}
+            range={PLATFORM_SETTINGS_LIMITS.complaintsSlaHours}
+            disabled={!canManage}
+            onChange={(value) => patchComplaints({ slaHours: { ...settings.complaints.slaHours, LOW: value } })}
+          />
+          <NumberField
+            id="complaints-sla-normal"
+            label="SLA اولویت معمولی (ساعت)"
+            value={settings.complaints.slaHours.NORMAL}
+            range={PLATFORM_SETTINGS_LIMITS.complaintsSlaHours}
+            disabled={!canManage}
+            onChange={(value) => patchComplaints({ slaHours: { ...settings.complaints.slaHours, NORMAL: value } })}
+          />
+          <NumberField
+            id="complaints-sla-high"
+            label="SLA اولویت بالا (ساعت)"
+            value={settings.complaints.slaHours.HIGH}
+            range={PLATFORM_SETTINGS_LIMITS.complaintsSlaHours}
+            disabled={!canManage}
+            onChange={(value) => patchComplaints({ slaHours: { ...settings.complaints.slaHours, HIGH: value } })}
+          />
+          <NumberField
+            id="complaints-sla-urgent"
+            label="SLA اولویت فوری (ساعت)"
+            value={settings.complaints.slaHours.URGENT}
+            range={PLATFORM_SETTINGS_LIMITS.complaintsSlaHours}
+            disabled={!canManage}
+            onChange={(value) => patchComplaints({ slaHours: { ...settings.complaints.slaHours, URGENT: value } })}
+          />
+          <NumberField
+            id="complaints-dual-approval"
+            label="سقف تأیید دوم اقدام مالی (تومان)"
+            value={settings.complaints.dualApprovalAmount}
+            range={PLATFORM_SETTINGS_LIMITS.complaintsDualApprovalAmount}
+            disabled={!canManage}
+            onChange={(value) => patchComplaints({ dualApprovalAmount: value })}
+          />
+          <NumberField
+            id="complaints-penalty-visibility"
+            label="مدت نمایش برچسب هشدار پس از جریمه (روز)"
+            value={settings.complaints.penaltyVisibilityDays}
+            range={PLATFORM_SETTINGS_LIMITS.complaintsPenaltyVisibilityDays}
+            disabled={!canManage}
+            onChange={(value) => patchComplaints({ penaltyVisibilityDays: value })}
+          />
+          <NumberField
+            id="complaints-attachment-max"
+            label="حداکثر پیوست هر پرونده"
+            value={settings.complaints.attachmentMaxCount}
+            range={PLATFORM_SETTINGS_LIMITS.complaintsAttachmentMaxCount}
+            disabled={!canManage}
+            onChange={(value) => patchComplaints({ attachmentMaxCount: value })}
+          />
+          <NumberField
+            id="complaints-message-max"
+            label="حداکثر طول هر پیام گفتگو (کاراکتر)"
+            value={settings.complaints.messageMaxLength}
+            range={PLATFORM_SETTINGS_LIMITS.complaintsMessageMaxLength}
+            disabled={!canManage}
+            onChange={(value) => patchComplaints({ messageMaxLength: value })}
+          />
+          <div>
+            <Label htmlFor="complaints-penalty-recipient">مقصد جریمه</Label>
+            <select
+              id="complaints-penalty-recipient"
+              value={settings.complaints.penaltyRecipient}
+              disabled={!canManage}
+              onChange={(event) => patchComplaints({ penaltyRecipient: event.target.value as "CUSTOMER" | "PLATFORM" })}
+              className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-[13px] outline-none focus:border-brand-teal"
+            >
+              <option value="CUSTOMER">واریز به کیف پول مشتری (پیش‌فرض)</option>
+              <option value="PLATFORM">واریز به پلتفرم</option>
+            </select>
+          </div>
+        </div>
+      </SettingsCard>
+
+      {/* ── بیلد 025 — گزارش‌های جامع ── */}
+      <SettingsCard title="📊 گزارش‌های جامع (بیلد ۰۲۵)" live>
+        <p className="mb-3 rounded-xl bg-slate-50 p-3 text-[11px] leading-5 text-slate-500">
+          سقف بازه «همه دوره»، سقف سطرهای خروجی CSV (با UTF-8 BOM و سرستون فارسی) و نگه‌داری داده گزارش — همه پویا.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <NumberField
+            id="reports-max-range"
+            label="سقف بازه «همه دوره» به روز"
+            value={settings.reports.maxRangeDays}
+            range={PLATFORM_SETTINGS_LIMITS.reportsMaxRangeDays}
+            disabled={!canManage}
+            onChange={(value) => patchReports({ maxRangeDays: value })}
+          />
+          <NumberField
+            id="reports-max-rows"
+            label="سقف سطرهای خروجی CSV"
+            value={settings.reports.maxExportRows}
+            range={PLATFORM_SETTINGS_LIMITS.reportsMaxExportRows}
+            disabled={!canManage}
+            onChange={(value) => patchReports({ maxExportRows: value })}
+          />
+          <NumberField
+            id="reports-retention"
+            label="نگه‌داری داده گزارش (روز — ۰ = نامحدود)"
+            value={settings.reports.retentionDays}
+            range={PLATFORM_SETTINGS_LIMITS.reportsRetentionDays}
+            disabled={!canManage}
+            onChange={(value) => patchReports({ retentionDays: value })}
+          />
+          <div>
+            <Label htmlFor="reports-default-range">بازه پیش‌فرض گزارش‌ها</Label>
+            <select
+              id="reports-default-range"
+              value={settings.reports.defaultRange}
+              disabled={!canManage}
+              onChange={(event) => patchReports({ defaultRange: event.target.value as PlatformSettings["reports"]["defaultRange"] })}
+              className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-[13px] outline-none focus:border-brand-teal"
+            >
+              <option value="7d">۷ روز اخیر</option>
+              <option value="30d">۳۰ روز اخیر</option>
+              <option value="90d">۹۰ روز اخیر</option>
+              <option value="all">همه دوره</option>
+            </select>
+          </div>
+        </div>
       </SettingsCard>
       <SearchInfraCard disabled={!canManage} onChanged={() => void fetchAdminSettings().then((data) => setSettings(data.settings))} />
 

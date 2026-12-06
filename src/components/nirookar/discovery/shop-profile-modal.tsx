@@ -13,6 +13,7 @@ import {
 import { toPersianDigits } from "@shared/installer-catalog";
 import { StartChatButton } from "@/components/nirookar/chat/chat-conversation";
 import { ProductCard } from "@/components/nirookar/market/product-card";
+import { RatingsPanel } from "@/components/nirookar/ratings/ratings-display";
 import { cn } from "@/lib/utils";
 import { fetchShopProducts, type ShopProductsData } from "@/services/market-api";
 import type { ShopPublicProfile, ShopPublicProfileResponse } from "@/types/search";
@@ -276,6 +277,8 @@ export function ShopProfileModal({ shopId, onClose, onOpenShop }: ShopProfileMod
                 </p>
                 <StartChatButton peerRole="SHOP" peerId={profile.userId ?? profile.id} peerName={profile.name} />
               </section>
+              {/* بیلد 025 — امتیاز چندمعیاره فروشگاه */}
+              <RatingsPanel targetType="SHOP" targetId={profile.userId ?? profile.id} compact={false} />
             </div>
           </>
         ) : null}

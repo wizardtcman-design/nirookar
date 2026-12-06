@@ -43,6 +43,8 @@ import { PromoBanner } from "@/components/nirookar/showcase/promo-banner";
 import { CustomerOrdersTab } from "@/components/nirookar/orders/customer-orders-tab";
 import { OrderWizardModal, type OrderWizardPreset } from "@/components/nirookar/orders/order-wizard-modal";
 import { ChatThreadsTab } from "@/components/nirookar/chat/chat-threads-tab";
+import { PostCompletionActions } from "@/components/nirookar/ratings/post-completion-actions";
+import { ComplaintsSection } from "@/components/nirookar/complaints/complaints-ui";
 import { CustomerWalletTab } from "@/components/nirookar/wallet/customer-wallet-tab";
 import { formatJalaliDateTime } from "@/components/nirookar/orders/order-bits";
 import {
@@ -666,6 +668,8 @@ export function CustomerPanelView() {
       {/* ── تب ۴: پروفایل من ── */}
       {activeTab === "profile" ? (
         <section aria-label="پروفایل من" className="space-y-4">
+          {/* بیلد 025 — پشتیبانی و شکایات */}
+          <ComplaintsSection />
           {/* بیلد 023 — کارت معرفی فروشگاه از کوکی nr_ref (بخش ۴.۵؛ بدون کوکی رندر نمی‌شود) */}
           {!loading && !loadError ? <ReferralAttributionCard /> : null}
           {loading ? (
@@ -1246,6 +1250,16 @@ function ProductOrderDetailDialog({
                   </button>
                 ) : null}
               </div>
+            ) : null}
+
+            {/* امتیاز و شکایت پس از تکمیل — بیلد 025 */}
+            {data.order.status === "COMPLETED" && data.order.escrowStatus === "RELEASED" ? (
+              <PostCompletionActions
+                orderId={data.order.id}
+                orderNumber={data.order.orderNumber}
+                orderType="PRODUCT"
+                onChanged={() => void loadDetail(data.order.id)}
+              />
             ) : null}
             <p className="text-[10.5px] leading-5 text-slate-400">
               مهلت مرجوعی این سفارش: {toPersianDigits(data.actions.returnWindowHours)} ساعت پس از تحویل.

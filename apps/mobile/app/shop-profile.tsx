@@ -10,6 +10,7 @@ import { ShopProductsSection } from "../src/market-product";
 import { COLORS, RADII, SPACING } from "../src/theme";
 import { apiGet, connectionErrorMessage } from "../src/lib/api-client";
 import { toPersianDigits } from "@shared/installer-catalog";
+import { RatingsPanelMobile } from "../src/ratings-complaints";
 import { getShopCategory } from "@shared/shop-categories";
 import { getTradeLabel } from "@shared/trades";
 
@@ -192,6 +193,9 @@ export default function ShopProfileScreen() {
 
       {/* ── بیلد ۰۲۲ — محصولات فروشگاه: ویترین واقعی GET /api/shops/{id}/products ── */}
       <ShopProductsSection shopUserId={profile.userId ?? profile.id} />
+
+      {/* ── بیلد 025 — امتیاز چندمعیاره فروشگاه ── */}
+      <RatingsPanelMobile targetType="SHOP" targetId={profile.userId ?? profile.id} />
 
       {/* بیلد ۰۲۲ — برداشتن بنر «به‌زودی» بیلد ۰۱۹؛ ویترین محصولات فعال شد */}
 

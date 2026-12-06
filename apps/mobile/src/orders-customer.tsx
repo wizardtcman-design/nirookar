@@ -5,6 +5,7 @@ import { Alert, Image, Linking, Modal, Pressable, StyleSheet, Switch, Text, View
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { toPersianDigits } from "@shared/installer-catalog";
+import { PostCompletionActionsMobile } from "./ratings-complaints";
 import { formatJalaliDate } from "@shared/membership";
 import { PRODUCT_ORDER_STATUS_FA } from "@shared/shop-products";
 import {
@@ -1356,6 +1357,16 @@ function CustomerOrderDetail({
             </View>
           ) : null}
 
+          {/* ── بیلد 025 — امتیاز و شکایت پس از تکمیل (همگام با وب) ── */}
+          {order.status === "COMPLETED" && (order.escrowStatus ?? "NONE") === "RELEASED" ? (
+            <PostCompletionActionsMobile
+              orderId={order.id}
+              orderNumber={order.orderNumber}
+              orderType="SERVICE"
+              onChanged={() => void load()}
+            />
+          ) : null}
+
           {/* ── بیلد 017 — گواهی گارانتی نصب ── */}
           {escrow?.warranty ? (
             <View style={styles.warrantyCard}>
@@ -1524,6 +1535,16 @@ function CustomerOrderDetail({
                 لغو سفارش تا پیش از شروع کار ممکن است. در سفارش‌های دارای پرداخت امانی، پیش از لغو، پیش‌نمایش شفاف تسویه مبلغ نشان داده می‌شود.
               </Text>
             </View>
+          ) : null}
+
+          {/* ── بیلد 025 — امتیاز و شکایت پس از تکمیل (همگام با وب) ── */}
+          {order.status === "COMPLETED" && (order.escrowStatus ?? "NONE") === "RELEASED" ? (
+            <PostCompletionActionsMobile
+              orderId={order.id}
+              orderNumber={order.orderNumber}
+              orderType="PRODUCT"
+              onChanged={() => void load()}
+            />
           ) : null}
         </View>
       ) : null}

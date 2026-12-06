@@ -29,6 +29,7 @@ const InventorySection = lazy(() =>
 import { apiGet, apiPatch, apiPost, apiDelete, connectionErrorMessage } from "./lib/api-client";
 import { compressImageTo200KB } from "./image-compressor";
 import { toPersianDigits } from "@shared/installer-catalog";
+import { PanelRatingsSectionMobile, ComplaintsSectionMobile } from "./ratings-complaints";
 import { getTradeLabel } from "@shared/trades";
 import {
   DISCOUNT_TYPE_FA,
@@ -379,7 +380,13 @@ export function ShopDashboard({
       {/* بیلد 023 — لینک معرف فروشگاه + آمار و QR */}
       {activeTab === "referral" ? <ReferralTab /> : null}
       {activeTab === "profile" ? (
-        <ProfileTab user={user} section={profileSection} onSectionChange={setProfileSection} />
+        <View style={{ gap: SPACING.md }}>
+          <ProfileTab user={user} section={profileSection} onSectionChange={setProfileSection} />
+          {/* بیلد 025 — بخش امتیازها (پاسخ‌دادن + روند) — بخشی از پروفایل */}
+          {user?.id ? <PanelRatingsSectionMobile role="shop" userId={user.id} /> : null}
+          {/* بیلد 025 — پشتیبانی و شکایات */}
+          <ComplaintsSectionMobile />
+        </View>
       ) : null}
     </>
   );

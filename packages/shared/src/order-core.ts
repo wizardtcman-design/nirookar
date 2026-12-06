@@ -616,6 +616,11 @@ export const WALLET_LEDGER_KINDS = [
   "ESCROW_REFUND",
   "BNPL_CREDIT_ISSUED",
   "BNPL_REPAYMENT",
+  // ── بیلد 025 — اقدام مالی شکایت ──
+  "COMPLAINT_REFUND",
+  "COMPLAINT_PARTIAL_REFUND",
+  "COMPLAINT_PENALTY",
+  "COMPLAINT_PENALTY_CREDIT",
 ] as const;
 export type WalletLedgerKind = (typeof WALLET_LEDGER_KINDS)[number];
 
@@ -637,6 +642,11 @@ export const WALLET_LEDGER_KIND_FA: Record<WalletLedgerKind, string> = {
   ESCROW_REFUND: "بازگشت مبلغ امانی",
   BNPL_CREDIT_ISSUED: "اعتبار اقساطی مصوب شد",
   BNPL_REPAYMENT: "بازپرداخت اقساط",
+  // ── بیلد 025 — اقدام مالی شکایت ──
+  COMPLAINT_REFUND: "برگشت کامل وجه از حل شکایت",
+  COMPLAINT_PARTIAL_REFUND: "برگشت جزئی وجه از حل شکایت",
+  COMPLAINT_PENALTY: "جریمه از حل شکایت",
+  COMPLAINT_PENALTY_CREDIT: "واریز جریمه از حل شکایت",
 };
 
 /** جهت ردیف دفتر — بیلد 023 */
@@ -654,6 +664,10 @@ export const WALLET_LEDGER_CREDIT_KINDS: readonly WalletLedgerKind[] = [
   "ESCROW_REFUND",
   "BNPL_CREDIT_ISSUED",
   "BNPL_REPAYMENT",
+  // ── بیلد 025 — اقلام واریزی شکایت ──
+  "COMPLAINT_REFUND",
+  "COMPLAINT_PARTIAL_REFUND",
+  "COMPLAINT_PENALTY_CREDIT",
 ];
 
 /** نقش‌های کیف پول یکپارچه — بیلد 023 */
@@ -701,6 +715,15 @@ export const NOTIFICATION_TYPES = [
   "REFERRAL_EARNING_ADDED",
   "PAYMENT_FAILED",
   "PAYMENT_SUCCESS",
+  // ── بیلد 025 — امتیازدهی و شکایات ──
+  "RATING_REMINDER",
+  "RATING_RECEIVED",
+  "RATING_REPLIED",
+  "COMPLAINT_OPENED",
+  "COMPLAINT_MESSAGE_ADDED",
+  "COMPLAINT_STATUS_CHANGED",
+  "COMPLAINT_RESOLVED",
+  "COMPLAINT_SLA_BREACHED",
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -737,6 +760,15 @@ export const NOTIFICATION_TYPE_FA: Record<NotificationType, { emoji: string; tit
   REFERRAL_EARNING_ADDED: { emoji: "🎁", title: "درآمد جدید از معرفی" },
   PAYMENT_FAILED: { emoji: "⚠️", title: "پرداخت ناموفق بود" },
   PAYMENT_SUCCESS: { emoji: "🎉", title: "پرداخت موفق" },
+  // ── بیلد 025 — امتیازدهی و شکایات ──
+  RATING_REMINDER: { emoji: "⭐", title: "یادآوری ثبت امتیاز" },
+  RATING_RECEIVED: { emoji: "⭐", title: "امتیاز جدید دریافت کردید" },
+  RATING_REPLIED: { emoji: "💬", title: "پاسخ به امتیاز شما ثبت شد" },
+  COMPLAINT_OPENED: { emoji: "⚠️", title: "شکایت جدید ثبت شد" },
+  COMPLAINT_MESSAGE_ADDED: { emoji: "💬", title: "پیام جدید در پرونده شکایت" },
+  COMPLAINT_STATUS_CHANGED: { emoji: "🔄", title: "وضعیت پرونده شکایت تغییر کرد" },
+  COMPLAINT_RESOLVED: { emoji: "✅", title: "پرونده شکایت حل شد" },
+  COMPLAINT_SLA_BREACHED: { emoji: "🚨", title: "عبور از مهلت رسیدگی شکایت" },
 };
 
 /**

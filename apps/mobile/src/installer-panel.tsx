@@ -20,6 +20,7 @@ import {
   MAX_SECONDARY_TRADES,
 } from "@shared/trades";
 import { toPersianDigits } from "@shared/installer-catalog";
+import { PanelRatingsSectionMobile, ComplaintsSectionMobile } from "./ratings-complaints";
 import { TRUST_SCORE_FA, type TrustScoreKey } from "@shared/rating";
 
 /**
@@ -76,7 +77,15 @@ export function InstallerDashboard({ user, docStatus, documentsCard, initialTab,
         accentColor={COLORS.tealDark}
       />
 
-      {activeTab === "profile" ? <ProfileTab user={user} docStatus={docStatus} documentsCard={documentsCard} /> : null}
+      {activeTab === "profile" ? (
+        <View style={{ gap: SPACING.md }}>
+          <ProfileTab user={user} docStatus={docStatus} documentsCard={documentsCard} />
+          {/* بیلد 025 — بخش امتیازها (پاسخ‌دادن + روند) — بخشی از پروفایل */}
+          {user?.id ? <PanelRatingsSectionMobile role="installer" userId={user.id} /> : null}
+          {/* بیلد 025 — پشتیبانی و شکایات */}
+          <ComplaintsSectionMobile />
+        </View>
+      ) : null}
       {activeTab === "portfolio" ? <PortfolioTab /> : null}
       {activeTab === "shop" ? <ShopTab /> : null}
       {activeTab === "calendar" ? <AvailabilityCalendarTab /> : null}

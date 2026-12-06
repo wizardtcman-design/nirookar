@@ -1,351 +1,379 @@
 "use client";
 
-import { CalendarCheck2, CalendarX2, FileText, Loader2, Mailbox, RefreshCw, Timer, Zap } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { Download, Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
+import { REPORT_CATEGORY_FA, REPORT_CATEGORIES, REPORT_RANGE_FA, REPORT_RANGES, type ReportCategory, type ReportRange } from "@shared/report-core";
 import { toPersianDigits } from "@shared/installer-catalog";
-import { getTradeLabel } from "@shared/trades";
-import { formatToman } from "@/components/nirookar/orders/order-bits";
 
-import { DemoBadge, LiveBadge, SectionBanner } from "@/components/admin/parts";
-import {
-  fetchAdminAvailabilityOverview,
-  fetchAdminInstallerCalendar,
-  fetchBuild016Reports,
-  type AdminAvailabilityOverview,
-  type AdminBuild016Reports,
-  type AdminInstallerCalendar,
-} from "@/services/admin-api";
-import {
-  AVAILABILITY_SLOT_STATUS_BADGE_CLASS,
-  AVAILABILITY_SLOT_STATUS_FA,
-  slotDateJalaliFA,
-  slotDateWeekdayFA,
-  type AvailabilitySlotStatus,
-} from "@shared/order-core";
+import { Button } from "@/components/ui/button";
+import { LiveBadge, SectionBanner } from "@/components/admin/parts";
 import { cn } from "@/lib/utils";
 
 /**
- * گزارش‌ها — بیلد 016: همه اعداد زنده از دیتابیس (هیچ گزارش نمایشی جعلی).
- *
- *  ۱) تعداد پیشنهادهای ارسالی در ۲۴ ساعت + پذیرفته‌شده‌ها؛
- *  ۲) میانگین قیمت پیشنهادی برای هر شغل؛
- *  ۳) تعداد سفارش‌های آزادشده از اولویت فروشگاه (کل و ۲۴ ساعت)؛
- *  ۴) آمار تقویم ظرفیت: «X نصاب فعال این هفته شیفت دارند، Y بدون شیفت هستند» +
- *     مشاهده تقویم هر نصاب (view only).
+ * گزارش‌ها — بیلد 025: هفت زبانه با بازه انتخابی، کارت‌های KPI، نمودار
+ * سبک SVG/CSS (بدون کتابخانه)، جدول قابل مرتب‌سازی و خروجی CSV فارسی با BOM.
+ * همه اعداد زنده از endpointهای /api/admin/reports/* (هیچ گزارش نمایشی جعلی).
+ * گزارش‌های سنگین (نصاب‌ها/فروشگاه‌ها) فقط با انتخاب زبانه lazy-load می‌شوند.
  */
 
-export function ReportsSection() {
-  const [reports, setReports] = useState<AdminBuild016Reports | null>(null);
-  const [overview, setOverview] = useState<AdminAvailabilityOverview | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+interface KpiItem {
+  labelFa: string;
+  value: number | string;
+  format: "number" | "toman" | "percent";
+}
 
-  /* مشاهده تقویم نصاب */
-  const [calendar, setCalendar] = useState<AdminInstallerCalendar | null>(null);
-  const [calendarLoading, setCalendarLoading] = useState(false);
+function formatKpiValue(kpi: KpiItem): string {
+  if (typeof kpi.value === "string") return kpi.value;
+  if (kpi.format === "percent") return `${kpi.value.toLocaleString("fa-IR")}٪`;
+  if (kpi.format === "toman") return `${kpi.value.toLocaleString("fa-IR")} تومان`;
+  return kpi.value.toLocaleString("fa-IR");
+}
+
+/** نمودار میله‌ای سبک CSS — بدون کتابخانه */
+function SimpleBarChart({ data, valueFormatter }: { data: Array<{ label: string; value: number }>; valueFormatter?: (value: number) => string }) {
+  const max = Math.max(1, ...data.map((d) => d.value));
+  if (data.length === 0) {
+    return <p className="rounded-xl bg-slate-50 p-4 text-center text-[11px] text-slate-400">داده‌ای برای نمایش وجود ندارد.</p>;
+  }
+  return (
+    <div className="space-y-1.5" role="img" aria-label="نمودار میله‌ای گزارش">
+      {data.map((item) => (
+        <div key={item.label} className="flex items-center gap-2 text-[10px]">
+          <span className="w-28 shrink-0 truncate text-slate-500" dir="auto">
+            {item.label}
+          </span>
+          <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+            <div className="h-full rounded-full bg-brand-teal" style={{ width: `${(item.value / max) * 100}%` }} />
+          </div>
+          <span className="w-16 text-left text-slate-500" dir="ltr">
+            {valueFormatter ? valueFormatter(item.value) : item.value.toLocaleString("fa-IR")}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function ReportsSection() {
+  const [tab, setTab] = useState<ReportCategory>("summary");
+  const [range, setRange] = useState<ReportRange>("30d");
+  const [loading, setLoading] = useState(true);
+  const [raw, setRaw] = useState<Record<string, unknown> | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
-    setError(null);
     try {
-      const [reportsResult, overviewResult] = await Promise.all([
-        fetchBuild016Reports(),
-        fetchAdminAvailabilityOverview(),
-      ]);
-      setReports(reportsResult);
-      setOverview(overviewResult);
-    } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "خطا در دریافت گزارش‌ها");
+      const response = await fetch(`/api/admin/reports/${tab}?range=${range}`, { credentials: "same-origin" });
+      const data = (await response.json()) as Record<string, unknown> & { ok?: boolean; error?: string };
+      if (!response.ok || data.ok === false) {
+        throw new Error(typeof data.error === "string" ? data.error : "خطا در دریافت گزارش");
+      }
+      setRaw(data);
+    } catch (error) {
+      setRaw(null);
+      toast.error(error instanceof Error ? error.message : "خطا در دریافت گزارش");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [tab, range]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  async function openCalendar(installerUserId: string) {
-    setCalendarLoading(true);
-    setCalendar(null);
-    try {
-      setCalendar(await fetchAdminInstallerCalendar(installerUserId));
-    } catch (loadError) {
-      toast.error(loadError instanceof Error ? loadError.message : "خطا در دریافت تقویم نصاب");
-    } finally {
-      setCalendarLoading(false);
-    }
+  function downloadCsv() {
+    window.open(`/api/admin/reports/${tab}?range=${range}&format=csv`, "_blank");
   }
 
-  if (loading) {
-    return (
-      <div aria-busy="true" aria-label="در حال بارگذاری گزارش‌ها" className="flex h-52 items-center justify-center rounded-2xl border border-slate-200/80 bg-white">
-        <Loader2 className="size-6 animate-spin text-brand-teal" aria-hidden="true" />
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div role="alert" className="flex flex-col items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-5">
-        <p className="text-sm font-bold text-rose-800">{error}</p>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="flex min-h-[44px] items-center gap-2 rounded-xl border border-rose-300 bg-white px-4 text-[12.5px] font-extrabold text-rose-700 hover:bg-rose-100"
-        >
-          <RefreshCw className="size-4" aria-hidden="true" />
-          تلاش دوباره
-        </button>
-      </div>
-    );
-  }
-
-  const reportsData = reports?.reports;
-  const stats = overview?.stats;
+  const kpis = (raw?.kpis as KpiItem[] | undefined) ?? null;
+  const emptyNotice = typeof raw?.emptyNotice === "string" ? raw.emptyNotice : null;
 
   return (
-    <div className="space-y-5">
-      <SectionBanner live extra="همه گزارش‌های این بخش زنده از دیتابیس خوانده می‌شوند — هیچ عدد نمایشی جعلی وجود ندارد." />
+    <div className="space-y-4">
+      <SectionBanner extra="هفت گزارش جامع با بازه انتخابی و خروجی CSV فارسی (UTF-8 BOM) — همه اعداد زنده از دیتابیس؛ محدودیت سطر از تنظیمات." />
 
-      {/* ── گزارش پیشنهادهای قیمت — بیلد 016 ── */}
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="flex items-center gap-2 text-sm font-extrabold text-brand-navy">
-            <Mailbox className="size-4 text-brand-teal" aria-hidden="true" />
-            پیشنهادهای قیمت (بازدید تصویری)
-          </h2>
-          <LiveBadge />
-        </div>
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4">
-            <p className="text-xl font-black text-brand-navy">{toPersianDigits(reportsData?.proposalsLast24h ?? 0)}</p>
-            <p className="mt-1 text-[11px] leading-5 text-slate-500">پیشنهاد ارسالی در ۲۴ ساعت گذشته</p>
-          </div>
-          <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/60 p-4">
-            <p className="text-xl font-black text-brand-navy">{toPersianDigits(reportsData?.acceptedProposalsLast24h ?? 0)}</p>
-            <p className="mt-1 text-[11px] leading-5 text-slate-500">پیشنهاد پذیرفته‌شده در ۲۴ ساعت</p>
-          </div>
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4">
-            <p className="text-xl font-black text-brand-navy">{toPersianDigits(reportsData?.ordersTotal ?? 0)}</p>
-            <p className="mt-1 text-[11px] leading-5 text-slate-500">کل سفارش‌های پلتفرم</p>
-          </div>
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4">
-            <p className="text-xl font-black text-brand-navy">
-              {reportsData ? new Intl.DateTimeFormat("fa-IR", { dateStyle: "short", timeStyle: "short" }).format(new Date(reportsData.generatedAt)) : "—"}
-            </p>
-            <p className="mt-1 text-[11px] leading-5 text-slate-500">زمان تولید گزارش</p>
-          </div>
-        </div>
+      {/* زبانه‌ها */}
+      <div role="tablist" aria-label="دسته گزارش" className="flex flex-wrap gap-1.5">
+        {REPORT_CATEGORIES.map((category) => (
+          <button
+            key={category}
+            type="button"
+            role="tab"
+            aria-selected={tab === category}
+            onClick={() => setTab(category)}
+            className={cn(
+              "rounded-xl px-3 py-1.5 text-[11.5px] font-bold transition-colors",
+              tab === category ? "bg-brand-teal text-white" : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50",
+            )}
+          >
+            {REPORT_CATEGORY_FA[category]}
+          </button>
+        ))}
+      </div>
 
-        {/* میانگین قیمت پیشنهادی هر شغل */}
-        <h3 className="mt-5 text-[12.5px] font-black text-brand-navy">میانگین قیمت پیشنهادی برای هر شغل (۲۴ ساعت اخیر)</h3>
-        {!reportsData || reportsData.averageProposalByTrade.length === 0 ? (
-          <p className="mt-2 rounded-xl bg-slate-50 p-3.5 text-[12px] text-slate-500">
-            در ۲۴ ساعت گذشته پیشنهاد قیمتی ثبت نشده است — با اولین پیشنهاد، میانگین هر شغل اینجا زنده محاسبه می‌شود.
-          </p>
-        ) : (
-          <ul className="mt-2 divide-y divide-slate-100 rounded-xl border border-slate-200/80">
-            {reportsData.averageProposalByTrade.map((row) => (
-              <li key={row.tradeCode} className="flex items-center justify-between gap-3 p-3.5">
-                <span className="text-[13px] font-extrabold text-brand-navy">{getTradeLabel(row.tradeCode)}</span>
-                <span className="text-[12.5px] font-bold text-brand-teal-dark">
-                  میانگین {formatToman(row.averageAmount)} — {toPersianDigits(row.count)} پیشنهاد
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {/* بازه + اکشن‌ها */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {REPORT_RANGES.map((option) => (
+            <button
+              key={option}
+              type="button"
+              onClick={() => setRange(option)}
+              aria-pressed={range === option}
+              className={cn(
+                "rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors",
+                range === option ? "bg-brand-navy text-white" : "border border-slate-200 bg-white text-slate-500 hover:bg-slate-50",
+              )}
+            >
+              {REPORT_RANGE_FA[option]}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] text-slate-400">
+            <LiveBadge />
+          </span>
+          <Button variant="outline" size="sm" onClick={() => void load()}>
+            <RefreshCw className="size-3.5" aria-hidden="true" />
+            به‌روزرسانی
+          </Button>
+          <Button variant="outline" size="sm" onClick={downloadCsv}>
+            <Download className="size-3.5" aria-hidden="true" />
+            خروجی CSV
+          </Button>
+        </div>
+      </div>
 
-      {/* ── گزارش فاکتورهای متمم — بیلد 017 ── */}
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="flex items-center gap-2 text-sm font-extrabold text-brand-navy">
-            <FileText className="size-4 text-brand-teal" aria-hidden="true" />
-            فاکتورهای متمم (بیلد 017)
-          </h2>
-          <LiveBadge />
+      {loading ? (
+        <div aria-busy="true" className="flex h-40 items-center justify-center rounded-2xl border border-slate-200/80 bg-white">
+          <Loader2 className="size-6 animate-spin text-brand-teal" aria-hidden="true" />
         </div>
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-xl border border-teal-200/80 bg-teal-50/60 p-4">
-            <p className="text-xl font-black text-brand-navy">{toPersianDigits(reportsData?.supplementaryReports?.totalIssued ?? 0)}</p>
-            <p className="mt-1 text-[11px] leading-5 text-slate-500">تعداد فاکتورهای متمم صادرشده</p>
-          </div>
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4">
-            <p className="text-xl font-black text-brand-navy">{formatToman(reportsData?.supplementaryReports?.averageAmount ?? 0)}</p>
-            <p className="mt-1 text-[11px] leading-5 text-slate-500">میانگین مبلغ متمم</p>
-          </div>
-        </div>
-      </section>
-
-      {/* ── گزارش قانون ۲ ساعته اولویت فروشگاه — بیلد 016 ── */}
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="flex items-center gap-2 text-sm font-extrabold text-brand-navy">
-            <Timer className="size-4 text-brand-teal" aria-hidden="true" />
-            قانون ۲ ساعته اولویت فروشگاه
-          </h2>
-          <LiveBadge />
-        </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-teal-200/80 bg-teal-50/60 p-4">
-            <p className="flex items-center gap-2 text-xl font-black text-brand-navy">
-              <Timer className="size-4.5 text-teal-600" aria-hidden="true" />
-              {toPersianDigits(reportsData?.priority.activeShopPriority ?? 0)}
-            </p>
-            <p className="mt-1 text-[11px] leading-5 text-slate-500">سفارش در اولویت فروشگاه (پنجره فعال)</p>
-          </div>
-          <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/60 p-4">
-            <p className="flex items-center gap-2 text-xl font-black text-brand-navy">
-              <Zap className="size-4.5 text-emerald-600" aria-hidden="true" />
-              {toPersianDigits(reportsData?.priority.releasedLast24h ?? 0)}
-            </p>
-            <p className="mt-1 text-[11px] leading-5 text-slate-500">آزادشده در ۲۴ ساعت گذشته</p>
-          </div>
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4">
-            <p className="text-xl font-black text-brand-navy">{toPersianDigits(reportsData?.priority.releasedTotal ?? 0)}</p>
-            <p className="mt-1 text-[11px] leading-5 text-slate-500">مجموع سفارش‌های آزادشده</p>
-          </div>
-        </div>
-      </section>
-
-      {/* ── تقویم ظرفیت نصاب‌ها — بیلد 016 ── */}
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="flex items-center gap-2 text-sm font-extrabold text-brand-navy">
-            <CalendarCheck2 className="size-4 text-brand-teal" aria-hidden="true" />
-            تقویم ظرفیت نصاب‌ها (هفته جاری)
-          </h2>
-          <LiveBadge />
-        </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4">
-            <p className="text-xl font-black text-brand-navy">{toPersianDigits(stats?.activeInstallers ?? 0)}</p>
-            <p className="mt-1 text-[11px] leading-5 text-slate-500">نصاب فعال</p>
-          </div>
-          <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/60 p-4">
-            <p className="flex items-center gap-2 text-xl font-black text-brand-navy">
-              <CalendarCheck2 className="size-4.5 text-emerald-600" aria-hidden="true" />
-              {toPersianDigits(stats?.withSlotsThisWeek ?? 0)}
-            </p>
-            <p className="mt-1 text-[11px] leading-5 text-slate-500">نصاب فعال این هفته شیفت دارد</p>
-          </div>
-          <div className="rounded-xl border border-amber-200/80 bg-amber-50/60 p-4">
-            <p className="flex items-center gap-2 text-xl font-black text-brand-navy">
-              <CalendarX2 className="size-4.5 text-amber-600" aria-hidden="true" />
-              {toPersianDigits(stats?.withoutSlotsThisWeek ?? 0)}
-            </p>
-            <p className="mt-1 text-[11px] leading-5 text-slate-500">نصاب بدون شیفت این هفته</p>
-          </div>
-        </div>
-        {stats && stats.withoutSlotsNames.length > 0 ? (
-          <p className="mt-3 rounded-xl bg-amber-50 p-3 text-[11.5px] leading-6 text-amber-800">
-            نصاب‌های بدون شیفت: {stats.withoutSlotsNames.join("، ")}
-          </p>
-        ) : null}
-
-        {/* مشاهده تقویم نصاب — view only */}
-        <div className="mt-4 rounded-xl border border-slate-200 p-4">
-          <p className="text-[12.5px] font-extrabold text-slate-600">مشاهده تقویم یک نصاب (فقط خواندنی)</p>
-          <CalendarLoader loading={calendarLoading} calendar={calendar} onOpen={openCalendar} />
-        </div>
-      </section>
-
-      <p className="flex items-center gap-1.5 text-[11px] text-slate-400">
-        <DemoBadge label="Append-Only" />
-        رویدادهای قانون ۲ ساعته و پیشنهادها در تایم‌لاین سفارش (OrderEvent) برای همیشه ثبت می‌مانند.
-      </p>
+      ) : (
+        <ReportBody tab={tab} raw={raw} emptyNotice={emptyNotice} />
+      )}
     </div>
   );
 }
 
-/** انتخاب نصاب و نمایش تقویم او — بدون داده تماسی */
-function CalendarLoader({
-  loading,
-  calendar,
-  onOpen,
-}: {
-  loading: boolean;
-  calendar: AdminInstallerCalendar | null;
-  onOpen: (installerUserId: string) => void;
-}) {
-  const [installerId, setInstallerId] = useState("");
+/* ─────────── بدنه گزارش بر اساس زبانه ─────────── */
 
-  /* لیست نصاب‌های فعال — از آمار کلی نمی‌آید؛ از مسیر ادمین نصاب‌ها */
-  const [installers, setInstallers] = useState<{ id: string; name: string }[]>([]);
+function ReportBody({ tab, raw, emptyNotice }: { tab: ReportCategory; raw: Record<string, unknown> | null; emptyNotice: string | null }) {
+  if (!raw) {
+    return <p className="rounded-2xl border border-slate-200/80 bg-white p-6 text-center text-xs text-slate-500">گزارش دریافت نشد — دوباره تلاش کنید.</p>;
+  }
 
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/admin/installers", { credentials: "same-origin" })
-      .then((response) => response.json())
-      .then((data: { ok?: boolean; installers?: { userId: string; fullName: string; status: string }[] }) => {
-        if (cancelled) return;
-        const rows = (data.installers ?? [])
-          .map((row) => ({ id: row.userId, name: row.fullName }))
-          .filter((row) => row.id && row.name);
-        setInstallers(rows);
-      })
-      .catch(() => setInstallers([]));
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  return (
-    <div className="mt-3 space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <select
-          value={installerId}
-          onChange={(event) => setInstallerId(event.target.value)}
-          aria-label="انتخاب نصاب برای مشاهده تقویم"
-          className="h-10 w-full max-w-xs rounded-xl border border-slate-200 bg-white px-2.5 text-[12.5px] outline-none focus:border-brand-teal"
-        >
-          <option value="">— نصاب را انتخاب کنید —</option>
-          {installers.map((installer) => (
-            <option key={installer.id} value={installer.id}>{installer.name}</option>
+  /* ۱ — خلاصه کلیدی: کارت‌های KPI */
+  const kpis = raw.kpis as KpiItem[] | undefined;
+  if (tab === "summary" && kpis) {
+    return (
+      <div className="space-y-3">
+        {emptyNotice ? <p className="rounded-xl bg-slate-50 p-3 text-center text-[11px] text-slate-500">{emptyNotice}</p> : null}
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {kpis.map((kpi) => (
+            <div key={kpi.labelFa} className="rounded-2xl border border-slate-200/80 bg-white p-4 text-center shadow-sm">
+              <p className="text-[10.5px] text-slate-500">{kpi.labelFa}</p>
+              <p className="mt-1 text-lg font-black text-brand-navy">{formatKpiValue(kpi)}</p>
+            </div>
           ))}
-        </select>
-        <button
-          type="button"
-          disabled={!installerId || loading}
-          onClick={() => onOpen(installerId)}
-          className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-brand-teal/40 bg-brand-teal-light/60 px-4 text-[12px] font-extrabold text-brand-teal-dark hover:bg-brand-teal-light disabled:opacity-50"
-        >
-          نمایش تقویم
-        </button>
+        </div>
       </div>
+    );
+  }
 
-      {loading ? <Loader2 className="size-5 animate-spin text-brand-teal" aria-hidden="true" /> : null}
+  /* ۲ — سفارش‌ها: نمودار وضعیت/نوع/روش + روند روزانه */
+  if (tab === "orders") {
+    const byStatus = (raw.byStatus as Record<string, number> | undefined) ?? {};
+    const byType = (raw.byType as Record<string, number> | undefined) ?? {};
+    const byPricing = (raw.byPricing as Record<string, number> | undefined) ?? {};
+    const trend = (raw.trend as Array<{ day: string; count: number }> | undefined) ?? [];
+    return (
+      <div className="grid gap-3 lg:grid-cols-3">
+        <ChartCard title="بر اساس وضعیت" data={Object.entries(byStatus)} />
+        <ChartCard title="بر اساس نوع" data={Object.entries(byType)} />
+        <ChartCard title="بر اساس روش قیمت‌گذاری" data={Object.entries(byPricing)} />
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 lg:col-span-3">
+          <h3 className="mb-2 text-xs font-black text-brand-navy">روند روزانه</h3>
+          <SimpleBarChart data={trend.slice(-14).map((t) => ({ label: t.day, value: t.count }))} />
+        </div>
+      </div>
+    );
+  }
 
-      {calendar ? (
-        <div className="space-y-2">
-          <p className="text-[12px] font-bold text-slate-600">
-            تقویم «{calendar.installer.fullName}» — {calendar.installer.city} ({toPersianDigits(calendar.slots.length)} شیفت از امروز)
-          </p>
-          {calendar.slots.length === 0 ? (
-            <p className="rounded-xl bg-slate-50 p-3.5 text-[12px] text-slate-500">این نصاب هنوز هیچ شیفت ثبت نکرده است.</p>
+  /* ۳ — مالی: نمودار مقادیر + بدهی‌ها */
+  if (tab === "finance") {
+    const escrowByStatus = (raw.escrowByStatus as Array<{ status: string; captured: number; released: number }> | undefined) ?? [];
+    const wallets = (raw.wallets as Array<{ role: string; available: number; pending: number }> | undefined) ?? [];
+    const withdrawals = (raw.withdrawals as Array<{ status: string; count: number; amount: number }> | undefined) ?? [];
+    const debts = (raw.debts as Array<{ userId: string; role: string; availableBalance: number }> | undefined) ?? [];
+    const commissionTotal = Number(raw.commissionTotal ?? 0);
+    const referralTotal = Number(raw.referralTotal ?? 0);
+    return (
+      <div className="grid gap-3 lg:grid-cols-2">
+        <KpiCard label="کمیسیون پلتفرم" value={`${commissionTotal.toLocaleString("fa-IR")} تومان`} />
+        <KpiCard label="سهم معرف" value={`${referralTotal.toLocaleString("fa-IR")} تومان`} />
+        <ChartCard title="امانی بر اساس وضعیت" data={escrowByStatus.map((e) => [`امانی ${e.status}`, e.captured] as [string, number])} valueFormatter={(v) => `${v.toLocaleString("fa-IR")} تومان`} />
+        <ChartCard title="کیف پول‌ها (قابل برداشت)" data={wallets.map((w) => [`کیف ${w.role}`, w.available] as [string, number])} valueFormatter={(v) => `${v.toLocaleString("fa-IR")} تومان`} />
+        <ChartCard title="تسویه‌ها بر اساس وضعیت" data={withdrawals.map((w) => [`تسویه ${w.status}`, w.amount] as [string, number])} valueFormatter={(v) => `${v.toLocaleString("fa-IR")} تومان`} />
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
+          <h3 className="mb-2 text-xs font-black text-brand-navy">بدهی‌ها (کیف پول منفی)</h3>
+          {debts.length === 0 ? (
+            <p className="rounded-xl bg-slate-50 p-3 text-center text-[11px] text-slate-400">بدهی‌ای ثبت نشده است.</p>
           ) : (
-            <ul className="scrollbar-thin grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
-              {calendar.slots.map((slot) => (
-                <li key={slot.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11.5px]">
-                  <span className="font-extrabold text-brand-navy">
-                    {slotDateWeekdayFA(slot.date)} {slotDateJalaliFA(slot.date)}
-                  </span>
-                  <span className="text-slate-500" dir="ltr">
-                    {slot.startTime} تا {slot.endTime}
-                  </span>
-                  <span className={cn("rounded-full border px-2 py-0.5 text-[10px] font-extrabold", AVAILABILITY_SLOT_STATUS_BADGE_CLASS[(slot.status as AvailabilitySlotStatus) ?? "AVAILABLE"])}>
-                    {AVAILABILITY_SLOT_STATUS_FA[(slot.status as AvailabilitySlotStatus) ?? "AVAILABLE"]}
-                  </span>
+            <ul className="space-y-1 text-[11px]">
+              {debts.map((debt) => (
+                <li key={debt.userId} className="flex justify-between">
+                  <span className="text-slate-500">کیف {debt.role}</span>
+                  <span className="font-bold text-rose-600" dir="ltr">{debt.availableBalance.toLocaleString("fa-IR")} تومان</span>
                 </li>
               ))}
             </ul>
           )}
         </div>
-      ) : null}
+      </div>
+    );
+  }
+
+  /* ۴ — کاربران */
+  if (tab === "users") {
+    const byRole = (raw.byRole as Record<string, number> | undefined) ?? {};
+    const conversionRate = Number(raw.conversionRate ?? 0);
+    const active = raw.active as { dailySessions: number; weekly: boolean; monthly: boolean } | undefined;
+    return (
+      <div className="grid gap-3 lg:grid-cols-2">
+        <ChartCard title="ثبت‌نام به تفکیک نقش" data={Object.entries(byRole)} />
+        <div className="space-y-3">
+          <KpiCard label="نسبت تبدیل (نصاب+فروشگاه به مشتری)" value={`${conversionRate.toLocaleString("fa-IR")}٪`} />
+          <KpiCard label="نشست فعال ۲۴ ساعت" value={toPersianDigits(active?.dailySessions ?? 0)} />
+          <KpiCard label="فعالیت هفتگی / ماهانه" value={`${active?.weekly ? "✅" : "—"} / ${active?.monthly ? "✅" : "—"}`} />
+        </div>
+      </div>
+    );
+  }
+
+  /* ۵ و ۶ — نصاب‌ها / فروشگاه‌ها: جدول قابل مرتب‌سازی */
+  if (tab === "installers" || tab === "shops") {
+    const rows = (raw[tab] as Array<Record<string, unknown>> | undefined) ?? [];
+    return <SortableTable rows={rows} emptyNotice={emptyNotice} />;
+  }
+
+  /* ۷ — شکایات و ۸ — امتیازها */
+  if (tab === "complaints" || tab === "ratings") {
+    const byType = (raw.byType as Record<string, number> | undefined) ?? null;
+    const byStatus = (raw.byStatus as Record<string, number> | undefined) ?? null;
+    const distribution = (raw.distribution as Record<string, number> | undefined) ?? null;
+    const criteriaAverages = (raw.criteriaAverages as Record<string, number | null> | undefined) ?? null;
+    const total = Number(raw.total ?? 0);
+    return (
+      <div className="grid gap-3 lg:grid-cols-2">
+        <KpiCard label={tab === "complaints" ? "تعداد شکایت در بازه" : "تعداد امتیاز در بازه"} value={toPersianDigits(total)} />
+        {byType ? <ChartCard title="بر اساس نوع" data={Object.entries(byType)} /> : null}
+        {byStatus ? <ChartCard title="بر اساس وضعیت" data={Object.entries(byStatus)} /> : null}
+        {distribution ? <ChartCard title="توزیع ستاره‌ها" data={Object.entries(distribution).map(([star, count]) => [`${star} ستاره`, count] as [string, number])} /> : null}
+        {criteriaAverages ? <ChartCard title="میانگین معیارها" data={Object.entries(criteriaAverages).map(([code, value]) => [code, value ?? 0] as [string, number])} /> : null}
+        {raw.avgResponseHours != null ? <KpiCard label="میانگین زمان اولین پاسخ (ساعت)" value={toPersianDigits(Number(raw.avgResponseHours))} /> : null}
+        {raw.avgResolutionHours != null ? <KpiCard label="میانگین زمان حل (ساعت)" value={toPersianDigits(Number(raw.avgResolutionHours))} /> : null}
+        {raw.customerFavorRate != null ? <KpiCard label="نرخ حل به نفع مشتری" value={`${toPersianDigits(Number(raw.customerFavorRate))}٪`} /> : null}
+        {raw.average != null ? <KpiCard label="میانگین کل امتیاز" value={Number(raw.average).toLocaleString("fa-IR")} /> : null}
+        {raw.satisfactionPercent != null ? <KpiCard label="رضایت (۴+ ستاره)" value={`${toPersianDigits(Number(raw.satisfactionPercent))}٪`} /> : null}
+      </div>
+    );
+  }
+
+  return <p className="rounded-2xl border border-slate-200/80 bg-white p-6 text-center text-xs text-slate-500">این زبانه در این بازه داده‌ای ندارد.</p>;
+}
+
+function KpiCard({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-2xl border border-slate-200/80 bg-white p-4 text-center shadow-sm">
+      <p className="text-[10.5px] text-slate-500">{label}</p>
+      <p className="mt-1 text-lg font-black text-brand-navy">{value}</p>
     </div>
   );
 }
+
+function ChartCard({ title, data, valueFormatter }: { title: string; data: Array<[string, number]>; valueFormatter?: (value: number) => string }) {
+  return (
+    <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
+      <h3 className="mb-2 text-xs font-black text-brand-navy">{title}</h3>
+      <SimpleBarChart data={data.map(([label, value]) => ({ label, value }))} valueFormatter={valueFormatter} />
+    </div>
+  );
+}
+
+/** جدول قابل مرتب‌سازی — کلیک روی سرستون‌ها */
+function SortableTable({ rows, emptyNotice }: { rows: Array<Record<string, unknown>>; emptyNotice: string | null }) {
+  const [sortKey, setSortKey] = useState<string | null>(null);
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+
+  if (rows.length === 0) {
+    return <p className="rounded-2xl border border-slate-200/80 bg-white p-6 text-center text-xs text-slate-500">{emptyNotice ?? "داده‌ای در این بازه ثبت نشده است."}</p>;
+  }
+
+  const columns = Object.keys(rows[0]).filter((key) => key !== "installerId" && key !== "shopId");
+  const sorted = sortKey
+    ? [...rows].sort((a, b) => {
+        const av = a[sortKey];
+        const bv = b[sortKey];
+        if (typeof av === "number" && typeof bv === "number") return sortDir === "asc" ? av - bv : bv - av;
+        const as = String(av ?? "");
+        const bs = String(bv ?? "");
+        return sortDir === "asc" ? as.localeCompare(bs, "fa") : bs.localeCompare(as, "fa");
+      })
+    : rows;
+
+  function toggleSort(key: string) {
+    if (sortKey === key) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir("desc");
+    }
+  }
+
+  return (
+    <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white">
+      <table className="w-full text-right text-[11px]">
+        <thead className="bg-slate-50">
+          <tr>
+            {columns.map((column) => (
+              <th key={column} scope="col" className="p-2.5">
+                <button type="button" onClick={() => toggleSort(column)} className="font-black text-slate-600 hover:text-brand-teal">
+                  {COLUMN_FA[column] ?? column}
+                  {sortKey === column ? (sortDir === "asc" ? " ▲" : " ▼") : ""}
+                </button>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {sorted.map((row, index) => (
+            <tr key={String(row.installerId ?? row.shopId ?? index)} className="border-t border-slate-100">
+              {columns.map((column) => (
+                <td key={column} className="p-2.5 text-slate-600" dir={typeof row[column] === "number" ? "ltr" : undefined}>
+                  {typeof row[column] === "number" ? (row[column] as number).toLocaleString("fa-IR") : String(row[column] ?? "—")}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const COLUMN_FA: Record<string, string> = {
+  name: "نام",
+  orders: "سفارش‌ها",
+  completed: "تکمیل‌شده",
+  complaints: "شکایات",
+  avgRating: "میانگین امتیاز",
+  ratingCount: "تعداد امتیاز",
+  products: "محصولات",
+  completedSales: "فروش تکمیل‌شده",
+  revenue: "درآمد",
+  discounts: "تخفیف‌ها",
+  returns: "مرجوعی‌ها",
+  lowStock: "موجودی کم",
+};

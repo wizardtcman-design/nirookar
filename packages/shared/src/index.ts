@@ -33,3 +33,5 @@ export * from "./shop-products";
 export * from "./discount-engine";
 export * from "./wallet-core";
 export * from "./inventory-core";
+export * from "./complaint-core";
+export * from "./report-core";

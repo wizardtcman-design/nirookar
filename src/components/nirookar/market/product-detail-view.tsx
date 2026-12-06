@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { toPersianDigits } from "@shared/installer-catalog";
 
 import { StartChatButton } from "@/components/nirookar/chat/chat-conversation";
+import { RatingsPanel } from "@/components/nirookar/ratings/ratings-display";
 import { ShopProfileModal } from "@/components/nirookar/discovery/shop-profile-modal";
 import { ProductCard } from "@/components/nirookar/market/product-card";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -413,6 +414,9 @@ export function ProductDetailView({ productId: productIdProp, shopUserId: shopUs
           <StartChatButton peerRole="SHOP" peerId={shop.id} peerName={shop.name} />
         </div>
       </section>
+
+      {/* ── امتیاز چندمعیاره محصول — بیلد 025 ── */}
+      <RatingsPanel targetType="PRODUCT" targetId={product.id} compact={false} />
 
       {/* ── محصولات مشابه ── */}
       {similar.length > 0 ? (

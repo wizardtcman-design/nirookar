@@ -9,6 +9,7 @@ import type { PlatformSettings } from "@shared/platform-settings";
 import { appendOrderEvent } from "./orders";
 import { writeAudit } from "./audit";
 import { loadPlatformSettings } from "./installer-view";
+import { OPEN_COMPLAINT_STATUSES } from "./complaints";
 import { creditAvailable, dropPendingBalance, releasePendingToAvailable } from "./wallet";
 
 /**
@@ -435,8 +436,12 @@ async function runAutoApprovalCheck(orderId: string): Promise<void> {
   if (order.customerApprovedAt || order.autoApprovedAt) return;
   if (Date.now() <= order.customerApprovalDeadline.getTime()) return;
 
-  const openObjection = await db.objection.findFirst({ where: { orderId: order.id, status: "OPEN" }, select: { id: true } });
-  if (openObjection) return; // تایمر با اعتراض متوقف می‌شود — داوری بیلد 020
+  /* بیلد 020 — تایمر با اعتراض متوقف می‌شود؛ بیلد 025 — همه وضعیت‌های باز شکایت */
+  const openObjection = await db.objection.findFirst({
+    where: { orderId: order.id, status: { in: [...OPEN_COMPLAINT_STATUSES] } },
+    select: { id: true },
+  });
+  if (openObjection) return; /* بیلد 025 — شکایت باز سفارش را از تکمیل خودکار متوقف می‌کند */
 
   const captured = await db.paymentIntent.findFirst({
     where: { orderId: order.id, status: "CAPTURED" },
@@ -516,9 +521,14 @@ export async function approveByCustomer(
   if (!captured) {
     return { ok: false, error: "پرداخت شما معتبر نیست." };
   }
-  const openObjection = await db.objection.findFirst({ where: { orderId: order.id, status: "OPEN" }, select: { id: true } });
-  if (openObjection) {
-    return { ok: false, error: "اعتراض باز روی این سفارش وجود دارد — تا داوری ادمین امکان تأیید نیست." };
+  /* بیلد 020 — اعتراض باز تأیید را می‌بندد؛ بیلد 025 — قفل امانی طبق تنظیمات freezeEscrowOnOpen */
+  const complaintSettingsForApprove = await loadPlatformSettings();
+  const openObjectionForApprove = await db.objection.findFirst({
+    where: { orderId: order.id, status: { in: [...OPEN_COMPLAINT_STATUSES] } },
+    select: { id: true },
+  });
+  if (openObjectionForApprove && complaintSettingsForApprove.complaints.freezeEscrowOnOpen) {
+    return { ok: false, error: "پرونده شکایت باز روی این سفارش وجود دارد — تا حل داوری امکان تأیید نیست." };
   }
 
   await approveOrderInternal(

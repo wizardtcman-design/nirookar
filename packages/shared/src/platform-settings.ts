@@ -18,6 +18,8 @@
  */
 
 import { TRADES_REGISTRY } from "./trades";
+import type { ComplaintPriority } from "./complaint-core";
+import type { ReportRange } from "./report-core";
 import type { ChatSettings } from "./censor";
 export type { ChatSettings } from "./censor";
 
@@ -543,6 +545,76 @@ export interface PlatformSettings {
   // ── بیلد 024 — انبار اختیاری فروشگاه ──
   /** انبار اختیاری فروشگاه + قوانین رزرو و هشدار */
   shopInventory: ShopInventorySettings;
+
+  // ── بیلد 025 — امتیازدهی چندمعیاره ──
+  /** پنجره‌ها، سقف نظر، وزن معیارها و حداقل تعداد برای نمایش عمومی */
+  rating: RatingSettings;
+
+  // ── بیلد 025 — شکایات و داوری ──
+  /** سقف‌ها، SLA، اقدام مالی و تأیید دوم */
+  complaints: ComplaintsSettings;
+
+  // ── بیلد 025 — گزارش‌های جامع ──
+  /** سقف بازه، سقف خروجی CSV و نگه‌داری */
+  reports: ReportsSettings;
+}
+
+/** بخش امتیازدهی چندمعیاره — همه پنجره‌ها و سقف‌ها از ادمین قابل تغییر */
+export interface RatingSettings {
+  /** کلید سراسری — خاموش → دکمه امتیاز غیرفعال با پیام روشن */
+  enabled: boolean;
+  /** پنجره ثبت امتیاز از زمان تکمیل سفارش (روز) */
+  submitWindowDays: number;
+  /** پنجره ویرایش امتیاز توسط مشتری پس از ثبت (ساعت) — بعد از آن فقط ادمین */
+  editWindowHours: number;
+  /** پنجره پاسخ نصاب/فروشگاه به امتیاز (روز) — فقط یک‌بار */
+  replyWindowDays: number;
+  /** حداکثر طول نظر متنی (کاراکتر) */
+  commentMaxLength: number;
+  /** اجازه امتیاز ناشناس — نام مشتری در خروجی عمومی نمی‌آید */
+  isAnonymousAllowed: boolean;
+  /** وزن هر معیار در محاسبه نمره — کلید کد معیار؛ نرمال‌سازی خودکار */
+  criteriaWeights: Record<string, number>;
+  /** حداقل تعداد امتیاز برای نمایش عدد عمومی — کمتر از آن: «امتیاز کافی ثبت نشده» */
+  minRatingsToDisplay: number;
+  /** یادآوری یک‌بار امتیازدهی، X روز پس از تکمیل سفارش — ۰ = بدون یادآوری */
+  reminderAfterDays: number;
+}
+
+/** بخش شکایات و داوری — SLA و اقدام مالی همه از ادمین */
+export interface ComplaintsSettings {
+  /** کلید سراسری — خاموش → دکمه ثبت شکایت پنهان؛ پرونده‌های موجود حفظ می‌شوند */
+  enabled: boolean;
+  /** سقف شکایت باز هم‌زمان هر کاربر */
+  maxOpenPerUser: number;
+  /** SLA حل بر اساس اولویت (ساعت) — محاسبه lazy روی خواندن */
+  slaHours: Record<ComplaintPriority, number>;
+  /** مبالغ بالای این سقف (تومان) نیاز به تأیید دوم مدیر ارشد دارند */
+  dualApprovalAmount: number;
+  /** قفل escrow سفارش تا حل شکایت — پیش‌فرض روشن */
+  freezeEscrowOnOpen: boolean;
+  /** اجازه ثبت بدهی منفی در کیف پول طرف مقابل وقتی موجودی کافی نیست */
+  allowNegativeRecovery: boolean;
+  /** مقصد جریمه: واریز به کیف پول مشتری یا پلتفرم */
+  penaltyRecipient: "CUSTOMER" | "PLATFORM";
+  /** مدت نمایش برچسب هشدار روی پروفایل پس از جریمه (روز) */
+  penaltyVisibilityDays: number;
+  /** حداکثر تعداد پیوست برای هر پرونده */
+  attachmentMaxCount: number;
+  /** حداکثر طول هر پیام گفتگو (کاراکتر) */
+  messageMaxLength: number;
+}
+
+/** بخش گزارش‌های جامع — سقف‌ها همه از ادمین */
+export interface ReportsSettings {
+  /** سقف بازه «همه دوره» به روز — ضد کوئری بی‌کران */
+  maxRangeDays: number;
+  /** سقف سطرهای خروجی CSV */
+  maxExportRows: number;
+  /** بازه پیش‌فرض گزارش‌ها */
+  defaultRange: ReportRange;
+  /** نگه‌داری داده گزارش به روز — ۰ = نامحدود */
+  retentionDays: number;
 }
 
 /** مقادیر پیش‌فرض — فقط مقدار اولیه سیستم؛ ادمین می‌تواند همه را زنده تغییر دهد */
@@ -768,6 +840,48 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
     movementRetentionDays: 0,
     inventoryMigrationDone: false,
   },
+
+  // ── بیلد 025 — امتیازدهی چندمعیاره ──
+  rating: {
+    enabled: true,
+    submitWindowDays: 30,
+    editWindowHours: 24,
+    replyWindowDays: 14,
+    commentMaxLength: 500,
+    isAnonymousAllowed: true,
+    criteriaWeights: {
+      punctuality: 1,
+      satisfaction: 1,
+      quality: 1,
+      product_quality: 1,
+      shipping_speed: 1,
+      responsiveness: 1,
+    },
+    minRatingsToDisplay: 3,
+    reminderAfterDays: 7,
+  },
+
+  // ── بیلد 025 — شکایات و داوری ──
+  complaints: {
+    enabled: true,
+    maxOpenPerUser: 3,
+    slaHours: { LOW: 96, NORMAL: 48, HIGH: 24, URGENT: 8 },
+    dualApprovalAmount: 5_000_000,
+    freezeEscrowOnOpen: true,
+    allowNegativeRecovery: false,
+    penaltyRecipient: "CUSTOMER",
+    penaltyVisibilityDays: 90,
+    attachmentMaxCount: 5,
+    messageMaxLength: 2000,
+  },
+
+  // ── بیلد 025 — گزارش‌های جامع ──
+  reports: {
+    maxRangeDays: 365,
+    maxExportRows: 10_000,
+    defaultRange: "30d",
+    retentionDays: 90,
+  },
 };
 
 /**
@@ -956,6 +1070,23 @@ export const PLATFORM_SETTINGS_LIMITS = {
   shopInventoryLowStockAlertThrottleHours: { min: 1, max: 168 },
   shopInventoryBulkAdjustMaxItems: { min: 1, max: 2000 },
   shopInventoryMovementRetentionDays: { min: 0, max: 3650 },
+  // ── بیلد 025 — امتیازدهی / شکایات / گزارش‌ها ──
+  ratingSubmitWindowDays: { min: 1, max: 365 },
+  ratingEditWindowHours: { min: 1, max: 720 },
+  ratingReplyWindowDays: { min: 1, max: 365 },
+  ratingCommentMaxLength: { min: 0, max: 2000 },
+  ratingMinRatingsToDisplay: { min: 1, max: 100 },
+  ratingReminderAfterDays: { min: 0, max: 90 },
+  ratingCriteriaWeight: { min: 0, max: 100 },
+  complaintsMaxOpenPerUser: { min: 1, max: 50 },
+  complaintsSlaHours: { min: 1, max: 720 },
+  complaintsDualApprovalAmount: { min: 0, max: 10_000_000_000 },
+  complaintsPenaltyVisibilityDays: { min: 0, max: 3650 },
+  complaintsAttachmentMaxCount: { min: 0, max: 10 },
+  complaintsMessageMaxLength: { min: 100, max: 8000 },
+  reportsMaxRangeDays: { min: 7, max: 3650 },
+  reportsMaxExportRows: { min: 100, max: 100_000 },
+  reportsRetentionDays: { min: 0, max: 3650 },
 } as const;
 
 /** محدود کردن عدد ورودی به بازه مجاز — در پنل ادمین و سرور یکسان استفاده می‌شود */
@@ -1088,7 +1219,121 @@ export function sanitizePlatformSettings(input: Partial<PlatformSettings>): Plat
 
     // ── بیلد 024 — انبار اختیاری فروشگاه ──
     ...sanitizeBuild024Settings(input, base),
+
+    // ── بیلد 025 — امتیازدهی چندمعیاره + شکایات و داوری + گزارش‌ها ──
+    ...sanitizeBuild025Settings(input, base),
   };
+}
+
+/** پاک‌سازی تنظیمات بیلد 025 — امتیازدهی / شکایات / گزارش‌ها (صفر هاردکد) */
+function sanitizeBuild025Settings(
+  input: Partial<PlatformSettings>,
+  base: PlatformSettings,
+): Pick<PlatformSettings, "rating" | "complaints" | "reports"> {
+  const limits = PLATFORM_SETTINGS_LIMITS;
+
+  const weightsInput = (input.rating?.criteriaWeights ?? {}) as Record<string, unknown>;
+  const criteriaWeights: Record<string, number> = {};
+  for (const [code, value] of Object.entries(weightsInput)) {
+    criteriaWeights[code] = clampToRange(
+      Math.round(Number(value ?? 1) || 0),
+      limits.ratingCriteriaWeight,
+    );
+  }
+  if (Object.keys(criteriaWeights).length === 0) {
+    for (const [code, value] of Object.entries(base.rating.criteriaWeights)) {
+      criteriaWeights[code] = value;
+    }
+  }
+
+  const slaInput = (input.complaints?.slaHours ?? {}) as Partial<Record<ComplaintPriority, unknown>>;
+  const slaHours: Record<ComplaintPriority, number> = {
+    LOW: clampToRange(Math.round(Number(slaInput.LOW ?? base.complaints.slaHours.LOW)), limits.complaintsSlaHours),
+    NORMAL: clampToRange(Math.round(Number(slaInput.NORMAL ?? base.complaints.slaHours.NORMAL)), limits.complaintsSlaHours),
+    HIGH: clampToRange(Math.round(Number(slaInput.HIGH ?? base.complaints.slaHours.HIGH)), limits.complaintsSlaHours),
+    URGENT: clampToRange(Math.round(Number(slaInput.URGENT ?? base.complaints.slaHours.URGENT)), limits.complaintsSlaHours),
+  };
+
+  const defaultRangeRaw = String(input.reports?.defaultRange ?? base.reports.defaultRange);
+  const defaultRange = (["7d", "30d", "90d", "all"] as const).includes(defaultRangeRaw as ReportRange)
+    ? (defaultRangeRaw as ReportRange)
+    : base.reports.defaultRange;
+
+  const rating: RatingSettings = {
+    enabled: Boolean(input.rating?.enabled ?? base.rating.enabled),
+    submitWindowDays: clampToRange(
+      Math.round(Number(input.rating?.submitWindowDays ?? base.rating.submitWindowDays)),
+      limits.ratingSubmitWindowDays,
+    ),
+    editWindowHours: clampToRange(
+      Math.round(Number(input.rating?.editWindowHours ?? base.rating.editWindowHours)),
+      limits.ratingEditWindowHours,
+    ),
+    replyWindowDays: clampToRange(
+      Math.round(Number(input.rating?.replyWindowDays ?? base.rating.replyWindowDays)),
+      limits.ratingReplyWindowDays,
+    ),
+    commentMaxLength: clampToRange(
+      Math.round(Number(input.rating?.commentMaxLength ?? base.rating.commentMaxLength)),
+      limits.ratingCommentMaxLength,
+    ),
+    isAnonymousAllowed: Boolean(input.rating?.isAnonymousAllowed ?? base.rating.isAnonymousAllowed),
+    criteriaWeights,
+    minRatingsToDisplay: clampToRange(
+      Math.round(Number(input.rating?.minRatingsToDisplay ?? base.rating.minRatingsToDisplay)),
+      limits.ratingMinRatingsToDisplay,
+    ),
+    reminderAfterDays: clampToRange(
+      Math.round(Number(input.rating?.reminderAfterDays ?? base.rating.reminderAfterDays)),
+      limits.ratingReminderAfterDays,
+    ),
+  };
+
+  const complaints: ComplaintsSettings = {
+    enabled: Boolean(input.complaints?.enabled ?? base.complaints.enabled),
+    maxOpenPerUser: clampToRange(
+      Math.round(Number(input.complaints?.maxOpenPerUser ?? base.complaints.maxOpenPerUser)),
+      limits.complaintsMaxOpenPerUser,
+    ),
+    slaHours,
+    dualApprovalAmount: clampToRange(
+      Math.round(Number(input.complaints?.dualApprovalAmount ?? base.complaints.dualApprovalAmount)),
+      limits.complaintsDualApprovalAmount,
+    ),
+    freezeEscrowOnOpen: Boolean(input.complaints?.freezeEscrowOnOpen ?? base.complaints.freezeEscrowOnOpen),
+    allowNegativeRecovery: Boolean(input.complaints?.allowNegativeRecovery ?? base.complaints.allowNegativeRecovery),
+    penaltyRecipient: input.complaints?.penaltyRecipient === "PLATFORM" ? "PLATFORM" : "CUSTOMER",
+    penaltyVisibilityDays: clampToRange(
+      Math.round(Number(input.complaints?.penaltyVisibilityDays ?? base.complaints.penaltyVisibilityDays)),
+      limits.complaintsPenaltyVisibilityDays,
+    ),
+    attachmentMaxCount: clampToRange(
+      Math.round(Number(input.complaints?.attachmentMaxCount ?? base.complaints.attachmentMaxCount)),
+      limits.complaintsAttachmentMaxCount,
+    ),
+    messageMaxLength: clampToRange(
+      Math.round(Number(input.complaints?.messageMaxLength ?? base.complaints.messageMaxLength)),
+      limits.complaintsMessageMaxLength,
+    ),
+  };
+
+  const reports: ReportsSettings = {
+    maxRangeDays: clampToRange(
+      Math.round(Number(input.reports?.maxRangeDays ?? base.reports.maxRangeDays)),
+      limits.reportsMaxRangeDays,
+    ),
+    maxExportRows: clampToRange(
+      Math.round(Number(input.reports?.maxExportRows ?? base.reports.maxExportRows)),
+      limits.reportsMaxExportRows,
+    ),
+    defaultRange,
+    retentionDays: clampToRange(
+      Math.round(Number(input.reports?.retentionDays ?? base.reports.retentionDays)),
+      limits.reportsRetentionDays,
+    ),
+  };
+
+  return { rating, complaints, reports };
 }
 
 /** پاک‌سازی تنظیمات بیلد 024 — انبار اختیاری فروشگاه (صفر هاردکد) */

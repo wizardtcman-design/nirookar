@@ -34,6 +34,7 @@ import {
   formatJalaliDateTime,
 } from "@/components/nirookar/orders/order-bits";
 import { OrderWizardModal } from "@/components/nirookar/orders/order-wizard-modal";
+import { PostCompletionActions } from "@/components/nirookar/ratings/post-completion-actions";
 import { escrowApi } from "@/services/escrow-api";
 import { ordersApi } from "@/services/orders-api";
 import { navigateToSandboxPayment, navigateToWarranty, sandboxRedirectToHash } from "@/lib/navigation";
@@ -628,6 +629,16 @@ export function CustomerOrdersTab({ refreshSignal = 0, onOpenWizard }: CustomerO
                 onObjectionReasonChange={setObjectionReason}
                 onSubmitObjection={() => void handleObjection()}
               />
+
+              {/* ── امتیاز و شکایت پس از تکمیل — بیلد 025 ── */}
+              {detail.status === "COMPLETED" && detail.escrowStatus === "RELEASED" ? (
+                <PostCompletionActions
+                  orderId={detail.id}
+                  orderNumber={detail.orderNumber}
+                  orderType="SERVICE"
+                  onChanged={() => void load()}
+                />
+              ) : null}
 
               {/* ── گالری عکس قبل/بعد — بیلد 017 ── */}
               <PhotosGallery extras={detail.escrowExtras} />
