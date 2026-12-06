@@ -93,9 +93,9 @@ export async function ingestEvent(
   let installed = false;
 
   // همگام‌سازی DeviceInstall — با اولین رویداد هر دستگاه = نصب جدید
+  // ایدمپوتنت در برابر مسابقهٔ هم‌زمانی: create تکراری با P2002 بی‌صدا رد می‌شود
   if (deviceId) {
-    const existing = await db.deviceInstall.findUnique({ where: { deviceId } });
-    if (!existing) {
+    try {
       await db.deviceInstall.create({
         data: {
           deviceId,
@@ -107,16 +107,24 @@ export async function ingestEvent(
         },
       });
       installed = true;
-    } else {
-      await db.deviceInstall.update({
-        where: { deviceId },
-        data: {
-          lastSeenAt: new Date(),
-          appVersion,
-          appBuild,
-          ...(session?.id ? { userId: session.id } : {}),
-        },
-      });
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      if (code === "P2002") {
+        // دستگاه هم‌زمان توسط درخواست موازی ثبت شده — فقط به‌روزرسانی شود
+        await db.deviceInstall
+          .update({
+            where: { deviceId },
+            data: {
+              lastSeenAt: new Date(),
+              appVersion,
+              appBuild,
+              ...(session?.id ? { userId: session.id } : {}),
+            },
+          })
+          .catch(() => undefined);
+      } else {
+        throw error;
+      }
     }
   }
 

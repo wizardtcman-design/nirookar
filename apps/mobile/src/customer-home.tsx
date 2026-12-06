@@ -356,6 +356,10 @@ function handleAdSlideOpen(
     case "POST":
       if (slide.linkTarget) setSelectedPostId(slide.linkTarget);
       break;
+    case "INTRODUCE":
+      /* اسلاید پیشنهادی جایگاه خالی روز → صفحهٔ عمومی تبلیغات (S2، هم‌ساخت وب) */
+      router.push("/advertise");
+      break;
     case "EXTERNAL":
       /* S15 — هشدار «خروج از برنامه» پیش از باز کردن لینک بیرونی */
       import("react-native").then(({ Linking, Alert }) => {
@@ -447,11 +451,20 @@ function AdSlideshow({
             onPress={() => onOpen(slide)}
             style={({ pressed }) => [styles.bannerSlide, pressed && { opacity: 0.95 }]}
           >
-            <Image source={{ uri: slide.imageUrl }} style={styles.bannerImage} />
+            {slide.imageUrl ? (
+              <Image source={{ uri: slide.imageUrl }} style={styles.bannerImage} />
+            ) : (
+              <View style={[styles.bannerImage, styles.bannerImageFallback]} />
+            )}
             <View style={styles.bannerGradient}>
               {slide.isAd ? (
                 <View style={adStyles.adBadge}>
                   <Text style={adStyles.adBadgeText}>تبلیغ</Text>
+                </View>
+              ) : null}
+              {slide.kind === "INTRODUCE" ? (
+                <View style={adStyles.introduceBadge}>
+                  <Text style={adStyles.introduceBadgeText}>جایگاه خالی این روز</Text>
                 </View>
               ) : null}
               <Text style={styles.bannerTitle}>{slide.title}</Text>
@@ -485,6 +498,16 @@ const adStyles = StyleSheet.create({
     paddingVertical: 2,
   },
   adBadgeText: { color: "#fff", fontSize: 10, fontWeight: "800" },
+  introduceBadge: {
+    position: "absolute",
+    top: 10,
+    right: 12,
+    backgroundColor: "rgba(20, 184, 166, 0.92)",
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  introduceBadgeText: { color: "#fff", fontSize: 10, fontWeight: "800" },
 });
 
 function handleBannerOpen(
@@ -648,6 +671,7 @@ const styles = StyleSheet.create({
   bannerTrack: { borderRadius: RADII.xl, overflow: "hidden" },
   bannerSlide: { width: "100%", aspectRatio: 16 / 9 },
   bannerImage: { ...StyleSheet.absoluteFillObject, width: "100%", height: "100%" },
+  bannerImageFallback: { backgroundColor: "#134e4a" },
   bannerGradient: {
     position: "absolute",
     right: 0,

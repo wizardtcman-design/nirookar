@@ -191,6 +191,10 @@ export function AdSlider({
         case "EXTERNAL":
           setConfirmingExternal(slide);
           break;
+        case "INTRODUCE":
+          /* اسلاید پیشنهادی جایگاه خالی روز → صفحهٔ عمومی تبلیغات (S2) */
+          navigateToView("advertise");
+          break;
         case "NONE":
         default:
           break;
@@ -340,7 +344,7 @@ export function buildIntroduceSlide(): AdSlide {
     title: ADS_FA.introduce,
     subtitle: "جایگاه تبلیغاتی امروز خالی است — کسب‌وکار خود را در صفحهٔ اول دیده کنید.",
     imageUrl: "",
-    linkType: "NONE",
+    linkType: "INTRODUCE",
     linkTarget: null,
     isAd: false,
     campaignIdForAdmin: null,

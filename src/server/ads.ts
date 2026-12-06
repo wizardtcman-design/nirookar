@@ -34,6 +34,10 @@ import {
 import type { PlatformSettings } from "@shared/platform-settings";
 import type { WalletRole } from "@shared/order-core";
 
+/* اسلاید پیشنهادی جایگاه خالی روز (S2) — متن ثابت رابط، نه مقدار تنظیم‌پذیر */
+const ADS_INTRODUCE_TITLE = "کسب‌وکار خود را معرفی کنید";
+const ADS_INTRODUCE_SUBTITLE = "جایگاه تبلیغاتی امروز خالی است — کسب‌وکار خود را در صفحهٔ اول دیده کنید.";
+
 /* ─────────── نوع کمپین برای کلاینت ─────────── */
 
 export interface AdSlideView {
@@ -393,6 +397,21 @@ export async function getHomeSliderAds(input: {
       linkTarget: banner.linkTarget,
       isAd: false,
     }));
+
+  /* جایگاه خالی امروز → اسلاید پیشنهادی داخلی «کسب‌وکار خود را معرفی کنید»
+     با لینک به صفحهٔ تبلیغات (S2) — دقیقاً یک اسلاید، بعد از legacy؛ اگر جایگاهی نماند حذف می‌شود. */
+  if (legacySlides.length < maxSlides) {
+    legacySlides.push({
+      kind: "INTRODUCE",
+      id: "introduce-your-business",
+      title: ADS_INTRODUCE_TITLE,
+      subtitle: ADS_INTRODUCE_SUBTITLE,
+      imageUrl: "",
+      linkType: "INTRODUCE",
+      linkTarget: null,
+      isAd: false,
+    });
+  }
 
   return { slides: legacySlides, source: "LEGACY" };
 }
