@@ -62,7 +62,7 @@ export default function VanetbarOrderScreen() {
     setLoading(true);
     setError(null);
     try {
-      const data = await apiGet<VanetbarConfig>("/api/platform/config");
+      const data = await apiGet<VanetbarConfig & { ok?: boolean }>("/api/platform/config");
       if (data.ok && data.vanetbar) {
         setConfig(data.vanetbar);
         setLoadType((previous) => previous || data.vanetbar.loadTypes[0]?.key || "");
@@ -104,9 +104,7 @@ export default function VanetbarOrderScreen() {
     if (result.canceled || result.assets.length === 0) return;
     const taken = [...photos];
     for (const asset of result.assets.slice(0, config.maxPhotos - taken.length)) {
-      const response = await fetch(asset.uri);
-      const blob = await response.blob();
-      const compressed = await compressImageTo200KB(blob);
+      const compressed = await compressImageTo200KB(asset.uri);
       taken.push(compressed.dataUrl);
     }
     setPhotos(taken);
@@ -152,7 +150,7 @@ export default function VanetbarOrderScreen() {
 
   return (
     <AppShell active="home" title="سفارش حمل بار">
-      <ConnectionBanner />
+      {error ? <ConnectionBanner message={error} onRetry={() => void load()} busy={loading} /> : null}
       {loading ? (
         <SkeletonList rows={5} />
       ) : error ? (
@@ -292,11 +290,11 @@ const styles = StyleSheet.create({
     gap: SPACING.xs,
   },
   cardTitle: { fontSize: 14, fontWeight: "800", color: COLORS.navy, marginBottom: SPACING.xs },
-  fieldLabel: { fontSize: 12, fontWeight: "700", color: COLORS.slate, marginTop: SPACING.xs },
+  fieldLabel: { fontSize: 12, fontWeight: "700", color: COLORS.slateLight, marginTop: SPACING.xs },
   chipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 6, marginBottom: SPACING.xs },
   chip: { borderRadius: 999, borderWidth: 1, borderColor: "#E2E8F0", paddingHorizontal: 12, paddingVertical: 7, backgroundColor: "#fff" },
-  chipActive: { backgroundColor: COLORS.amber, borderColor: COLORS.amber },
-  chipText: { fontSize: 12, fontWeight: "700", color: COLORS.slate },
+  chipActive: { backgroundColor: COLORS.amberBg, borderColor: COLORS.amberBg },
+  chipText: { fontSize: 12, fontWeight: "700", color: COLORS.slateLight },
   chipTextActive: { color: "#fff" },
   rowGap: { flexDirection: "row", gap: 8 },
   photoButton: {
@@ -307,12 +305,12 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     alignItems: "center",
   },
-  photoButtonText: { fontSize: 12.5, fontWeight: "700", color: COLORS.slate },
-  photoThumb: { width: 56, height: 56, borderRadius: RADII.sm, borderWidth: 1, borderColor: "#E2E8F0" },
+  photoButtonText: { fontSize: 12.5, fontWeight: "700", color: COLORS.slateLight },
+  photoThumb: { width: 56, height: 56, borderRadius: SPACING.sm, borderWidth: 1, borderColor: "#E2E8F0" },
   fareBox: { backgroundColor: "#F8FAFC", borderRadius: RADII.md, padding: SPACING.sm, marginTop: SPACING.xs, gap: 4 },
   fareLine: { flexDirection: "row", justifyContent: "space-between" },
-  fareLabel: { fontSize: 12.5, color: COLORS.slate },
-  fareValue: { fontSize: 12.5, color: COLORS.slate, fontWeight: "700" },
+  fareLabel: { fontSize: 12.5, color: COLORS.slateLight },
+  fareValue: { fontSize: 12.5, color: COLORS.slateLight, fontWeight: "700" },
   fareTotal: { borderTopWidth: 1, borderTopColor: "#E2E8F0", paddingTop: 6 },
   fareLabelBold: { fontSize: 13, fontWeight: "800", color: COLORS.navy },
   fareValueBold: { fontSize: 13, fontWeight: "800", color: COLORS.navy },

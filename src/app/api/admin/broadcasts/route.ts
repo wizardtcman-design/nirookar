@@ -65,6 +65,10 @@ export async function GET(request: Request) {
       clickedCount: item.clickedCount,
       creatorName: item.creator.displayName,
       createdAt: item.createdAt.toISOString(),
+      /* بیلد 028 — گیت تأیید دوم SUPER_ADMIN (S12) */
+      creatorId: item.creatorId,
+      needsSuperApproval: item.needsSuperApproval,
+      superApprovedByName: item.superApprovedByName,
     })),
   });
 }
@@ -174,8 +178,14 @@ export async function POST(request: Request) {
   // ارسال فوری در صورت درخواست
   if (body.sendNow) {
     const { sendBroadcastNow } = await import("@/server/broadcasts");
-    const result = await sendBroadcastNow(created.id);
-    return NextResponse.json({ ok: true, id: created.id, sentTo: result.sentTo, capped: result.capped });
+    const result = await sendBroadcastNow(created.id, { id: guard.user.id, displayName: guard.user.displayName, role: guard.user.role });
+    if (result.status === "BLOCKED_SUPER_APPROVAL") {
+      return NextResponse.json({ ok: true, id: created.id, blockedSuperApproval: true, reason: result.reason, estimated: result.estimated });
+    }
+    if (result.status === "SENT") {
+      return NextResponse.json({ ok: true, id: created.id, sentTo: result.sentTo, capped: result.capped });
+    }
+    return NextResponse.json({ ok: true, id: created.id });
   }
 
   return NextResponse.json({ ok: true, id: created.id });

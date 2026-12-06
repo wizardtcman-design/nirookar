@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
+import * as Linking from "expo-linking";
 import { useRouter } from "expo-router";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -43,6 +44,7 @@ interface AdPackageView {
 interface AdConfig {
   requireApproval: boolean;
   allowWalletPayment: boolean;
+  allowGatewayPayment?: boolean;
   durationDiscountTiers: Array<{ minDays: number; percent: number }>;
   maxTitleLength: number;
   maxSubtitleLength: number;
@@ -285,6 +287,29 @@ function BuyWizard({ advertiserType, onDone }: { advertiserType: AdvertiserType;
     }
   }
 
+  /** بیلد 028 — پرداخت با درگاه (سندباکس/زرین‌پال) — صفحهٔ درگاه در مرورگر باز می‌شود */
+  async function payFromGateway() {
+    if (!createdId) return;
+    setBusy(true);
+    setSubmitError(null);
+    try {
+      const data = await apiPost<{ ok: boolean; error?: string; redirectUrl?: string }>(`/api/ads/campaigns/${createdId}/pay-gateway`);
+      if (!data.ok || !data.redirectUrl) {
+        setSubmitError(data.error ?? "شروع پرداخت در درگاه ناموفق بود.");
+        return;
+      }
+      /* redirectUrl نسبی است — آدرس مطلق با API Base ساخته و در مرورگر باز می‌شود؛
+         صفحهٔ درگاه پس از پایان به اپ برمی‌گرداند (پیام روشن قبل از باز شدن). */
+      const { getApiBaseUrl } = await import("../src/lib/api-client");
+      const base = (await getApiBaseUrl()).replace(/\/$/, "");
+      await Linking.openURL(`${base}${data.redirectUrl}`);
+    } catch (err) {
+      setSubmitError(connectionErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const titleMax = config?.maxTitleLength ?? 40;
   const subtitleMax = config?.maxSubtitleLength ?? 60;
 
@@ -304,6 +329,9 @@ function BuyWizard({ advertiserType, onDone }: { advertiserType: AdvertiserType;
         {submitError ? <Text style={styles.errorText}>{submitError}</Text> : null}
         {createdStatus === "APPROVED_PENDING_PAYMENT" && config?.allowWalletPayment ? (
           <PrimaryButton label={busy ? "در حال پرداخت…" : "پرداخت از کیف پول"} disabled={busy} onPress={() => void payFromWallet()} />
+        ) : null}
+        {createdStatus === "APPROVED_PENDING_PAYMENT" && (config?.allowGatewayPayment ?? true) ? (
+          <PrimaryButton label={busy ? "در حال اتصال به درگاه…" : "پرداخت با درگاه (کارت بانکی)"} color={COLORS.navy} disabled={busy} onPress={() => void payFromGateway()} />
         ) : null}
         <PrimaryButton label="رفتن به کمپین‌های من" color={COLORS.navy} onPress={onDone} />
       </View>
@@ -390,11 +418,11 @@ function BuyWizard({ advertiserType, onDone }: { advertiserType: AdvertiserType;
           </ScrollView>
           <View style={styles.stepper}>
             <Pressable accessibilityRole="button" accessibilityLabel="کاهش روز" onPress={() => setDays((value) => Math.max(selectedPkg.minDays, value - 1))} style={styles.stepBtn}>
-              <Ionicons name="remove" size={16} color={COLORS.textPrimary} />
+              <Ionicons name="remove" size={16} color={COLORS.text} />
             </Pressable>
             <Text style={styles.stepValue}>{toPersianDigits(days)} روز</Text>
             <Pressable accessibilityRole="button" accessibilityLabel="افزایش روز" onPress={() => setDays((value) => Math.min(selectedPkg.maxDays, value + 1))} style={styles.stepBtn}>
-              <Ionicons name="add" size={16} color={COLORS.textPrimary} />
+              <Ionicons name="add" size={16} color={COLORS.text} />
             </Pressable>
           </View>
           <PrimaryButton label="بازگشت" color={COLORS.navy} onPress={() => setStep(0)} />
@@ -503,7 +531,7 @@ function TextInputImport({ value, onChangeText, multiline, ltr }: { value: strin
       value={value}
       onChangeText={onChangeText}
       multiline={multiline}
-      style={{ flex: 1, fontSize: 13, fontWeight: "600", color: COLORS.textPrimary, textAlign: ltr ? "left" : "right" }}
+      style={{ flex: 1, fontSize: 13, fontWeight: "600", color: COLORS.text, textAlign: ltr ? "left" : "right" }}
     />
   );
 }
@@ -523,13 +551,19 @@ function CampaignsList({ isShop, onGoMerchant }: { isShop: boolean; onGoMerchant
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  /* بیلد 028 — تنظیمات پرداخت برای انتخاب روش پرداخت (S3 مرحلهٔ ۵) */
+  const [config, setConfig] = useState<AdConfig | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await apiGet<{ ok: boolean; campaigns?: CampaignView[] }>("/api/ads/campaigns");
-      setCampaigns(data.campaigns ?? []);
+      const [listData, configData] = await Promise.all([
+        apiGet<{ ok: boolean; campaigns?: CampaignView[] }>("/api/ads/campaigns"),
+        apiGet<{ ok: boolean; settings?: AdConfig }>("/api/ads/config"),
+      ]);
+      setCampaigns(listData.campaigns ?? []);
+      if (configData.ok && configData.settings) setConfig(configData.settings);
     } catch (err) {
       setError(connectionErrorMessage(err));
     } finally {
@@ -563,6 +597,22 @@ function CampaignsList({ isShop, onGoMerchant }: { isShop: boolean; onGoMerchant
     try {
       await apiPost(`/api/ads/campaigns/${id}/pay`);
       void load();
+    } catch {
+      /* خطا بی‌صدا — لیست به‌روز می‌شود */
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  /** بیلد 028 — پرداخت درگاهی کمپین موجود از لیست */
+  async function payCampaignGateway(id: string) {
+    setBusyId(id);
+    try {
+      const data = await apiPost<{ ok: boolean; error?: string; redirectUrl?: string }>(`/api/ads/campaigns/${id}/pay-gateway`);
+      if (!data.ok || !data.redirectUrl) return;
+      const { getApiBaseUrl } = await import("../src/lib/api-client");
+      const base = (await getApiBaseUrl()).replace(/\/$/, "");
+      await Linking.openURL(`${base}${data.redirectUrl}`);
     } catch {
       /* خطا بی‌صدا — لیست به‌روز می‌شود */
     } finally {
@@ -628,7 +678,10 @@ function CampaignsList({ isShop, onGoMerchant }: { isShop: boolean; onGoMerchant
           {campaign.rejectionReason ? <Text style={styles.rejectText}>دلیل رد: {campaign.rejectionReason}</Text> : null}
           <View style={styles.actionRow}>
             {campaign.status === "APPROVED_PENDING_PAYMENT" ? (
-              <MiniButton label="پرداخت" onPress={() => void payCampaign(campaign.id)} disabled={busyId === campaign.id} />
+              <MiniButton label="پرداخت از کیف پول" onPress={() => void payCampaign(campaign.id)} disabled={busyId === campaign.id} />
+            ) : null}
+            {campaign.status === "APPROVED_PENDING_PAYMENT" && (config?.allowGatewayPayment ?? true) ? (
+              <MiniButton label="پرداخت با درگاه" onPress={() => void payCampaignGateway(campaign.id)} disabled={busyId === campaign.id} />
             ) : null}
             {["DRAFT", "PENDING_APPROVAL", "APPROVED_PENDING_PAYMENT", "EXPIRED", "REJECTED", "CANCELLED"].includes(campaign.status) ? (
               <MiniButton label="تمدید" onPress={() => void extendCampaign(campaign.id)} disabled={busyId === campaign.id} />
@@ -759,35 +812,35 @@ const styles = StyleSheet.create({
   progressText: { fontSize: 11, fontWeight: "800", color: COLORS.textSecondary },
   progressTextActive: { color: "#fff" },
   progressLabel: { marginTop: 3, fontSize: 10, fontWeight: "700", color: "#94a3b8" },
-  progressLabelActive: { color: COLORS.textPrimary },
+  progressLabelActive: { color: COLORS.text },
   card: { borderRadius: RADII.md, borderWidth: 1, borderColor: "#e2e8f0", backgroundColor: "#fff", padding: SPACING.sm, gap: SPACING.xs },
   cardHead: { flexDirection: "row-reverse", alignItems: "center", gap: 6 },
-  stepTitle: { fontSize: 13.5, fontWeight: "800", color: COLORS.textPrimary, textAlign: "right" },
+  stepTitle: { fontSize: 13.5, fontWeight: "800", color: COLORS.text, textAlign: "right" },
   rowBetween: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between", gap: 6 },
-  pkgName: { flex: 1, fontSize: 13.5, fontWeight: "800", color: COLORS.textPrimary },
+  pkgName: { flex: 1, fontSize: 13.5, fontWeight: "800", color: COLORS.text },
   priceBadge: { backgroundColor: "rgba(20,184,166,0.12)", borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
   priceBadgeText: { fontSize: 10.5, fontWeight: "800", color: COLORS.tealDark },
   pkgDesc: { fontSize: 12, fontWeight: "600", color: COLORS.textMuted, textAlign: "right" },
   pkgMeta: { fontSize: 11, fontWeight: "700", color: "#94a3b8", textAlign: "right" },
   statusBadge: { backgroundColor: "#f1f5f9", borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
   statusBadgeText: { fontSize: 10, fontWeight: "800", color: COLORS.textSecondary },
-  rejectText: { fontSize: 11.5, fontWeight: "700", color: "#b91c1c", backgroundColor: "#fef2f2", borderRadius: RADII.sm, padding: 8, textAlign: "right" },
+  rejectText: { fontSize: 11.5, fontWeight: "700", color: "#b91c1c", backgroundColor: "#fef2f2", borderRadius: SPACING.sm, padding: 8, textAlign: "right" },
   actionRow: { flexDirection: "row-reverse", gap: 6, flexWrap: "wrap" },
   miniButton: { minHeight: 40, paddingHorizontal: 14, borderRadius: RADII.md, borderWidth: 1, borderColor: "#e2e8f0", backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
   miniButtonDanger: { borderColor: "#fecaca", backgroundColor: "#fef2f2" },
   miniButtonText: { fontSize: 12, fontWeight: "800", color: COLORS.textSecondary },
   miniButtonTextDanger: { color: "#b91c1c" },
   calRow: { gap: 6, paddingVertical: 4 },
-  calCell: { width: 46, minHeight: 56, borderRadius: RADII.sm, borderWidth: 1, borderColor: "#e2e8f0", backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
+  calCell: { width: 46, minHeight: 56, borderRadius: SPACING.sm, borderWidth: 1, borderColor: "#e2e8f0", backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
   calSelected: { backgroundColor: COLORS.teal, borderColor: COLORS.teal },
   calBooked: { backgroundColor: "#f1f5f9", borderColor: "#e2e8f0" },
   calIdle: { backgroundColor: "#fff" },
-  calDay: { fontSize: 12, fontWeight: "800", color: COLORS.textPrimary },
+  calDay: { fontSize: 12, fontWeight: "800", color: COLORS.text },
   calDayMuted: { color: "#94a3b8" },
   calMonth: { fontSize: 9, fontWeight: "700", color: "#94a3b8" },
   stepper: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "center", gap: SPACING.sm, marginVertical: 4 },
   stepBtn: { width: 36, height: 36, borderRadius: RADII.md, borderWidth: 1, borderColor: "#e2e8f0", alignItems: "center", justifyContent: "center" },
-  stepValue: { fontSize: 13.5, fontWeight: "800", color: COLORS.textPrimary },
+  stepValue: { fontSize: 13.5, fontWeight: "800", color: COLORS.text },
   imagePick: { minHeight: 48, borderRadius: RADII.md, borderWidth: 1, borderStyle: "dashed", borderColor: "#cbd5e1", alignItems: "center", justifyContent: "center", padding: SPACING.sm },
   imagePickText: { fontSize: 12, fontWeight: "700", color: COLORS.textMuted, textAlign: "center" },
   previewWrap: { flexDirection: "row-reverse" },
@@ -808,8 +861,8 @@ const styles = StyleSheet.create({
   adBadgeText: { color: "#fff", fontSize: 10, fontWeight: "800" },
   priceRow: { fontSize: 12.5, fontWeight: "700", color: COLORS.textSecondary, textAlign: "right" },
   discountRow: { fontSize: 12.5, fontWeight: "800", color: "#047857", textAlign: "right" },
-  priceTotal: { fontSize: 14, fontWeight: "800", color: COLORS.textPrimary, textAlign: "right", borderTopWidth: 1, borderTopColor: "#e2e8f0", paddingTop: 6 },
-  noticeText: { fontSize: 11.5, fontWeight: "700", color: "#92400e", backgroundColor: "#fffbeb", borderRadius: RADII.sm, padding: 8, textAlign: "right" },
+  priceTotal: { fontSize: 14, fontWeight: "800", color: COLORS.text, textAlign: "right", borderTopWidth: 1, borderTopColor: "#e2e8f0", paddingTop: 6 },
+  noticeText: { fontSize: 11.5, fontWeight: "700", color: "#92400e", backgroundColor: "#fffbeb", borderRadius: SPACING.sm, padding: 8, textAlign: "right" },
   errorText: { fontSize: 12, fontWeight: "700", color: "#b91c1c", textAlign: "center" },
   hintText: { fontSize: 11.5, fontWeight: "600", color: COLORS.textMuted, textAlign: "center" },
   emptyTitle: { fontSize: 13, fontWeight: "800", color: COLORS.textSecondary, textAlign: "center" },
@@ -817,7 +870,7 @@ const styles = StyleSheet.create({
   statsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   statCard: { width: "47.5%", flexGrow: 1, borderRadius: RADII.md, borderWidth: 1, borderColor: "#e2e8f0", backgroundColor: "#fff", padding: SPACING.xs },
   statLabel: { fontSize: 10.5, fontWeight: "700", color: COLORS.textMuted, textAlign: "right" },
-  statValue: { marginTop: 4, fontSize: 14, fontWeight: "800", color: COLORS.textPrimary, textAlign: "right" },
-  faqQuestion: { flex: 1, fontSize: 12.5, fontWeight: "800", color: COLORS.textPrimary, textAlign: "right" },
+  statValue: { marginTop: 4, fontSize: 14, fontWeight: "800", color: COLORS.text, textAlign: "right" },
+  faqQuestion: { flex: 1, fontSize: 12.5, fontWeight: "800", color: COLORS.text, textAlign: "right" },
   faqAnswer: { marginTop: 6, fontSize: 12, lineHeight: 19, fontWeight: "600", color: COLORS.textSecondary, textAlign: "right" },
 });

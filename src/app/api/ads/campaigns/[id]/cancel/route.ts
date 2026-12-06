@@ -17,5 +17,6 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   const { id } = await params;
   const result = await cancelAdCampaign(id, { userId: guard.identity.userId, isAdmin: false });
   if (!result.ok) return NextResponse.json({ ok: false, error: result.error }, { status: result.status });
-  return NextResponse.json({ ok: true });
+  /* مبلغ بازگشت وجه در پاسخ — نمایش شفاف به تبلیغ‌دهنده */
+  return NextResponse.json({ ok: true, refund: result.value.refund });
 }

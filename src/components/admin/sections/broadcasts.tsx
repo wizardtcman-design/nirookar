@@ -37,6 +37,7 @@ import {
   fetchAdminBroadcasts,
   fetchPlatformCities,
   sendAdminBroadcast,
+  superApproveBroadcast,
   type AdminBroadcastRow,
 } from "@/services/admin-api";
 import { cn } from "@/lib/utils";
@@ -87,7 +88,8 @@ function faCount(value: number): string {
   return toPersianDigits(value.toLocaleString("fa-IR"));
 }
 
-export function BroadcastsSection() {
+export function BroadcastsSection({ role }: { role?: string } = {}) {
+  const adminRole = role;
   const [rows, setRows] = useState<AdminBroadcastRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -248,6 +250,20 @@ export function BroadcastsSection() {
     }
   }
 
+  /** بیلد 028 — ثبت تأیید دوم SUPER_ADMIN (S12/AC18) */
+  async function doSuperApprove(row: AdminBroadcastRow): Promise<void> {
+    setBusy(true);
+    try {
+      const result = await superApproveBroadcast(row.id);
+      toast.success(result.message);
+      await load();
+    } catch (approveError) {
+      toast.error((approveError as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function doCancel(row: AdminBroadcastRow): Promise<void> {
     setBusy(true);
     try {
@@ -353,6 +369,13 @@ export function BroadcastsSection() {
                     </td>
                     <td className="p-3">
                       <StatusChip tone={STATUS_TONE[row.status] ?? "slate"}>{BROADCAST_STATUS_FA[row.status as BroadcastStatus] ?? row.status}</StatusChip>
+                      {/* بیلد 028 — نشان نیازمند تأیید دوم SUPER_ADMIN (S12/AC18) */}
+                      {row.needsSuperApproval && !row.superApprovedByName && row.status !== "SENT" ? (
+                        <span className="mt-1 block text-[10px] font-black text-amber-700">نیازمند تأیید دوم SUPER_ADMIN</span>
+                      ) : null}
+                      {row.superApprovedByName ? (
+                        <span className="mt-1 block text-[10px] font-bold text-emerald-700">تأیید دوم: {row.superApprovedByName}</span>
+                      ) : null}
                     </td>
                     <td className="p-3 font-black text-brand-navy">{faCount(row.recipientCount)}</td>
                     <td className="p-3">
@@ -381,8 +404,25 @@ export function BroadcastsSection() {
                           <Eye className="size-4" aria-hidden="true" />
                         </button>
                         {row.status === "DRAFT" || row.status === "SCHEDULED" ? (
-                          <button type="button" onClick={() => void doSend(row)} disabled={busy} className="rounded-lg p-1.5 text-teal-600 hover:bg-teal-50" title="ارسال فوری">
+                          <button
+                            type="button"
+                            onClick={() => void doSend(row)}
+                            disabled={busy || (row.needsSuperApproval && !row.superApprovedByName)}
+                            className="rounded-lg p-1.5 text-teal-600 hover:bg-teal-50 disabled:opacity-40"
+                            title={row.needsSuperApproval && !row.superApprovedByName ? "ارسال تا ثبت تأیید دوم SUPER_ADMIN مسدود است" : "ارسال فوری"}
+                          >
                             <Send className="size-4" aria-hidden="true" />
+                          </button>
+                        ) : null}
+                        {row.needsSuperApproval && !row.superApprovedByName && row.status !== "SENT" && adminRole === "super_admin" ? (
+                          <button
+                            type="button"
+                            onClick={() => void doSuperApprove(row)}
+                            disabled={busy}
+                            className="rounded-lg px-2 py-1.5 text-[10px] font-black text-emerald-700 hover:bg-emerald-50 disabled:opacity-40"
+                            title="ثبت تأیید دوم SUPER_ADMIN"
+                          >
+                            تأیید دوم
                           </button>
                         ) : null}
                         {row.status === "SCHEDULED" || row.status === "SENDING" ? (

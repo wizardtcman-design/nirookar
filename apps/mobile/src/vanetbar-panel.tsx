@@ -11,7 +11,8 @@ import * as ImagePicker from "expo-image-picker";
 import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useCallback, useEffect, useState, type ComponentProps } from "react";
 
-import { AppTextField, HonestNotice, PrimaryButton, SkeletonList, StatusChip } from "./ui";
+import { AppTextField, HonestNotice, PrimaryButton, SkeletonList, StatusChip, type ProfileStatus } from "./ui";
+import { useSession } from "./session";
 import { COLORS, RADII, SPACING } from "./theme";
 import { compressImageTo200KB } from "./image-compressor";
 import { apiDelete, apiGet, apiPatch, apiPost, connectionErrorMessage } from "./lib/api-client";
@@ -138,7 +139,7 @@ export function VanetbarDashboard({ onTabChange }: { onTabChange?: (tab: string)
               onPress={() => setActiveTab(tab.key)}
               style={({ pressed }) => [styles.tab, active && styles.tabActive, pressed && { opacity: 0.85 }]}
             >
-              <Ionicons name={tab.icon} size={16} color={active ? "#fff" : COLORS.slate} />
+              <Ionicons name={tab.icon} size={16} color={active ? "#fff" : COLORS.slateLight} />
               <Text style={[styles.tabLabel, active && { color: "#fff" }]}>{tab.label}</Text>
             </Pressable>
           );
@@ -199,7 +200,7 @@ function VanetbarHome({ onGoTo }: { onGoTo: (tab: VanetbarPanelTab) => void }) {
 
   return (
     <View style={{ gap: SPACING.md }}>
-      <StatusChip tone={data.status === "ACTIVE" ? "ok" : "warn"}>{data.status === "ACTIVE" ? "حساب فعال" : "در انتظار تکمیل"}</StatusChip>
+      <StatusChip status={data.status as ProfileStatus} />
       {verificationNotice ? <HonestNotice title="وضعیت نقلیه" body={verificationNotice} /> : null}
       {data.expiryWarning ? <HonestNotice title="هشدار انقضا" body={data.expiryWarning} /> : null}
 
@@ -233,7 +234,7 @@ function StatBox({ icon, label, value }: { icon: IoniconName; label: string; val
   return (
     <View style={styles.statBox}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-        <Ionicons name={icon} size={13} color={COLORS.amberDark} />
+        <Ionicons name={icon} size={13} color={COLORS.amberText} />
         <Text style={styles.statLabel}>{label}</Text>
       </View>
       <Text style={styles.statValue}>{value}</Text>
@@ -406,9 +407,7 @@ function OwnTripCard({ trip, onDone }: { trip: OwnTrip; onDone: () => void }) {
     setBusy(true);
     try {
       const asset = result.assets[0];
-      const response = await fetch(asset.uri);
-      const blob = await response.blob();
-      const compressed = await compressImageTo200KB(blob);
+      const compressed = await compressImageTo200KB(asset.uri);
       await apiPost(`/api/vanetbar/orders/${trip.id}/photos`, { phase, photos: [compressed.dataUrl] });
       Alert.alert("ثبت شد", phase === "BEFORE" ? "عکس بارگیری ثبت شد" : "عکس تخلیه ثبت شد");
       onDone();
@@ -550,9 +549,7 @@ function VanetbarProfile() {
     if (result.canceled || result.assets.length === 0) return;
     try {
       const asset = result.assets[0];
-      const response = await fetch(asset.uri);
-      const blob = await response.blob();
-      const compressed = await compressImageTo200KB(blob);
+      const compressed = await compressImageTo200KB(asset.uri);
       await apiPost("/api/vanetbar/vehicle-docs", { [key]: compressed.dataUrl });
       Alert.alert("ارسال شد", "مدرک ارسال شد — در انتظار تأیید مدیریت.");
       await load();
@@ -637,7 +634,7 @@ function VanetbarProfile() {
         ))}
       </View>
 
-      <PanelRatingsSectionMobile role="installer" />
+      <VanetbarRatingsWithUser />
       <ComplaintsSectionMobile />
     </View>
   );
@@ -657,8 +654,8 @@ const styles = StyleSheet.create({
     backgroundColor: "#fff",
     minHeight: 56,
   },
-  tabActive: { backgroundColor: COLORS.amber, borderColor: COLORS.amber },
-  tabLabel: { fontSize: 11, fontWeight: "800", color: COLORS.slate },
+  tabActive: { backgroundColor: COLORS.amberBg, borderColor: COLORS.amberBg },
+  tabLabel: { fontSize: 11, fontWeight: "800", color: COLORS.slateLight },
   sectionTitle: { fontSize: 14, fontWeight: "800", color: COLORS.navy },
   card: {
     backgroundColor: "#fff",
@@ -669,12 +666,13 @@ const styles = StyleSheet.create({
     gap: SPACING.xs,
   },
   cardTitle: { fontSize: 13.5, fontWeight: "800", color: COLORS.navy },
-  cardBody: { fontSize: 12.5, color: COLORS.slate, lineHeight: 20 },
+  cardBody: { fontSize: 12.5, color: COLORS.slateLight, lineHeight: 20 },
   okText: { fontSize: 12.5, fontWeight: "800", color: "#047857" },
   hint: { fontSize: 11, color: "#94A3B8", lineHeight: 16 },
   mutedText: { fontSize: 12, color: "#94A3B8", textAlign: "center" },
-  linkText: { fontSize: 12.5, fontWeight: "800", color: COLORS.amberDark, textDecorationLine: "underline" },
-  fieldLabel: { fontSize: 12, fontWeight: "700", color: COLORS.slate, marginTop: SPACING.xs },
+  linkButton: { alignSelf: "flex-start", paddingVertical: 4, paddingHorizontal: 8 },
+  linkText: { fontSize: 12.5, fontWeight: "800", color: COLORS.amberText, textDecorationLine: "underline" },
+  fieldLabel: { fontSize: 12, fontWeight: "700", color: COLORS.slateLight, marginTop: SPACING.xs },
   chipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 6 },
   chip: {
     borderRadius: 999,
@@ -684,8 +682,8 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     backgroundColor: "#fff",
   },
-  chipActive: { backgroundColor: COLORS.amber, borderColor: COLORS.amber },
-  chipText: { fontSize: 12, fontWeight: "700", color: COLORS.slate },
+  chipActive: { backgroundColor: COLORS.amberBg, borderColor: COLORS.amberBg },
+  chipText: { fontSize: 12, fontWeight: "700", color: COLORS.slateLight },
   chipTextActive: { color: "#fff" },
   rowGap: { flexDirection: "row", gap: 8, marginTop: SPACING.xs },
   statGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
@@ -699,7 +697,7 @@ const styles = StyleSheet.create({
     padding: SPACING.md,
     gap: 6,
   },
-  statLabel: { fontSize: 11.5, fontWeight: "700", color: COLORS.slate },
+  statLabel: { fontSize: 11.5, fontWeight: "700", color: COLORS.slateLight },
   statValue: { fontSize: 15, fontWeight: "800", color: COLORS.navy },
   contactBox: { backgroundColor: "#F8FAFC", borderRadius: RADII.md, padding: SPACING.sm, gap: 2 },
   contactText: { fontSize: 12.5, color: COLORS.navy, fontWeight: "700" },
@@ -715,3 +713,11 @@ const styles = StyleSheet.create({
   docRowSent: { borderColor: "#A7F3D0", backgroundColor: "#ECFDF5" },
   docText: { fontSize: 12.5, fontWeight: "700", color: COLORS.navy },
 });
+
+
+/** بیلد 028 — بخش امتیازها با شناسهٔ کاربر از نشست (اصلاح تایپ) */
+function VanetbarRatingsWithUser() {
+  const { user } = useSession();
+  if (!user) return null;
+  return <PanelRatingsSectionMobile role="installer" userId={user.id} />;
+}

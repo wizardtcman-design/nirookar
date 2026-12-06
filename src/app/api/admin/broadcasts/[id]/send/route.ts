@@ -8,6 +8,10 @@ import { sendBroadcastNow, auditBroadcast } from "@/server/broadcasts";
  * POST /api/admin/broadcasts/[id]/send — ارسال فوری (بیلد 021 بخش ۴.۲).
  * فقط status=DRAFT/SCHEDULED مجاز است. اگر مخاطبی نبود → recipientCount=0
  * و UI بنر قرمز «⛔ این اعلان به هیچ‌کس ارسال نشد» نشان می‌دهد (بخش ۶).
+ *
+ * بیلد 028 (S12/AC18) — اگر گیرندگان بیش از notifications.requireConfirmationOver
+ * یا ارسال‌های امروز بیش از notifications.adminBroadcastMaxPerDay باشد، ارسال
+ * مسدود و تأیید دومین ادمین SUPER_ADMIN الزامی می‌شود (پاسخ blockedSuperApproval).
  */
 export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   await ensureSeed();
@@ -26,7 +30,18 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     );
   }
 
-  const result = await sendBroadcastNow(id);
+  const result = await sendBroadcastNow(id, { id: guard.user.id, displayName: guard.user.displayName, role: guard.user.role });
+
+  if (result.status === "NOT_FOUND") {
+    return NextResponse.json({ ok: false, error: "اعلان یافت نشد." }, { status: 404 });
+  }
+  if (result.status === "BLOCKED_SUPER_APPROVAL") {
+    return NextResponse.json(
+      { ok: false, blockedSuperApproval: true, error: result.reason, estimated: result.estimated },
+      { status: 423 },
+    );
+  }
+
   await auditBroadcast(
     { id: guard.user.id, displayName: guard.user.displayName, role: guard.user.role },
     "BROADCAST_SENT",

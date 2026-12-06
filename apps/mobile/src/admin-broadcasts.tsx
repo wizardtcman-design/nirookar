@@ -13,6 +13,7 @@ import { SHOP_CATEGORIES_REGISTRY } from "@shared/shop-categories";
 import { AVAILABLE_TRADES } from "@shared/trades";
 
 import { apiGet, apiPost, connectionErrorMessage } from "./lib/api-client";
+import { useSession } from "./session";
 import { COLORS, RADII, SPACING } from "./theme";
 import { ConnectionBanner, PrimaryButton, SkeletonList } from "./ui";
 
@@ -33,6 +34,10 @@ interface BroadcastRow {
   scheduledAt: string | null;
   sentAt: string | null;
   createdAt: string;
+  /** بیلد 028 — گیت تأیید دوم SUPER_ADMIN (S12/AC18) */
+  creatorId?: string;
+  needsSuperApproval?: boolean;
+  superApprovedByName?: string | null;
 }
 
 const STATUS_TONE: Record<string, { bg: string; text: string }> = {
@@ -58,6 +63,8 @@ const ROLE_OPTIONS = [
 ];
 
 export function AdminBroadcasts() {
+  const { user } = useSession();
+  const adminRole = user?.role ?? "";
   const [cities, setCities] = useState<string[]>([]);
   const [rows, setRows] = useState<BroadcastRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -162,6 +169,20 @@ export function AdminBroadcasts() {
     }
   }
 
+  /** بیلد 028 — ثبت تأیید دوم SUPER_ADMIN (S12/AC18) */
+  async function doSuperApprove(row: BroadcastRow): Promise<void> {
+    setBusy(true);
+    try {
+      await apiPost(`/api/admin/broadcasts/${row.id}/super-approve`, {});
+      Alert.alert("تأیید شد", "تأیید دوم SUPER_ADMIN ثبت شد — اکنون ارسال ممکن است.");
+      await load();
+    } catch (err) {
+      Alert.alert("خطا", connectionErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function doCancel(row: BroadcastRow): Promise<void> {
     setBusy(true);
     try {
@@ -221,12 +242,34 @@ export function AdminBroadcasts() {
                   {openRate !== null ? ` — باز شدن: ${toPersianDigits(openRate)}٪` : ""}
                 </Text>
                 {emptySend ? <Text style={styles.emptySendText}>⛔ این اعلان به هیچ‌کس ارسال نشد</Text> : null}
+                {row.needsSuperApproval && !row.superApprovedByName ? (
+                  <Text style={[styles.emptySendText, { color: COLORS.amberText }]}>نیازمند تأیید دوم SUPER_ADMIN</Text>
+                ) : null}
+                {row.superApprovedByName ? (
+                  <Text style={[styles.emptySendText, { color: "#047857" }]}>تأیید دوم: {row.superApprovedByName}</Text>
+                ) : null}
                 {row.status === "DRAFT" || row.status === "SCHEDULED" ? (
                   <View style={styles.broadcastActions}>
-                    <Pressable accessibilityRole="button" onPress={() => void doSend(row)} disabled={busy} style={styles.sendButton}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => void doSend(row)}
+                      disabled={busy || (Boolean(row.needsSuperApproval) && !row.superApprovedByName)}
+                      style={[styles.sendButton, Boolean(row.needsSuperApproval) && !row.superApprovedByName ? { opacity: 0.5 } : null]}
+                    >
                       <Ionicons name="send" size={13} color={COLORS.white} />
                       <Text style={styles.sendButtonText}>ارسال فوری</Text>
                     </Pressable>
+                    {row.needsSuperApproval && !row.superApprovedByName && adminRole === "super_admin" ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => void doSuperApprove(row)}
+                        disabled={busy}
+                        style={[styles.cancelButton, { borderColor: "#047857" }]}
+                      >
+                        <Ionicons name="shield-checkmark" size={13} color="#047857" />
+                        <Text style={[styles.sendButtonText, { color: "#047857" }]}>تأیید دوم</Text>
+                      </Pressable>
+                    ) : null}
                     {row.status === "SCHEDULED" ? (
                       <Pressable accessibilityRole="button" onPress={() => void doCancel(row)} disabled={busy} style={styles.cancelButton}>
                         <Ionicons name="close" size={13} color={COLORS.amberText} />

@@ -27,7 +27,7 @@ export async function GET() {
         { customerId: session.id },
         { againstUserId: session.id },
         { againstShopId: session.id },
-        { customer: { userId: session.id } },
+        { customer: { id: session.id } },
       ],
     },
     orderBy: { createdAt: "desc" },

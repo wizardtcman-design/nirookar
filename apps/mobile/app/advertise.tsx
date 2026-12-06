@@ -185,7 +185,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     fontSize: 13,
     fontWeight: "600",
-    color: COLORS.textPrimary,
+    color: COLORS.text,
     textAlign: "right",
   },
   chipRow: { gap: SPACING.xs, paddingVertical: 4 },

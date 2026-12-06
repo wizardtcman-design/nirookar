@@ -207,6 +207,7 @@ interface WalletData {
 }
 
 function CustomerDashboard({ user, initialTab, initialQuery, initialCategory, onTabChange }: { user: RegisteredUser; initialTab?: CustomerPanelTab; initialQuery?: string; initialCategory?: string; onTabChange?: (tab: CustomerPanelTab) => void }) {
+  const router = useRouter();
   const { installers, loading, errorMessage, reload, favoriteList, toggleFavorite, favoritesLoading } = useShowcase();
   // بیلد ۰۲۲ — تب اول «🏠 خانه»؛ پنج تب اصلی + بخش‌های دوم پروفایل
   const [activeTab, setActiveTab] = useState<CustomerPanelTab>(initialTab ?? "home");

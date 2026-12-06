@@ -80,7 +80,7 @@ interface SectionProps {
 const SECTIONS: Record<string, (props: SectionProps) => React.ReactNode> = {
   overview: ({ role }: SectionProps) => <OverviewSection role={role} />,
   users: ({ role }: SectionProps) => <UsersSection role={role} />,
-  broadcasts: () => <BroadcastsSection />,
+  broadcasts: ({ role }: SectionProps) => <BroadcastsSection role={role} />,
   shops: () => <ShopsSection />,
   installers: () => <InstallersSection />,
   /* بیلد 027 — وانت بارها */

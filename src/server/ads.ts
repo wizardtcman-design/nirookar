@@ -531,7 +531,7 @@ async function validateLinkOwnership(input: CreateCampaignInput): Promise<boolea
   switch (input.linkType) {
     case "SHOP": {
       if (input.advertiserType !== "SHOP") return false;
-      const shop = await db.user.findFirst({ where: { id: target, role: "SHOP", deletedAt: null }, select: { id: true } });
+      const shop = await db.user.findFirst({ where: { id: target, role: "shop", deletedAt: null }, select: { id: true } });
       return Boolean(shop && (shop.id === input.advertiserUserId || shop.id === input.advertiserShopId));
     }
     case "INSTALLER": {
@@ -563,6 +563,18 @@ async function hasDateCollision(
   startAt: Date,
   endAt: Date,
 ): Promise<boolean> {
+  return hasDateCollisionExcluding(tx, placement, position, startAt, endAt, null);
+}
+
+/** همان بررسی برخورد با استثناکردن یک کمپین مشخص — برای تأیید ادمین (اصلاح بیلد 028) */
+async function hasDateCollisionExcluding(
+  tx: Prisma.TransactionClient,
+  placement: AdPlacement,
+  position: number,
+  startAt: Date,
+  endAt: Date,
+  excludeCampaignId: string | null,
+): Promise<boolean> {
   const conflict = await tx.adCampaign.findFirst({
     where: {
       placement,
@@ -570,6 +582,7 @@ async function hasDateCollision(
       status: { in: ["ACTIVE", "PAUSED", "APPROVED_PENDING_PAYMENT"] },
       startAt: { lte: endAt },
       endAt: { gte: startAt },
+      ...(excludeCampaignId ? { id: { not: excludeCampaignId } } : {}),
     },
     select: { id: true, status: true },
   });
@@ -832,6 +845,215 @@ export async function payAdCampaignFromWallet(
   return { ok: true, value: { status: "ACTIVE" } };
 }
 
+/* ─────────── پرداخت درگاهی کمپین (S3 مرحلهٔ ۵) ─────────── */
+
+/**
+ * شروع پرداخت کمپین با درگاه (سندباکس/زرین‌پال/...) — بیلد 028.
+ *
+ * وقتی کیف پول کافی نیست یا ads.allowWalletPayment خاموش است، تبلیغ‌دهنده
+ * می‌تواند از طریق درگاه فعلی پرداخت کند. نیت پرداخت در مدل مستقل
+ * AdPaymentIntent ثبت می‌شود تا جریان امانی PaymentIntent سفارش‌ها
+ * دست‌نخورده بماند. انقضا از settings.payment.intentExpiryMinutes.
+ */
+export async function createAdGatewayPayment(
+  campaignId: string,
+  advertiserUserId: string,
+  originBase: string,
+): Promise<AdsResult<{ redirectUrl: string; intentId: string; gateway: string; amount: number }>> {
+  const settings = await loadPlatformSettings();
+  if (!settings.ads.allowGatewayPayment) {
+    return { ok: false, error: "پرداخت با درگاه در تنظیمات غیرفعال است.", status: 400 };
+  }
+  const campaign = await db.adCampaign.findUnique({ where: { id: campaignId } });
+  if (!campaign || campaign.advertiserUserId !== advertiserUserId) {
+    return { ok: false, error: "کمپین یافت نشد.", status: 404 };
+  }
+  if (campaign.status === "ACTIVE") {
+    return { ok: false, error: "این کمپین قبلاً پرداخت و فعال شده است.", status: 409 };
+  }
+  if (campaign.status !== "APPROVED_PENDING_PAYMENT") {
+    return { ok: false, error: "پرداخت این کمپین تا تأیید مدیریت فعال نمی‌شود.", status: 409 };
+  }
+
+  const gatewayMod = await import("@/lib/payment");
+  const gateway = gatewayMod.resolveGateway(settings);
+  const expiresAt = new Date(Date.now() + settings.payment.intentExpiryMinutes * 60_000);
+
+  const intent = await db.adPaymentIntent.create({
+    data: {
+      campaignId,
+      advertiserUserId,
+      amount: campaign.pricePaid,
+      gateway: gateway.id,
+      status: "INITIATED",
+      expiresAt,
+    },
+  });
+
+  try {
+    const callbackUrl = `${(settings.payment.callbackBaseUrl || originBase).replace(/\/$/, "")}/api/ads/payments/callback`;
+    const result = await gateway.request(campaign.pricePaid, callbackUrl, {
+      intentId: intent.id,
+      campaignTitle: campaign.title,
+      kind: "AD_PURCHASE",
+    });
+    await db.adPaymentIntent.update({ where: { id: intent.id }, data: { authority: result.authority } });
+    await writeAudit({
+      actorId: advertiserUserId,
+      actorRole: "advertiser",
+      action: "AD_GATEWAY_PAYMENT_STARTED",
+      entityType: "AdPaymentIntent",
+      entityId: intent.id,
+      details: { campaignId, amount: campaign.pricePaid, gateway: gateway.id },
+    });
+    return { ok: true, value: { redirectUrl: result.redirectUrl, intentId: intent.id, gateway: gateway.id, amount: campaign.pricePaid } };
+  } catch (error) {
+    await db.adPaymentIntent.update({
+      where: { id: intent.id },
+      data: { status: "FAILED", metadata: JSON.stringify({ error: String(error instanceof Error ? error.message : error) }) },
+    });
+    return {
+      ok: false,
+      error: error instanceof Error && error.name === "GatewayNotConfiguredError"
+        ? "درگاه پرداخت پیکربندی نشده است — با پشتیبانی تماس بگیرید یا از کیف پول استفاده کنید."
+        : "شروع پرداخت در درگاه ناموفق بود — دوباره تلاش کنید.",
+      status: 502,
+    };
+  }
+}
+
+/** جزئیات نیت پرداخت تبلیغ — برای صفحهٔ تأیید شبیه‌سازی درگاه (مالک یا ادمین) */
+export async function getAdPaymentIntentDetail(
+  intentId: string,
+  viewer: { userId: string; isAdmin: boolean },
+): Promise<
+  | { ok: false; error: string; status: number }
+  | {
+      ok: true;
+      value: {
+        id: string;
+        campaignId: string;
+        campaignTitle: string;
+        amount: number;
+        gateway: string;
+        status: string;
+        refId: string | null;
+        cardMask: string | null;
+        createdAt: string;
+      };
+    }
+> {
+  const intent = await db.adPaymentIntent.findUnique({ where: { id: intentId }, include: { campaign: { select: { title: true } } } });
+  if (!intent) return { ok: false, error: "تراکنش یافت نشد.", status: 404 };
+  if (!viewer.isAdmin && intent.advertiserUserId !== viewer.userId) {
+    return { ok: false, error: "این تراکنش متعلق به شما نیست.", status: 403 };
+  }
+  return {
+    ok: true,
+    value: {
+      id: intent.id,
+      campaignId: intent.campaignId,
+      campaignTitle: intent.campaign.title,
+      amount: intent.amount,
+      gateway: intent.gateway,
+      status: intent.status,
+      refId: intent.refId,
+      cardMask: intent.cardMask,
+      createdAt: intent.createdAt.toISOString(),
+    },
+  };
+}
+
+/**
+ * ثبت نتیجهٔ پرداخت درگاه — مسیر مشترک POST سندباکس و GET redirect واقعی.
+ * claim وضعیت داخل تراکنش: کمپین فقط از APPROVED_PENDING_PAYMENT به ACTIVE
+ * می‌رود؛ دوباره‌پرداختن ۴۰۹ می‌دهد. ردیف AD_PURCHASE با balanceAfter بدون
+ * تغییر کیف (پول از درگاه آمده، نه از کیف) ثبت می‌شود تا گزارش درآمد کامل بماند.
+ */
+export async function captureAdGatewayPayment(
+  intentId: string,
+  authority: string,
+  verify: { success: boolean; refId: string | null; cardMask: string | null },
+): Promise<{ ok: boolean; error?: string; httpStatus?: number; campaignId?: string; refId?: string | null }> {
+  const intent = await db.adPaymentIntent.findUnique({ where: { id: intentId }, include: { campaign: true } });
+  if (!intent) return { ok: false, error: "تراکنش یافت نشد.", httpStatus: 404 };
+  if (intent.status === "CAPTURED") {
+    /* idempotent — رسید واقعی، بدون تغییر دوباره */
+    return { ok: true, campaignId: intent.campaignId, refId: intent.refId };
+  }
+  if (intent.expiresAt.getTime() < Date.now()) {
+    await db.adPaymentIntent.update({ where: { id: intentId }, data: { status: "FAILED", metadata: JSON.stringify({ error: "انقضای تراکنش" }) } });
+    return { ok: false, error: "مهلت تراکنش به پایان رسیده است — دوباره تلاش کنید.", httpStatus: 410 };
+  }
+
+  if (!verify.success) {
+    await db.adPaymentIntent.update({
+      where: { id: intentId },
+      data: { status: "FAILED", authority, metadata: JSON.stringify({ error: "تأیید درگاه ناموفق" }) },
+    });
+    return { ok: false, error: "پرداخت در درگاه تأیید نشد.", httpStatus: 402 };
+  }
+
+  const campaign = intent.campaign;
+  const walletRole = walletRoleForAdvertiser(campaign.advertiserType as AdvertiserType);
+  const wallet = await getOrCreateWallet(campaign.advertiserUserId, walletRole);
+
+  const claimed = await db.$transaction(async (tx) => {
+    const claimedIntent = await tx.adPaymentIntent.updateMany({
+      where: { id: intentId, status: "INITIATED" },
+      data: { status: "CAPTURED", authority, refId: verify.refId, cardMask: verify.cardMask, capturedAt: new Date() },
+    });
+    if (claimedIntent.count === 0) return null;
+    const claimedCampaign = await tx.adCampaign.updateMany({
+      where: { id: intent.campaignId, status: "APPROVED_PENDING_PAYMENT" },
+      data: { status: "ACTIVE", paymentIntentRef: `ad-gateway:${intentId}` },
+    });
+    if (claimedCampaign.count === 0) return null;
+    await tx.walletLedger.create({
+      data: {
+        userId: campaign.advertiserUserId,
+        role: walletRole,
+        walletId: wallet.id,
+        kind: "AD_PURCHASE",
+        direction: "DEBIT",
+        amount: intent.amount,
+        description: `خرید تبلیغ «${campaign.title}» با درگاه ${intent.gateway} (خارج از کیف پول)`,
+        balanceAfter: wallet.availableBalance,
+      },
+    });
+    return true;
+  });
+
+  if (!claimed) return { ok: false, error: "این تراکنش قبلاً نهایی شده است.", httpStatus: 409 };
+
+  await writeAudit({
+    actorId: campaign.advertiserUserId,
+    actorRole: "advertiser",
+    action: "AD_GATEWAY_PAYMENT_CAPTURED",
+    entityType: "AdPaymentIntent",
+    entityId: intentId,
+    details: { campaignId: intent.campaignId, amount: intent.amount, refId: verify.refId, gateway: intent.gateway },
+  });
+
+  await notify({
+    userId: campaign.advertiserUserId,
+    role: notifyRoleForAdvertiser(campaign.advertiserType as AdvertiserType),
+    type: "AD_CAMPAIGN_APPROVED",
+    title: "کمپین تبلیغ شما فعال شد",
+    body: `کمپین «${campaign.title}» با پرداخت درگاه فعال شد.`,
+  }).catch(() => undefined);
+
+  return { ok: true, campaignId: intent.campaignId, refId: verify.refId };
+}
+
+/** ثبت شکست پرداخت درگاه — از هر دو مسیر POST/GET */
+export async function failAdGatewayPayment(intentId: string, authority: string, reason: string): Promise<void> {
+  await db.adPaymentIntent.updateMany({
+    where: { id: intentId, status: "INITIATED" },
+    data: { status: "FAILED", authority, metadata: JSON.stringify({ error: reason.slice(0, 200) }) },
+  });
+}
+
 /* ─────────── بازگشت وجه کمپین — رد ادمین / لغو ─────────── */
 
 /** لغو کمپین توسط تبلیغ‌دهنده — قبل از شروع بازگشت کامل؛ بعد از شروع طبق تنظیمات (S3) */
@@ -861,12 +1083,14 @@ export async function cancelAdCampaign(
         ? "PRORATED"
         : "NONE";
 
+  let refundedAmount = 0;
   await db.$transaction(async (tx) => {
     await tx.adCampaign.update({ where: { id: campaignId }, data: { status: "CANCELLED" } });
     if (campaign.advertiserUserId) {
       const walletRole = walletRoleForAdvertiser(campaign.advertiserType as AdvertiserType);
       const wallet = await findWallet(campaign.advertiserUserId, walletRole);
-      if (wallet && campaign.pricePaid > 0) {
+      if (wallet && campaign.pricePaid > 0 && campaign.paymentIntentRef) {
+        /* اصلاح بیلد 028 — بازگشت وجه فقط برای کمپین واقعاً پرداخت‌شده */
         let refund = 0;
         if (policy === "FULL") refund = campaign.pricePaid;
         else if (policy === "PRORATED") {
@@ -874,6 +1098,7 @@ export async function cancelAdCampaign(
           const elapsedMs = Math.max(0, Date.now() - campaign.startAt.getTime());
           refund = Math.round(campaign.pricePaid * Math.max(0, 1 - elapsedMs / Math.max(1, totalMs)));
         }
+        refundedAmount = refund;
         if (refund > 0) {
           await tx.wallet.update({
             where: { id: wallet.id },
@@ -920,7 +1145,7 @@ export async function cancelAdCampaign(
     }).catch(() => undefined);
   }
 
-  return { ok: true, value: { refund: 0 } };
+  return { ok: true, value: { refund: refundedAmount } };
 }
 
 /* ─────────── اقدام‌های ادمین (S7) ─────────── */
@@ -934,11 +1159,35 @@ export async function adminApproveCampaign(
   if (campaign.status !== "PENDING_APPROVAL") {
     return { ok: false, error: "فقط کمپین در انتظار تأیید قابل پذیرش است.", status: 409 };
   }
-  const nextStatus = campaign.pricePaid > 0 || campaign.advertiserType === "PLATFORM" ? "ACTIVE" : "APPROVED_PENDING_PAYMENT";
-  await db.adCampaign.update({
-    where: { id: campaignId },
-    data: { status: nextStatus, approvedByAdminId: admin.id, approvedAt: new Date() },
-  });
+
+  /* اصلاح بیلد 028 — تأیید همیشه به «APPROVED_PENDING_PAYMENT» می‌رود؛
+     فعال‌سازی فقط پس از پرداخت (کیف پول یا درگاه) رخ می‌دهد تا هیچ کمپینی
+     بدون پرداخت فعال نشود. بررسی برخورد تاریخ هم داخل تراکنش انجام می‌شود
+     تا دو کمپین PENDING_APPROVAL برای همان جایگاه هرگز هم‌زمان فعال نشوند. */
+  const nextStatus = "APPROVED_PENDING_PAYMENT";
+  try {
+    await db.$transaction(async (tx) => {
+      if (
+        await hasDateCollisionExcluding(tx, campaign.placement as AdPlacement, campaign.position, campaign.startAt, campaign.endAt, campaignId)
+      ) {
+        throw new DateCollisionError();
+      }
+      const claimed = await tx.adCampaign.updateMany({
+        where: { id: campaignId, status: "PENDING_APPROVAL" },
+        data: { status: nextStatus, approvedByAdminId: admin.id, approvedAt: new Date() },
+      });
+      if (claimed.count === 0) throw new DateCollisionError();
+    });
+  } catch (error) {
+    if (error instanceof DateCollisionError) {
+      return {
+        ok: false,
+        error: "این جایگاه در این تاریخ‌ها پیش‌تر به کمپین دیگری اختصاص یافته است — تأیید این کمپین ممکن نیست.",
+        status: 409,
+      };
+    }
+    throw error;
+  }
   await writeAudit({
     actorId: admin.id,
     actorName: admin.displayName,
@@ -954,10 +1203,7 @@ export async function adminApproveCampaign(
       role: notifyRoleForAdvertiser(campaign.advertiserType as AdvertiserType),
       type: "AD_CAMPAIGN_APPROVED",
       title: "کمپین تبلیغ شما تأیید شد",
-      body:
-        nextStatus === "ACTIVE"
-          ? `کمپین «${campaign.title}» فعال شد.`
-          : `کمپین «${campaign.title}» تأیید شد — اکنون می‌توانید پرداخت را انجام دهید.`,
+      body: `کمپین «${campaign.title}» تأیید شد — اکنون می‌توانید پرداخت را انجام دهید.`,
     }).catch(() => undefined);
   }
   return { ok: true, value: { status: nextStatus } };
@@ -980,7 +1226,9 @@ export async function adminRejectCampaign(
       where: { id: campaignId },
       data: { status: "REJECTED", rejectionReason: reason.slice(0, 300) },
     });
-    if (campaign.advertiserUserId && campaign.pricePaid > 0) {
+    if (campaign.advertiserUserId && campaign.pricePaid > 0 && campaign.paymentIntentRef) {
+      /* اصلاح بیلد 028 — بازگشت وجه فقط برای کمپین واقعاً پرداخت‌شده
+         (paymentIntentRef پس از پرداخت کیف/درگاه ست می‌شود) */
       const walletRole = walletRoleForAdvertiser(campaign.advertiserType as AdvertiserType);
       const wallet = await findWallet(campaign.advertiserUserId, walletRole);
       if (wallet) {

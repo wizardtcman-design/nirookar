@@ -24,6 +24,7 @@ import { VanetbarOrderView } from "@/components/nirookar/vanetbar/transport-orde
 import { VanetbarPublicProfileView } from "@/components/nirookar/vanetbar/vanetbar-public-profile";
 import { StatusView } from "@/components/nirookar/views/status-view";
 import { SandboxPaymentView } from "@/components/nirookar/payments/sandbox-payment-view";
+import { AdsGatewayPayView } from "@/components/nirookar/ads/ads-gateway-pay-view";
 import { WarrantyCertificateView } from "@/components/nirookar/warranty/warranty-certificate-view";
 import { CartView } from "@/components/nirookar/market/cart-view";
 import { ProductDetailView } from "@/components/nirookar/market/product-detail-view";
@@ -60,10 +61,12 @@ export default function Page() {
   /* بیلد 017 — صفحات مستقل: درگاه سندباکس (بدون هدر اپ) و گواهی گارانتی
      (با هدر اپ) — هر دو بدون نوار پایین تا ظاهر درگاه/گواهی حفظ شود. */
   const isSandboxPayment = view === "sandbox-payment";
+  /* بیلد 028 — درگاه سندباکس تبلیغ: کاملاً مستقل، بدون هدر اپ */
+  const isAdsGatewayPay = view === "ads-sandbox-pay";
   const isWarranty = view === "warranty";
   const isCart = view === "cart";
   const isProduct = view === "product";
-  const isStandaloneView = isSandboxPayment || isWarranty || isCart || isProduct;
+  const isStandaloneView = isSandboxPayment || isAdsGatewayPay || isWarranty || isCart || isProduct;
 
   // با هر جابه‌جایی بین نماها، اسکرول محتوای میانی به بالای صفحه برمی‌گردد
   useEffect(() => {
@@ -75,6 +78,8 @@ export default function Page() {
       <div className="fixed inset-0 flex h-[100dvh] w-full flex-col overflow-hidden bg-brand-bg">
         {view === "admin" ? (
           <AdminApp />
+        ) : isAdsGatewayPay ? (
+          <AdsGatewayPayView />
         ) : isStandaloneView ? (
           <>
             {!isSandboxPayment ? <AppHeader current={view} /> : null}

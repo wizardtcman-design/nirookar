@@ -238,6 +238,10 @@ model User {
    */
   pushTokens        PushToken[]
   pushPreferences   PushPreference[]
+  /**
+   * بیلد 028 — نیت‌های پرداخت درگاهی تبلیغ این کاربر
+   */
+  adPaymentIntents  AdPaymentIntent[] @relation("AdPaymentIntentUser")
 
   @@unique([phone, role])
   @@unique([nationalId, role])
@@ -2290,12 +2294,64 @@ model BroadcastNotification {
    */
   creatorId       String
   createdAt       DateTime  @default(now())
+  /**
+   * بیلد 028 — S12: اگر گیرندگان تخمینی بیش از notifications.requireConfirmationOver
+   * یا ارسال‌های امروز سازنده بیش از notifications.adminBroadcastMaxPerDay باشد،
+   * تأیید دومین ادمین با نقش SUPER_ADMIN الزامی است (به‌جز خود فرستنده).
+   */
+  needsSuperApproval Boolean @default(false)
+  /**
+   * بیلد 028 — تأیید دوم SUPER_ADMIN؛ متمایز از فرستنده
+   */
+  superApprovedById   String?
+  superApprovedByName String?
+  superApprovedAt     DateTime?
 
   creator    User           @relation("BroadcastCreator", fields: [creatorId], references: [id], onDelete: Cascade)
   recipients Notification[]
 
   @@index([status, scheduledAt])
   @@index([creatorId, createdAt])
+}
+
+/**
+ * ═══════════════ بیلد 028 — نیت پرداخت درگاهی تبلیغ ═══════════════
+ *
+ * پرداخت کمپین با درگاه (سندباکس/زرین‌پال/...) خارج از کیف پول؛ مدل مستقل از
+ * PaymentIntent سفارش‌ها تا جریان امانی بیلد 022/023 دست‌نخورده بماند.
+ * ادب‌پذیری: بسته شدن تراکنش داخل db.$transaction با claim وضعیت —
+ * پرداخت دوباره ۴۰۹ می‌دهد.
+ */
+model AdPaymentIntent {
+  id               String   @id @default(cuid())
+  campaignId       String
+  advertiserUserId String
+  /**
+   * مبلغ به تومان — snapshot از قیمت کمپین هنگام شروع پرداخت
+   */
+  amount           Int
+  /**
+   * SANDBOX | ZARINPAL | IDPAY | NEXTPAY
+   */
+  gateway          String
+  /**
+   * INITIATED | CAPTURED | FAILED | CANCELLED
+   */
+  status           String   @default("INITIATED")
+  authority        String?
+  refId            String?
+  cardMask         String?
+  metadata         String?
+  createdAt        DateTime @default(now())
+  capturedAt       DateTime?
+  expiresAt        DateTime
+
+  campaign AdCampaign @relation("AdPaymentIntentCampaign", fields: [campaignId], references: [id], onDelete: Cascade)
+  user     User       @relation("AdPaymentIntentUser", fields: [advertiserUserId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, status])
+  @@index([advertiserUserId, createdAt])
+  @@index([authority])
 }
 
 /**
@@ -2739,6 +2795,11 @@ model AdCampaign {
   @@index([placement, position, startAt, endAt])
   @@index([advertiserUserId, status])
   @@index([status, endAt])
+
+  /**
+   * بیلد 028 — نیت‌های پرداخت درگاهی این کمپین
+   */
+  paymentIntents AdPaymentIntent[] @relation("AdPaymentIntentCampaign")
 }
 
 /**

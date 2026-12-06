@@ -161,6 +161,8 @@ function BuyWizard({ advertiserType, onDone }: { advertiserType: AdvertiserType;
   const [discountTiers, setDiscountTiers] = useState<Array<{ minDays: number; percent: number }>>([]);
   const [requireApproval, setRequireApproval] = useState(true);
   const [allowWallet, setAllowWallet] = useState(true);
+  /* بیلد 028 — پرداخت درگاهی (S3 مرحلهٔ ۵) */
+  const [allowGateway, setAllowGateway] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [createdStatus, setCreatedStatus] = useState<string>("");
@@ -190,6 +192,7 @@ function BuyWizard({ advertiserType, onDone }: { advertiserType: AdvertiserType;
           settings?: {
             requireApproval: boolean;
             allowWalletPayment: boolean;
+            allowGatewayPayment: boolean;
             durationDiscountTiers: Array<{ minDays: number; percent: number }>;
             maxTitleLength: number;
             maxSubtitleLength: number;
@@ -198,6 +201,7 @@ function BuyWizard({ advertiserType, onDone }: { advertiserType: AdvertiserType;
         if (data.ok && data.settings) {
           setRequireApproval(data.settings.requireApproval);
           setAllowWallet(data.settings.allowWalletPayment);
+          setAllowGateway(data.settings.allowGatewayPayment ?? true);
           setDiscountTiers(data.settings.durationDiscountTiers ?? []);
           setTitleMax(data.settings.maxTitleLength ?? 40);
           setSubtitleMax(data.settings.maxSubtitleLength ?? 60);
@@ -312,6 +316,36 @@ function BuyWizard({ advertiserType, onDone }: { advertiserType: AdvertiserType;
     }
   }
 
+  /** بیلد 028 — پرداخت با درگاه (سندباکس/زرین‌پال) — مسیر redirect سرور به نما تبدیل می‌شود */
+  async function payFromGateway() {
+    if (!createdId) return;
+    setSubmitting(true);
+    try {
+      const response = await fetch(`/api/ads/campaigns/${createdId}/pay-gateway`, { method: "POST", credentials: "same-origin" });
+      const data = (await response.json()) as { ok?: boolean; error?: string; redirectUrl?: string };
+      if (!response.ok || !data.ok || !data.redirectUrl) {
+        toast.error(data.error ?? "شروع پرداخت در درگاه ناموفق بود.");
+        return;
+      }
+      /* redirectUrl سرور «/payments/sandbox/<id>» است؛ در اپ تک‌صفحه‌ای به
+         نما‌ی درگاه تبلیغ (#/ads/payments/sandbox/<id>) تبدیل می‌شود. درگاه واقعی
+         (زرین‌پال) URL مطلق می‌دهد و مستقیم باز می‌شود. */
+      const url = data.redirectUrl;
+      if (url.startsWith("/payments/sandbox/")) {
+        const intentId = url.replace("/payments/sandbox/", "");
+        window.location.hash = `#/ads/payments/sandbox/${encodeURIComponent(intentId)}`;
+      } else if (url.startsWith("/")) {
+        window.location.hash = url.slice(1).startsWith("#") ? url.slice(2) : `#${url}`;
+      } else {
+        window.location.href = url;
+      }
+    } catch {
+      toast.error("خطای شبکه در پرداخت درگاهی.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   /* پیش‌نمایش داخل اسلایدر — نسبت ۱۶:۹ (S3 مرحله ۴) */
   if (step === 4 && selectedPkg && price) {
     return (
@@ -407,6 +441,16 @@ function BuyWizard({ advertiserType, onDone }: { advertiserType: AdvertiserType;
                 className="min-h-[44px] rounded-xl bg-brand-teal text-[13px] font-black text-white disabled:opacity-60"
               >
                 پرداخت از کیف پول
+              </button>
+            ) : null}
+            {createdStatus === "APPROVED_PENDING_PAYMENT" && allowGateway ? (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void payFromGateway()}
+                className="min-h-[44px] rounded-xl border border-teal-600 bg-white text-[13px] font-black text-teal-700 disabled:opacity-60"
+              >
+                پرداخت با درگاه (کارت بانکی)
               </button>
             ) : null}
             <button
@@ -758,6 +802,32 @@ function CampaignsList({ advertiserType }: { advertiserType: AdvertiserType }) {
     }
   }
 
+  /** بیلد 028 — پرداخت درگاهی کمپین موجود از لیست */
+  async function payCampaignGateway(id: string) {
+    setBusyId(id);
+    try {
+      const response = await fetch(`/api/ads/campaigns/${id}/pay-gateway`, { method: "POST", credentials: "same-origin" });
+      const data = (await response.json()) as { ok?: boolean; error?: string; redirectUrl?: string };
+      if (!response.ok || !data.ok || !data.redirectUrl) {
+        toast.error(data.error ?? "شروع پرداخت در درگاه ناموفق بود.");
+        return;
+      }
+      const url = data.redirectUrl;
+      if (url.startsWith("/payments/sandbox/")) {
+        const intentId = url.replace("/payments/sandbox/", "");
+        window.location.hash = `#/ads/payments/sandbox/${encodeURIComponent(intentId)}`;
+      } else if (url.startsWith("/")) {
+        window.location.hash = url.slice(1).startsWith("#") ? url.slice(2) : `#${url}`;
+      } else {
+        window.location.href = url;
+      }
+    } catch {
+      toast.error("خطای شبکه در پرداخت درگاهی.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function extendCampaign(id: string) {
     const days = window.prompt("تعداد روز تمدید؟", String(3));
     if (!days) return;
@@ -842,7 +912,17 @@ function CampaignsList({ advertiserType }: { advertiserType: AdvertiserType }) {
                 onClick={() => void payCampaign(campaign.id)}
                 className="min-h-[40px] rounded-xl bg-brand-teal px-3 text-[12px] font-black text-white disabled:opacity-60"
               >
-                پرداخت
+                پرداخت از کیف پول
+              </button>
+            ) : null}
+            {campaign.status === "APPROVED_PENDING_PAYMENT" && allowGateway ? (
+              <button
+                type="button"
+                disabled={busyId === campaign.id}
+                onClick={() => void payCampaignGateway(campaign.id)}
+                className="min-h-[40px] rounded-xl border border-teal-600 bg-white px-3 text-[12px] font-black text-teal-700 disabled:opacity-60"
+              >
+                پرداخت با درگاه
               </button>
             ) : null}
             {["DRAFT", "PENDING_APPROVAL", "APPROVED_PENDING_PAYMENT", "EXPIRED", "REJECTED", "CANCELLED"].includes(campaign.status) ? (

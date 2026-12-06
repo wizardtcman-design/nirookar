@@ -35,6 +35,7 @@ export type ViewId =
   | "merchant-push"
   | "admin"
   | "sandbox-payment"
+  | "ads-sandbox-pay"
   | "warranty"
   | "cart"
   | "product"
@@ -83,6 +84,8 @@ function parseHash(hash: string): ViewId {
   if (route.startsWith("#/admin")) return "admin";
   // بیلد 017 — زیرمسیرهای دارای پارامتر: درگاه پرداخت سندباکس و گواهی گارانتی
   if (route.startsWith("#/payments/sandbox/")) return "sandbox-payment";
+  // بیلد 028 — درگاه پرداخت سندباکس تبلیغ (AdPaymentIntent)
+  if (route.startsWith("#/ads/payments/sandbox/")) return "ads-sandbox-pay";
   if (route.startsWith("#/warranty/")) return "warranty";
   // بیلد 022 — بازار باسلامی: صفحه سبد خرید و جزئیات محصول (#/products/{shopId}/{productId})
   if (route.startsWith("#/products/")) return "product";

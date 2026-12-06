@@ -138,9 +138,11 @@ interface PrimaryButtonProps {
   color?: string;
   disabled?: boolean;
   style?: ViewStyle;
+  /** بیلد 028 — variant اختیاری: outline برای دکمه‌های ثانویه */
+  variant?: "solid" | "outline";
 }
 
-export function PrimaryButton({ label, onPress, color = COLORS.teal, disabled = false, style }: PrimaryButtonProps) {
+export function PrimaryButton({ label, onPress, color = COLORS.teal, disabled = false, style, variant = "solid" }: PrimaryButtonProps) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -149,13 +151,22 @@ export function PrimaryButton({ label, onPress, color = COLORS.teal, disabled = 
       android_ripple={{ color: "rgba(255,255,255,0.2)" }}
       style={({ pressed }) => [
         styles.primaryButton,
-        { backgroundColor: color },
+        variant === "outline"
+          ? { backgroundColor: COLORS.white, borderWidth: 1.5, borderColor: color }
+          : { backgroundColor: color },
         disabled && { opacity: 0.6 },
         pressed && { opacity: 0.9 },
         style,
       ]}
     >
-      <Text style={styles.primaryButtonLabel}>{label}</Text>
+      <Text
+        style={[
+          styles.primaryButtonLabel,
+          variant === "outline" ? { color } : null,
+        ]}
+      >
+        {label}
+      </Text>
     </Pressable>
   );
 }

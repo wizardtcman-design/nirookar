@@ -53,7 +53,7 @@ export function emitPushReask(): void {
 }
 
 export function PushOnboardingProvider({ children }: { children: ReactNode }) {
-  const { sessionState } = useSession();
+  const { bootstrapping } = useSession();
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [updated, setUpdated] = useState(false);
@@ -79,7 +79,7 @@ export function PushOnboardingProvider({ children }: { children: ReactNode }) {
 
   /* نمایش اولین بار + listener رویداد reask */
   useEffect(() => {
-    if (!sessionState) return;
+    if (bootstrapping) return;
     let cancelled = false;
     void (async () => {
       const show = await shouldShowOnboarding();
@@ -100,7 +100,7 @@ export function PushOnboardingProvider({ children }: { children: ReactNode }) {
       cancelled = true;
       reaskListeners.delete(listener);
     };
-  }, [sessionState]);
+  }, [bootstrapping]);
 
   const allow = useCallback(async () => {
     setBusy(true);
@@ -175,7 +175,7 @@ const styles = StyleSheet.create({
     padding: SPACING.lg,
     paddingBottom: SPACING.xl,
   },
-  title: { fontSize: 16, fontWeight: "800", color: COLORS.textPrimary, textAlign: "right" },
+  title: { fontSize: 16, fontWeight: "800", color: COLORS.text, textAlign: "right" },
   body: { marginTop: SPACING.sm, fontSize: 13, lineHeight: 21, fontWeight: "600", color: COLORS.textSecondary, textAlign: "right" },
   buttonRow: { flexDirection: "row-reverse", gap: SPACING.sm, marginTop: SPACING.lg },
   allowButton: {

@@ -303,7 +303,7 @@ const styles = StyleSheet.create({
   },
   rowBody: { flex: 1, minWidth: 0 },
   rowTitle: { fontSize: 13, fontWeight: "700", color: COLORS.textSecondary },
-  rowTitleUnread: { fontWeight: "800", color: COLORS.textPrimary },
+  rowTitleUnread: { fontWeight: "800", color: COLORS.text },
   rowBodyText: { marginTop: 2, fontSize: 12, lineHeight: 18, fontWeight: "600", color: COLORS.textSecondary },
   rowMeta: { marginTop: 4, fontSize: 10, fontWeight: "700", color: "#94a3b8" },
   unreadDot: { width: 8, height: 8, borderRadius: 999, backgroundColor: COLORS.coral, marginTop: 6 },

@@ -8,7 +8,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { SessionProvider } from "../src/session";
 import { ShowcaseProvider } from "../src/showcase";
 import { flush, getDeviceId, shouldSendLaunch, startTelemetryTimer, trackEvent } from "../src/lib/telemetry";
-import { installPushHandlers } from "../src/push-client";
+import { installPushHandlers, setPushDeepLinkHandler } from "../src/push-client";
 import { emitDeepLink } from "../src/deep-link-events";
 import { PushOnboardingProvider } from "../src/push-onboarding";
 

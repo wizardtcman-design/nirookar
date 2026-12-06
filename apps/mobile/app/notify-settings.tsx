@@ -160,7 +160,7 @@ const styles = StyleSheet.create({
   list: { gap: SPACING.xs, marginTop: SPACING.xs },
   card: { borderRadius: RADII.md, borderWidth: 1, borderColor: "#e2e8f0", backgroundColor: "#fff", padding: SPACING.sm },
   cardHead: { flexDirection: "row-reverse", alignItems: "center", justifyContent: "space-between" },
-  cardTitle: { fontSize: 13.5, fontWeight: "800", color: COLORS.textPrimary },
+  cardTitle: { fontSize: 13.5, fontWeight: "800", color: COLORS.text },
   lockBadge: { flexDirection: "row-reverse", alignItems: "center", gap: 3, backgroundColor: "#f1f5f9", borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
   lockText: { fontSize: 10, fontWeight: "800", color: COLORS.textSecondary },
   cardHint: { marginTop: 4, fontSize: 11.5, lineHeight: 18, fontWeight: "600", color: COLORS.textMuted },

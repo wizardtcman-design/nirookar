@@ -183,15 +183,68 @@ function withProfileStatusFilter(where: Record<string, unknown>): Record<string,
 /**
  * ارسال واقعی یک broadcast — ساخت Notification برای هر مخاطب.
  * برمی‌گرداند تعداد رکوردهای ساخته‌شده. اگر مخاطبی نبود → 0 (بنر قرمز «به هیچ‌کس ارسال نشد»).
+ *
+ * بیلد 028 (S12/AC18) — گیت تأیید دوم:
+ *  - اگر گیرندگان تخمینی بیش از notifications.requireConfirmationOver باشد، یا
+ *    ارسال‌های امروز سازنده به سقف notifications.adminBroadcastMaxPerDay رسیده باشد،
+ *    ارسال بدون تأیید دومین ادمین SUPER_ADMIN (متمایز از فرستنده) مسدود می‌شود.
+ *  - مسدودی در ردیف broadcast (needsSuperApproval=true) ثبت و پیام روشن برمی‌گردد.
  */
-export async function sendBroadcastNow(broadcastId: string): Promise<{ sentTo: number; capped: boolean }> {
+export type SendBroadcastOutcome =
+  | { status: "NOT_FOUND" }
+  | { status: "BLOCKED_SUPER_APPROVAL"; estimated: number; reason: string }
+  | { status: "SENT"; sentTo: number; capped: boolean };
+
+export async function sendBroadcastNow(broadcastId: string, sender?: { id: string; displayName: string; role: string }): Promise<SendBroadcastOutcome> {
   const broadcast = await db.broadcastNotification.findUnique({ where: { id: broadcastId } });
-  if (!broadcast) return { sentTo: 0, capped: false };
+  if (!broadcast) return { status: "NOT_FOUND" };
   if (broadcast.status === "SENT" || broadcast.status === "CANCELLED") {
-    return { sentTo: broadcast.recipientCount, capped: false };
+    return { status: "SENT", sentTo: broadcast.recipientCount, capped: false };
   }
 
   const settings = await loadPlatformSettings();
+
+  /* بیلد 028 (S12) — گیت تأیید دوم SUPER_ADMIN:
+     - گیرندگان تخمینی بیش از notifications.requireConfirmationOver، یا
+     - ارسال‌های امروز سازنده به سقف notifications.adminBroadcastMaxPerDay رسیده
+     بدون تأیید دومین ادمین SUPER_ADMIN متمایز از فرستنده ارسال نمی‌شود. */
+  if (sender) {
+    const gate = await buildAudienceWhere(
+      broadcast.audienceType as BroadcastAudienceType,
+      broadcast.audiencePayload,
+    );
+    let estimated: number;
+    if (gate.userIds) {
+      const active = await db.user.findMany({
+        where: withProfileStatusFilter({ id: { in: gate.userIds } }) as never,
+        select: { id: true },
+      });
+      estimated = active.length;
+    } else {
+      estimated = await db.user.count({ where: withProfileStatusFilter(gate.where) as never });
+    }
+    const fromDay = new Date();
+    fromDay.setUTCHours(0, 0, 0, 0);
+    const sentToday = await db.auditLog.count({
+      where: { action: "BROADCAST_SENT", actorId: broadcast.creatorId, createdAt: { gte: fromDay } },
+    });
+    const overRecipients = estimated > settings.push.requireConfirmationOver;
+    const overDailyCap = sentToday >= settings.push.adminBroadcastMaxPerDay;
+    if ((overRecipients || overDailyCap) && !broadcast.superApprovedById) {
+      await db.broadcastNotification.update({
+        where: { id: broadcastId },
+        data: { needsSuperApproval: true },
+      });
+      return {
+        status: "BLOCKED_SUPER_APPROVAL",
+        estimated,
+        reason: overRecipients
+          ? `تعداد گیرندگان (${estimated.toLocaleString("fa-IR")}) از سقف ${settings.push.requireConfirmationOver.toLocaleString("fa-IR")} بیشتر است — تأیید دومین ادمین با نقش SUPER_ADMIN الزامی است.`
+          : `سقف ${settings.push.adminBroadcastMaxPerDay.toLocaleString("fa-IR")} ارسال گروهی در امروز پر شده است — تأیید دومین ادمین با نقش SUPER_ADMIN الزامی است.`,
+      };
+    }
+  }
+
   const { userIds, where } = await buildAudienceWhere(
     broadcast.audienceType as BroadcastAudienceType,
     broadcast.audiencePayload,
@@ -224,7 +277,7 @@ export async function sendBroadcastNow(broadcastId: string): Promise<{ sentTo: n
       where: { id: broadcastId },
       data: { status: "SENT", sentAt: new Date(), recipientCount: 0 },
     });
-    return { sentTo: 0, capped };
+    return { status: "SENT", sentTo: 0, capped };
   }
 
   await db.broadcastNotification.update({ where: { id: broadcastId }, data: { status: "SENDING" } });
@@ -285,7 +338,50 @@ export async function sendBroadcastNow(broadcastId: string): Promise<{ sentTo: n
   const { flushPendingPush } = await import("./push");
   await flushPendingPush().catch(() => undefined);
 
-  return { sentTo: targetIds.length, capped };
+  return { status: "SENT", sentTo: targetIds.length, capped };
+}
+
+/**
+ * تأیید دومین ادمین SUPER_ADMIN — بیلد 028 (S12/AC18).
+ * فقط نقش super_admin؛ متمایز از سازندهٔ broadcast؛ یک‌بار برای هر broadcast.
+ */
+export async function approveBroadcastSuper(
+  broadcastId: string,
+  approver: { id: string; displayName: string; role: string },
+): Promise<{ ok: boolean; error?: string; status?: number }> {
+  if (approver.role !== "super_admin") {
+    return { ok: false, error: "تأیید دوم فقط با نقش SUPER_ADMIN ممکن است.", status: 403 };
+  }
+  const broadcast = await db.broadcastNotification.findUnique({ where: { id: broadcastId } });
+  if (!broadcast) return { ok: false, error: "اعلان یافت نشد.", status: 404 };
+  if (broadcast.status === "SENT" || broadcast.status === "CANCELLED") {
+    return { ok: false, error: "این اعلان دیگر نیازی به تأیید ندارد.", status: 409 };
+  }
+  if (broadcast.creatorId === approver.id) {
+    return { ok: false, error: "تأیید دوم باید توسط ادمین دیگری غیر از فرستنده ثبت شود.", status: 403 };
+  }
+  if (broadcast.superApprovedById) {
+    return { ok: false, error: "تأیید دوم قبلاً ثبت شده است.", status: 409 };
+  }
+  await db.broadcastNotification.update({
+    where: { id: broadcastId },
+    data: {
+      needsSuperApproval: true,
+      superApprovedById: approver.id,
+      superApprovedByName: approver.displayName,
+      superApprovedAt: new Date(),
+    },
+  });
+  await writeAudit({
+    actorId: approver.id,
+    actorName: approver.displayName,
+    actorRole: "admin",
+    action: "BROADCAST_SUPER_APPROVED",
+    entityType: "BroadcastNotification",
+    entityId: broadcastId,
+    details: { title: broadcast.title, creatorId: broadcast.creatorId },
+  });
+  return { ok: true };
 }
 
 /** دیپ‌لینک استاندارد broadcast — بیلد 028 (S10) */
@@ -320,8 +416,14 @@ export async function fireDueScheduledBroadcasts(): Promise<{ fired: string[] }>
   const fired: string[] = [];
   for (const item of due) {
     try {
+      /* بیلد 028 — broadcast نیازمند تأیید دوم SUPER_ADMIN که هنوز تأیید نشده
+         در صف موعد ارسال نمی‌شود و برای اقدام دستی ادمین می‌ماند. */
+      const row = await db.broadcastNotification.findUnique({ where: { id: item.id }, select: { needsSuperApproval: true, superApprovedById: true } });
+      if (row?.needsSuperApproval && !row.superApprovedById) {
+        continue;
+      }
       const result = await sendBroadcastNow(item.id);
-      fired.push(`${item.id}:${result.sentTo}`);
+      if (result.status === "SENT") fired.push(`${item.id}:${result.sentTo}`);
     } catch {
       await db.broadcastNotification.update({ where: { id: item.id }, data: { status: "FAILED" } });
     }

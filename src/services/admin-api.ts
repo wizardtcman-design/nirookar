@@ -463,6 +463,10 @@ export interface AdminBroadcastRow {
   clickedCount: number;
   creatorName: string;
   createdAt: string;
+  /** بیلد 028 — گیت تأیید دوم SUPER_ADMIN (S12) */
+  creatorId: string;
+  needsSuperApproval: boolean;
+  superApprovedByName: string | null;
 }
 
 export function fetchAdminBroadcasts(): Promise<{ broadcasts: AdminBroadcastRow[] }> {
@@ -493,6 +497,11 @@ export function createAdminBroadcast(input: CreateBroadcastInput): Promise<{ id:
 
 export function sendAdminBroadcast(id: string): Promise<{ sentTo: number; message: string }> {
   return sendJson(`/api/admin/broadcasts/${id}/send`, "POST", {});
+}
+
+/** بیلد 028 — تأیید دوم SUPER_ADMIN برای broadcast نیازمند تأیید (S12/AC18) */
+export function superApproveBroadcast(id: string): Promise<{ ok: true; message: string }> {
+  return sendJson(`/api/admin/broadcasts/${id}/super-approve`, "POST", {});
 }
 
 export function cancelAdminBroadcast(id: string): Promise<{ message: string }> {

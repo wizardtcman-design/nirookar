@@ -17,7 +17,7 @@ import {
 } from "react-native";
 import { useCallback, useEffect, useMemo, useState, type ComponentProps, lazy, Suspense} from "react";
 
-import { PrimaryButton, SkeletonList, StatusChip, type ProfileStatus } from "./ui";
+import { PrimaryButton, SkeletonList, StatusChip, type ProfileStatus, HonestNotice } from "./ui";
 import { COLORS, RADII, SPACING } from "./theme";
 import { ChatThreadsSection, useChatUnreadCount } from "./chat";
 import { ShopCategoryCardMobile } from "./shop-category-card";
@@ -3537,7 +3537,7 @@ const styles = StyleSheet.create({
     gap: SPACING.xs,
   },
   rentCardTitle: { fontSize: 13.5, fontWeight: "800", color: COLORS.navy },
-  rentCardBody: { fontSize: 12.5, color: COLORS.slate, lineHeight: 20 },
+  rentCardBody: { fontSize: 12.5, color: COLORS.slateLight, lineHeight: 20 },
   rentSectionTitle: { fontSize: 14, fontWeight: "800", color: COLORS.navy },
   rentStatusChip: { fontSize: 12.5, fontWeight: "800", color: "#047857" },
 });
