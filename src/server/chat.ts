@@ -8,6 +8,7 @@ import {
 import { NOTIFICATION_TYPE_FA } from "@shared/order-core";
 import { loadPlatformSettings } from "./installer-view";
 import { writeAudit } from "./audit";
+import { notifyWithPush } from "./push";
 
 /**
  * سرور چت امن — بیلد 018 (دستور مالک، بخش ۱).
@@ -165,7 +166,7 @@ export async function appendSystemMessage(threadId: string, body: string): Promi
   });
 }
 
-/** اعلان درون‌برنامه‌ای پیام جدید — برای طرف مقابل */
+/** اعلان درون‌برنامه‌ای + پوش پیام جدید — بیلد 028 (S13): تابع مشترک notifyWithPush */
 export async function notifyChatMessage(input: {
   threadId: string;
   orderId: string | null;
@@ -175,16 +176,51 @@ export async function notifyChatMessage(input: {
   preview: string;
 }): Promise<void> {
   const fa = NOTIFICATION_TYPE_FA.CHAT_MESSAGE;
-  await db.notification.create({
-    data: {
-      userId: input.recipientId,
-      role: input.recipientRole,
-      type: "CHAT_MESSAGE",
-      title: fa.title,
-      body: `${input.senderName}: ${input.preview}`.slice(0, 300),
-      relatedOrderId: input.orderId,
-    },
+  /* S13 — اگر گیرنده همین الان روی صفحهٔ همین thread است، پوش ارسال نشود */
+  if (isRecipientOnThread(input.recipientId, input.threadId)) return;
+
+  await notifyWithPush({
+    userId: input.recipientId,
+    role: input.recipientRole,
+    type: "CHAT_MESSAGE",
+    title: fa.title,
+    body: `${input.senderName}: ${input.preview}`.slice(0, 300),
+    relatedOrderId: input.orderId,
+    category: "CHAT",
+    deepLink: `nirookar://chat/thread/${input.threadId}`,
+    threadKey: `nirookar://chat/thread/${input.threadId}`,
+    transactional: true,
   });
+}
+
+/* ── بیلد 028 — حضور کلاینت در thread برای قطع پوش بی‌مورد (S13) ── */
+
+interface ThreadPresence {
+  threadId: string;
+  at: number;
+}
+
+const threadPresence = new Map<string, ThreadPresence>();
+const PRESENCE_TTL_MS = 20_000;
+
+/** ثبت حضور — endpoint خواندن پیام‌ها فراخوانی می‌کند */
+export function recordThreadPresence(userId: string, threadId: string): void {
+  threadPresence.set(userId, { threadId, at: Date.now() });
+  /* پاک‌سازی دوره‌ای */
+  if (threadPresence.size > 5_000) {
+    const now = Date.now();
+    for (const [key, value] of threadPresence) {
+      if (now - value.at > PRESENCE_TTL_MS) threadPresence.delete(key);
+    }
+  }
+}
+
+/** آیا گیرنده همین الان روی صفحهٔ همین thread است؟ */
+function isRecipientOnThread(userId: string, threadId: string): boolean {
+  const presence = threadPresence.get(userId);
+  if (!presence) return false;
+  if (Date.now() - presence.at > PRESENCE_TTL_MS) return false;
+  return presence.threadId === threadId;
 }
 
 /**

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Crown, LayoutDashboard, LogOut, ShoppingBag } from "lucide-react";
+import { ArrowRight, Bell, Crown, LayoutDashboard, LogOut, ShoppingBag } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { CompactLogo } from "@/components/nirookar/logo";
@@ -11,6 +11,58 @@ import { toPersianDigits } from "@shared/installer-catalog";
 
 /** بیلد 022 — نمای سبد خرید (ViewId آن با وظیفه وایرینگ جداگانه به navigation.ts اضافه می‌شود) */
 const CART_VIEW = "cart" as ViewId;
+
+/** بیلد 028 — نمای مرکز اعلان‌ها (S10) */
+const NOTIFICATIONS_VIEW = "notifications" as ViewId;
+
+/* ── بیلد 028 — زنگ اعلان هدر: بج خوانده‌نشده با نظرسنجی ۳۰ ثانیه (S10) ── */
+function HeaderNotificationBell() {
+  const { user, adminRole } = useAuth();
+  const [unread, setUnread] = useState(0);
+
+  const load = useCallback(async () => {
+    if (!user) return;
+    try {
+      const response = await fetch("/api/notifications?limit=1", { credentials: "same-origin" });
+      const data = (await response.json()) as { ok?: boolean; unreadCount?: number };
+      if (data.ok) setUnread(Number(data.unreadCount ?? 0));
+    } catch {
+      /* بی‌صدا */
+    }
+  }, [user]);
+
+  /* بیلد 028 — نظرسنجی خارجی ۳۰ ثانیه‌ای (بدون setState همگام در بدنهٔ اثر) */
+  useEffect(() => {
+    if (!user) return;
+    const timer = window.setInterval(() => void load(), 30_000);
+    const first = window.setTimeout(() => void load(), 400);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(first);
+    };
+  }, [load, user]);
+
+  if (!user || adminRole) return null;
+
+  return (
+    <button
+      type="button"
+      onClick={() => navigateToView(NOTIFICATIONS_VIEW)}
+      aria-label={`اعلان‌ها — ${toPersianDigits(unread)} خوانده‌نشده`}
+      className="relative flex size-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-brand-navy transition-colors hover:bg-slate-50"
+    >
+      <Bell className="size-4.5" aria-hidden="true" />
+      {unread > 0 ? (
+        <span
+          aria-hidden="true"
+          className="absolute -right-1 -top-1 flex min-w-[18px] items-center justify-center rounded-full bg-brand-coral px-1 py-0.5 text-[9.5px] font-black leading-none text-white"
+        >
+          {toPersianDigits(unread > 99 ? "99+" : unread)}
+        </span>
+      ) : null}
+    </button>
+  );
+}
 
 /** نگاشت نقش کاربر عادی به پنل شخصی او */
 const PANEL_BY_ROLE: Record<string, ViewId> = {
@@ -153,6 +205,8 @@ export function AppHeader({ current }: AppHeaderProps) {
       </a>
 
       <div className="flex min-w-0 items-center justify-end gap-1.5">
+        {/* بیلد 028 — زنگ اعلان هدر (سمت چپ، قبل از سبد) — S10 */}
+        <HeaderNotificationBell />
         {/* بیلد 022 — سبد خرید مشتری، همیشه قبل از سایر اجزای سمت چپ */}
         <HeaderCartButton />
         {isHome ? (

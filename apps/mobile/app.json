@@ -2,7 +2,7 @@
   "expo": {
     "name": "نیروکار",
     "slug": "nirookar",
-    "version": "0.1.17",
+    "version": "0.1.18",
     "orientation": "portrait",
     "scheme": "nirookar",
     "userInterfaceStyle": "light",
@@ -17,12 +17,13 @@
     },
     "android": {
       "package": "ir.nirookar.app",
-      "versionCode": 47,
+      "versionCode": 48,
       "softwareKeyboardLayoutMode": "pan",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0F2A43"
-      }
+      },
+      "googleServicesFile": "./google-services.json"
     },
     "plugins": [
       "expo-router",

@@ -483,6 +483,8 @@ export interface CreateBroadcastInput {
   audiencePayload?: Record<string, string[]>;
   scheduledAt?: string | null;
   sendNow?: boolean;
+  /** بیلد 028 — دستهٔ پوش گروهی: SYSTEM یا PROMO (S12) */
+  pushCategory?: "SYSTEM" | "PROMO";
 }
 
 export function createAdminBroadcast(input: CreateBroadcastInput): Promise<{ id: string; sentTo?: number }> {

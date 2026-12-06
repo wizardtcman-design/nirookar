@@ -625,6 +625,9 @@ export const WALLET_LEDGER_KINDS = [
   "TRANSPORT_CANCEL_FEE",
   "COMMISSION_ZERO",
   "RENT_PAYMENT",
+  // ── بیلد 028 — تبلیغات (S3 سند مادر) ──
+  "AD_PURCHASE",
+  "AD_REFUND",
 ] as const;
 export type WalletLedgerKind = (typeof WALLET_LEDGER_KINDS)[number];
 
@@ -655,6 +658,8 @@ export const WALLET_LEDGER_KIND_FA: Record<WalletLedgerKind, string> = {
   TRANSPORT_CANCEL_FEE: "هزینهٔ لغو سفر حمل",
   COMMISSION_ZERO: "کمیسیون صفر — رایگان",
   RENT_PAYMENT: "پرداخت اجارهٔ غرفه",
+  AD_PURCHASE: "خرید تبلیغ",
+  AD_REFUND: "بازگشت وجه تبلیغ",
 };
 
 /** جهت ردیف دفتر — بیلد 023 */
@@ -676,6 +681,8 @@ export const WALLET_LEDGER_CREDIT_KINDS: readonly WalletLedgerKind[] = [
   "COMPLAINT_REFUND",
   "COMPLAINT_PARTIAL_REFUND",
   "COMPLAINT_PENALTY_CREDIT",
+  // ── بیلد 028 — بازگشت وجه تبلیغ (رد/لغو) ──
+  "AD_REFUND",
 ];
 
 /** نقش‌های کیف پول یکپارچه — بیلد 023 */
@@ -732,6 +739,13 @@ export const NOTIFICATION_TYPES = [
   "COMPLAINT_STATUS_CHANGED",
   "COMPLAINT_RESOLVED",
   "COMPLAINT_SLA_BREACHED",
+  // ── بیلد 028 — تبلیغات و پوش نوتیفیکیشن ──
+  "AD_CAMPAIGN_APPROVED",
+  "AD_CAMPAIGN_REJECTED",
+  "AD_CAMPAIGN_EXPIRING",
+  "MERCHANT_PROMO",
+  "PUSH_TOKEN_CHECK",
+  "PUSH_STATUS_NOTICE",
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -777,6 +791,13 @@ export const NOTIFICATION_TYPE_FA: Record<NotificationType, { emoji: string; tit
   COMPLAINT_STATUS_CHANGED: { emoji: "🔄", title: "وضعیت پرونده شکایت تغییر کرد" },
   COMPLAINT_RESOLVED: { emoji: "✅", title: "پرونده شکایت حل شد" },
   COMPLAINT_SLA_BREACHED: { emoji: "🚨", title: "عبور از مهلت رسیدگی شکایت" },
+  // ── بیلد 028 — تبلیغات و پوش ──
+  AD_CAMPAIGN_APPROVED: { emoji: "📣", title: "کمپین تبلیغ شما تأیید شد" },
+  AD_CAMPAIGN_REJECTED: { emoji: "❌", title: "کمپین تبلیغ شما رد شد" },
+  AD_CAMPAIGN_EXPIRING: { emoji: "⏳", title: "کمپین تبلیغ شما رو به پایان است" },
+  MERCHANT_PROMO: { emoji: "🎁", title: "پیشنهاد ویژه" },
+  PUSH_TOKEN_CHECK: { emoji: "🔔", title: "بررسی اعلان‌های فوری" },
+  PUSH_STATUS_NOTICE: { emoji: "⚠️", title: "وضعیت اعلان‌های فوری" },
 };
 
 /**

@@ -15,6 +15,8 @@ import { InstallerProfileModal } from "@/components/nirookar/showcase/installer-
 import { ShopProfileModal } from "@/components/nirookar/discovery/shop-profile-modal";
 import { ProductCard } from "@/components/nirookar/market/product-card";
 import { CustomerPostItemCard } from "@/components/nirookar/posts/customer-post-card";
+import { FeaturedAdsStrip } from "@/components/nirookar/ads/featured-ads-strip";
+import { BOOST_BADGE_LABEL } from "@/components/nirookar/ads/featured-ads-strip";
 import { PostDetailModal } from "@/components/nirookar/posts/post-detail-modal";
 import {
   SEARCH_SORT_OPTIONS,
@@ -91,6 +93,41 @@ export function SearchDiscoveryTab({
   const [sort, setSort] = useState<SearchSortId>("relevance");
 
   const [results, setResults] = useState<SearchApiResponse | null>(null);
+  /* بیلد 028 — deviceId آنونیم برای رویدادهای تبلیغات */
+  const [adsDeviceId, setAdsDeviceId] = useState("");
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem("nirookar_device_id");
+      const value = stored ?? Math.random().toString(36).slice(2) + Date.now().toString(36);
+      if (!stored) window.localStorage.setItem("nirookar_device_id", value);
+      setAdsDeviceId(value);
+    } catch {
+      setAdsDeviceId(Math.random().toString(36).slice(2));
+    }
+  }, []);
+
+  /* بیلد 028 — محصولات ارتقایافتهٔ PRODUCT_GRID_BOOST برای دستهٔ فعال (S2) */
+  const [boostedProductIds, setBoostedProductIds] = useState<string[]>([]);
+  useEffect(() => {
+    if (!adsDeviceId) return;
+    if (activeCategory === "all") {
+      setBoostedProductIds([]);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch(`/api/ads/boost?category=${encodeURIComponent(activeCategory)}`, { credentials: "same-origin" });
+        const data = (await response.json()) as { ok?: boolean; productIds?: string[] };
+        if (!cancelled) setBoostedProductIds(data.productIds ?? []);
+      } catch {
+        if (!cancelled) setBoostedProductIds([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [adsDeviceId, activeCategory]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -259,11 +296,12 @@ export function SearchDiscoveryTab({
   const shownProducts = useMemo(() => {
     if (!results) return [];
     if (resultTab === "installers" || resultTab === "shops" || resultTab === "posts") return [];
-    if (resultTab === "blended") {
-      return results.products.slice(0, ALL_MODE_SECTION_LIMIT);
-    }
-    return results.products;
-  }, [results, resultTab]);
+    /* بیلد 028 — PRODUCT_GRID_BOOST: محصول ارتقایافته با بج «پیشنهاد ویژه» بالای نتایج، بدون حذف نتایج طبیعی (S2) */
+    const base = resultTab === "blended" ? results.products.slice(0, ALL_MODE_SECTION_LIMIT) : results.products;
+    const boosted = base.filter((product) => boostedProductIds.includes(product.id));
+    const rest = base.filter((product) => !boostedProductIds.includes(product.id));
+    return [...boosted, ...rest];
+  }, [results, resultTab, boostedProductIds]);
 
   const totalAll = results
     ? results.totalInstallers + results.totalShops + results.totalPosts + results.totalProducts
@@ -308,6 +346,12 @@ export function SearchDiscoveryTab({
           </button>
         ) : null}
       </div>
+
+      {/* ── بیلد 028 — تبلیغات ویژهٔ CATEGORY_TOP در حالت ویترین/دسته ── */}
+      {isFeatured && adsDeviceId ? <FeaturedAdsStrip placement="CATEGORY_TOP" deviceId={adsDeviceId} /> : null}
+
+      {/* ── بیلد 028 — تبلیغات ویژهٔ SEARCH_FEATURED — جدا از نتایج طبیعی با پس‌زمینهٔ ملایم ── */}
+      {!isFeatured && adsDeviceId ? <FeaturedAdsStrip placement="SEARCH_FEATURED" deviceId={adsDeviceId} /> : null}
 
       {/* ── تب‌های نتایج با شمارنده — بیلد 020 ── */}
       <div className="scrollbar-thin -mx-1 flex gap-2 overflow-x-auto px-1 pb-1" role="tablist" aria-label="نوع نتیجه">
@@ -703,6 +747,7 @@ export function SearchDiscoveryTab({
                         key={product.id}
                         product={product}
                         showShop={{ name: product.shopName }}
+                        boostBadge={boostedProductIds.includes(product.id)}
                         onClick={() => openProductFromSearch(product)}
                       />
                     ))}
@@ -827,6 +872,7 @@ export function SearchDiscoveryTab({
                         key={product.id}
                         product={product}
                         showShop={{ name: product.shopName }}
+                        boostBadge={boostedProductIds.includes(product.id)}
                         onClick={() => openProductFromSearch(product)}
                       />
                     ))}

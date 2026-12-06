@@ -5,6 +5,13 @@ import { useEffect } from "react";
 import { AdminApp } from "@/components/admin/admin-app";
 import { AppHeader } from "@/components/nirookar/app-header";
 import { BottomNav } from "@/components/nirookar/bottom-nav";
+import { AdsCenterView } from "@/components/nirookar/ads/ads-center-view";
+import { AdvertiseView } from "@/components/nirookar/ads/advertise-view";
+import { MerchantPushView } from "@/components/nirookar/ads/merchant-push-view";
+import { NotificationCenterView } from "@/components/nirookar/ads/notification-center-view";
+import { NotifyGuideView } from "@/components/nirookar/ads/notify-guide-view";
+import { NotifySettingsView } from "@/components/nirookar/ads/notify-settings-view";
+import { PushPermissionBar } from "@/components/nirookar/ads/push-permission-bar";
 import { AboutView } from "@/components/nirookar/views/about-view";
 import { AuthFlowView } from "@/components/nirookar/views/auth-flow-view";
 import { CustomerPanelView } from "@/components/nirookar/views/customer-panel-view";
@@ -84,6 +91,8 @@ export default function Page() {
         ) : (
           <>
             <AppHeader current={view} />
+            {/* بیلد 028 — نوار درخواست اجازهٔ اعلان در وب (S9): یک‌بار در بالای خانه */}
+            {view === "home" ? <PushPermissionBar /> : null}
             <main
               id="app-main"
               className="w-full flex-1 overflow-y-auto overscroll-contain px-4 pb-32 pt-4 sm:px-6"
@@ -102,6 +111,13 @@ export default function Page() {
               {view === "panel-vanetbar" ? <VanetbarPanelView /> : null}
               {view === "vanetbar-order" ? <VanetbarOrderView /> : null}
               {view === "vanetbar-profile" ? <VanetbarPublicProfileView /> : null}
+              {/* بیلد 028 — تبلیغات + پوش */}
+              {view === "advertise" ? <AdvertiseView /> : null}
+              {view === "ads-center" ? <AdsCenterView /> : null}
+              {view === "notifications" ? <NotificationCenterView /> : null}
+              {view === "notify-guide" ? <NotifyGuideView /> : null}
+              {view === "notify-settings" ? <NotifySettingsView /> : null}
+              {view === "merchant-push" ? <MerchantPushView /> : null}
               {/* بیلد 026 — صفحات قانونی */}
               {view.startsWith("legal-") ? <LegalView view={view} /> : null}
             </main>

@@ -100,6 +100,8 @@ export function BroadcastsSection() {
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [linkType, setLinkType] = useState("NONE");
   const [linkTarget, setLinkTarget] = useState("");
+  /* ── بیلد 028 — دستهٔ پوش گروهی (S12): SYSTEM یا PROMO ── */
+  const [pushCategory, setPushCategory] = useState<"SYSTEM" | "PROMO">("SYSTEM");
 
   // ── فرم مرحله ۲ — مخاطب ──
   const [audienceType, setAudienceType] = useState<BroadcastAudienceType>("ALL");
@@ -208,6 +210,7 @@ export function BroadcastsSection() {
         linkTarget: linkType === "NONE" ? null : linkTarget.trim() || null,
         audienceType,
         audiencePayload: buildPayload(),
+        pushCategory,
         scheduledAt: scheduleMode === "scheduled" && scheduledAt ? new Date(scheduledAt).toISOString() : null,
         sendNow,
       });
@@ -451,6 +454,24 @@ export function BroadcastsSection() {
                 />
                 <p className="mt-1 text-left text-[10px] text-slate-400">
                   {toPersianDigits(body.length)} / {toPersianDigits(BROADCAST_BODY_MAX)}
+                </p>
+              </div>
+              {/* ── بیلد 028 — دستهٔ پوش گروهی (S12) ── */}
+              <div>
+                <label htmlFor="broadcast-push-category" className="mb-1 block text-xs font-bold text-slate-600">
+                  دستهٔ پوش نوتیفیکیشن
+                </label>
+                <select
+                  id="broadcast-push-category"
+                  value={pushCategory}
+                  onChange={(event) => setPushCategory(event.target.value === "PROMO" ? "PROMO" : "SYSTEM")}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-bold outline-none focus:border-brand-teal"
+                >
+                  <option value="SYSTEM">سیستم — برای همه ارسال می‌شود</option>
+                  <option value="PROMO">تبلیغات — فقط برای کاربرانی که اجازهٔ PROMO دارند</option>
+                </select>
+                <p className="mt-1 text-[10px] font-bold text-slate-400">
+                  پوش و اعلان درون‌برنامه‌ای همیشه با هم ارسال می‌شوند؛ گیرندگان پوش PROMO فقط کسانی‌اند که ترجیح آن را روشن دارند.
                 </p>
               </div>
               <ImageUploadField

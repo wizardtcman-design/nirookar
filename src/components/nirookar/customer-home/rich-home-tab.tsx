@@ -1,14 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, Megaphone, Search, Sparkles, Store, Truck } from "lucide-react";
 
 import { toPersianDigits } from "@shared/installer-catalog";
 import { BannerSlideshow, BannerSlideshowSkeleton, SectionSkeleton } from "@/components/nirookar/discovery/banner-slideshow";
+import { AdSlider, buildIntroduceSlide, type AdSlide } from "@/components/nirookar/ads/ads-slider";
 import { CustomerPostItemCard, CustomerPostCardSkeleton } from "@/components/nirookar/posts/customer-post-card";
 import { AffiliatedShopBadge, CollateralBadge, StarRating } from "@/components/nirookar/showcase/installer-badges";
 import type { CustomerHomeResponse, CustomerPostCard } from "@/types/customer-posts";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/hooks/use-auth";
 
 /**
  * تب «🏠 خانه» پنل مشتری — بازطراحی Rich Home — بیلد 020 (دستور مالک، بخش ۴).
@@ -81,6 +83,14 @@ export function RichHomeTab({
   const [error, setError] = useState<string | null>(null);
   const [queryInput, setQueryInput] = useState("");
 
+  /* ── بیلد 028 — اسلایدر تبلیغات از AdCampaign با fallback بنر legacy (S2) ── */
+  const { user, adminRole } = useAuth();
+  const isAdminUser = Boolean(adminRole);
+  const [adSlides, setAdSlides] = useState<AdSlide[] | null>(null);
+  const [adAutoplay, setAdAutoplay] = useState(5);
+  const [adAspectRatio, setAdAspectRatio] = useState("16:9");
+  const deviceIdRef = useRef<string>("");
+
   const loadHome = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -99,6 +109,51 @@ export function RichHomeTab({
   useEffect(() => {
     void loadHome();
   }, [loadHome]);
+
+  /* بیلد 028 — بارگیری اسلایدهای تبلیغات + deviceId آنونیم پایدار سشن */
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem("nirookar_device_id");
+      deviceIdRef.current = stored ?? Math.random().toString(36).slice(2) + Date.now().toString(36);
+      if (!stored) window.localStorage.setItem("nirookar_device_id", deviceIdRef.current);
+    } catch {
+      deviceIdRef.current = Math.random().toString(36).slice(2);
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch(`/api/ads/home-slider?deviceId=${encodeURIComponent(deviceIdRef.current)}`, {
+          credentials: "same-origin",
+        });
+        const data = (await response.json()) as {
+          ok?: boolean;
+          slides?: AdSlide[];
+          autoplaySeconds?: number;
+          aspectRatio?: string;
+        };
+        if (cancelled) return;
+        if (data.ok && Array.isArray(data.slides)) {
+          const slides: AdSlide[] = [];
+          /* جایگاه خالی روز → اسلاید پیشنهادی «کسب‌وکار خود را معرفی کنید» (S2) */
+          for (const slide of data.slides) {
+            if (slide.kind === "INTRODUCE" && !slide.imageUrl) {
+              slides.push(buildIntroduceSlide());
+            } else {
+              slides.push(slide);
+            }
+          }
+          setAdSlides(slides);
+          setAdAutoplay(Math.round(Number(data.autoplaySeconds ?? 5)));
+          setAdAspectRatio(String(data.aspectRatio ?? "16:9"));
+        }
+      } catch {
+        /* اسلایدر تبلیغات همیشه بی‌صدا خطا می‌خورد — fallback به بنر legacy در رندر */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   function handleSubmitSearch() {
     const query = queryInput.trim();
@@ -168,8 +223,19 @@ export function RichHomeTab({
         </div>
       </div>
 
-      {/* ── اسلایدشو تبلیغات — اگر بنر فعالی نیست مخفی ── */}
-      {home.banners.length > 0 ? (
+      {/* ── اسلایدشو تبلیغات — بیلد 028: ابتدا AdCampaign، سپس fallback بنر legacy ── */}
+      {adSlides && adSlides.length > 0 ? (
+        <AdSlider
+          slides={adSlides}
+          autoplaySeconds={adAutoplay}
+          aspectRatio={adAspectRatio}
+          deviceId={deviceIdRef.current}
+          isAdmin={isAdminUser}
+          onOpenShop={onOpenShop}
+          onOpenInstaller={onOpenInstaller}
+          onOpenPost={onOpenPost}
+        />
+      ) : home.banners.length > 0 ? (
         <BannerSlideshow
           banners={home.banners}
           onOpenShop={onOpenShop}

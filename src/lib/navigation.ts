@@ -26,6 +26,13 @@ export type ViewId =
   | "panel-vanetbar"
   | "vanetbar-order"
   | "vanetbar-profile"
+  // بیلد 028 — تبلیغات + پوش نوتیفیکیشن
+  | "advertise"
+  | "ads-center"
+  | "notifications"
+  | "notify-guide"
+  | "notify-settings"
+  | "merchant-push"
   | "admin"
   | "sandbox-payment"
   | "warranty"
@@ -53,6 +60,13 @@ const VIEW_ROUTES_BASE = {
   "panel-vanetbar": "#/panel/vanetbar",
   "vanetbar-order": "#/vanetbar/order",
   "vanetbar-profile": "#/vanetbar/profile",
+  // بیلد 028 — تبلیغات + پوش
+  advertise: "#/advertise",
+  "ads-center": "#/ads-center",
+  notifications: "#/notifications",
+  "notify-guide": "#/notify-guide",
+  "notify-settings": "#/notify-settings",
+  "merchant-push": "#/merchant-push",
   admin: "#/admin",
   cart: "#/cart",
 } as const;

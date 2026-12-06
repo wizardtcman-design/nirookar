@@ -39,3 +39,5 @@ export * from "./auth-core";
 export * from "./vanetbar-core";
 export * from "./commission-core";
 export * from "./rent-core";
+export * from "./ads-core";
+export * from "./push-core";

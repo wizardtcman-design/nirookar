@@ -48,6 +48,13 @@ function navigateNavItem(route: string) {
     about: "about",
     status: "status",
     cart: "cart",
+    /* بیلد 028 — تبلیغات و اعلان‌ها */
+    "ads-center": "ads-center",
+    "notify-settings": "notify-settings",
+    "notify-guide": "notify-guide",
+    "merchant-push": "merchant-push",
+    advertise: "advertise",
+    notifications: "notifications",
   };
 
   // صفحات قانونی: #/legal/{slug}

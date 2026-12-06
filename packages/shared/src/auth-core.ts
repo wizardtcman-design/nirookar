@@ -230,7 +230,10 @@ export const NAV_REGISTRY: Record<DashboardType, readonly NavCategory[]> = {
       id: "communications",
       items: [
         { id: "chats", labelFa: "گفتگوها", icon: "💬", route: "panel/customer?tab=chats", badgeKey: "unreadMessages" },
-        { id: "notifications", labelFa: "اعلان‌ها", icon: "🔔", route: "panel/customer?tab=notifications", badgeKey: "unreadNotifications" },
+        { id: "notifications", labelFa: "اعلان‌ها", icon: "🔔", route: "notifications", badgeKey: "unreadNotifications" },
+        /* بیلد 028 — مرکز اعلان‌ها: تنظیمات + راهنما */
+        { id: "notify-settings", labelFa: "تنظیمات اعلان‌ها", icon: "⚙️", route: "notify-settings" },
+        { id: "notify-guide", labelFa: "راهنمای اعلان", icon: "📖", route: "notify-guide" },
       ],
     },
     {
@@ -263,6 +266,8 @@ export const NAV_REGISTRY: Record<DashboardType, readonly NavCategory[]> = {
       items: [
         { id: "about", labelFa: "درباره نیروکار و نسخه", icon: "ℹ️", route: "about" },
         { id: "status", labelFa: "وضعیت توسعه", icon: "📈", route: "status" },
+        /* بیلد 028 — تبلیغ در نیروکار (S4) */
+        { id: "advertise", labelFa: "تبلیغ در نیروکار", icon: "📢", route: "advertise" },
       ],
     },
     {
@@ -294,12 +299,22 @@ export const NAV_REGISTRY: Record<DashboardType, readonly NavCategory[]> = {
       id: "communications",
       items: [
         { id: "chats", labelFa: "گفتگوها", icon: "💬", route: "panel/installer?tab=chats", badgeKey: "unreadMessages" },
-        { id: "notifications", labelFa: "اعلان‌ها", icon: "🔔", route: "panel/installer?tab=notifications", badgeKey: "unreadNotifications" },
+        { id: "notifications", labelFa: "اعلان‌ها", icon: "🔔", route: "notifications", badgeKey: "unreadNotifications" },
+        /* بیلد 028 — تنظیمات و راهنمای اعلان‌ها */
+        { id: "notify-settings", labelFa: "تنظیمات اعلان‌ها", icon: "⚙️", route: "notify-settings" },
+        { id: "notify-guide", labelFa: "راهنمای اعلان", icon: "📖", route: "notify-guide" },
       ],
     },
     {
       id: "ads",
-      items: [{ id: "showcase", labelFa: "ویترین من", icon: "🏪", route: "panel/installer?tab=portfolio" }],
+      items: [
+        { id: "showcase", labelFa: "ویترین من", icon: "🏪", route: "panel/installer?tab=portfolio" },
+        /* بیلد 028 — تبلیغات من (S3): خرید/کمپین/آمار/سوالات */
+        { id: "ads-buy", labelFa: "خرید تبلیغ جدید", icon: "📣", route: "ads-center?tab=buy" },
+        { id: "ads-campaigns", labelFa: "کمپین‌های من", icon: "📋", route: "ads-center?tab=campaigns" },
+        { id: "ads-stats", labelFa: "آمار و کلیک‌ها", icon: "📊", route: "ads-center?tab=stats" },
+        { id: "ads-faq", labelFa: "سوالات متداول تبلیغات", icon: "❓", route: "ads-center?tab=faq" },
+      ],
     },
     {
       id: "ratings",
@@ -325,6 +340,8 @@ export const NAV_REGISTRY: Record<DashboardType, readonly NavCategory[]> = {
       items: [
         { id: "about", labelFa: "درباره نیروکار و نسخه", icon: "ℹ️", route: "about" },
         { id: "status", labelFa: "وضعیت توسعه", icon: "📈", route: "status" },
+        /* بیلد 028 — تبلیغ در نیروکار (S4) */
+        { id: "advertise", labelFa: "تبلیغ در نیروکار", icon: "📢", route: "advertise" },
       ],
     },
     {
@@ -340,6 +357,10 @@ export const NAV_REGISTRY: Record<DashboardType, readonly NavCategory[]> = {
         { id: "profile", labelFa: "حساب من", icon: "👤", route: "panel/vanetbar" },
         { id: "vehicle", labelFa: "پروفایل نقلیه و مدارک", icon: "🚚", route: "panel/vanetbar?tab=profile" },
         { id: "calendar", labelFa: "تقویم سفرها", icon: "📅", route: "panel/vanetbar?tab=calendar" },
+        /* بیلد 028 — اعلان‌ها و راهنما (همهٔ نقش‌ها) */
+        { id: "notifications", labelFa: "اعلان‌ها", icon: "🔔", route: "notifications", badgeKey: "unreadNotifications" },
+        { id: "notify-settings", labelFa: "تنظیمات اعلان‌ها", icon: "⚙️", route: "notify-settings" },
+        { id: "notify-guide", labelFa: "راهنمای اعلان", icon: "📖", route: "notify-guide" },
       ],
     },
     {
@@ -366,7 +387,13 @@ export const NAV_REGISTRY: Record<DashboardType, readonly NavCategory[]> = {
     },
     {
       id: "ads",
-      items: [{ id: "showcase", labelFa: "تبلیغات من", icon: "📣", route: "panel/vanetbar?tab=profile" }],
+      items: [
+        /* بیلد 028 — تبلیغات من (S3) */
+        { id: "ads-buy", labelFa: "خرید تبلیغ جدید", icon: "📣", route: "ads-center?tab=buy" },
+        { id: "ads-campaigns", labelFa: "کمپین‌های من", icon: "📋", route: "ads-center?tab=campaigns" },
+        { id: "ads-stats", labelFa: "آمار و کلیک‌ها", icon: "📊", route: "ads-center?tab=stats" },
+        { id: "ads-faq", labelFa: "سوالات متداول تبلیغات", icon: "❓", route: "ads-center?tab=faq" },
+      ],
     },
     {
       id: "settings",
@@ -381,7 +408,11 @@ export const NAV_REGISTRY: Record<DashboardType, readonly NavCategory[]> = {
     },
     {
       id: "about",
-      items: [{ id: "about", labelFa: "درباره نیروکار و نسخه", icon: "ℹ️", route: "about" }],
+      items: [
+        { id: "about", labelFa: "درباره نیروکار و نسخه", icon: "ℹ️", route: "about" },
+        /* بیلد 028 — تبلیغ در نیروکار (S4) */
+        { id: "advertise", labelFa: "تبلیغ در نیروکار", icon: "📢", route: "advertise" },
+      ],
     },
     {
       id: "logout",
@@ -412,12 +443,23 @@ export const NAV_REGISTRY: Record<DashboardType, readonly NavCategory[]> = {
       id: "communications",
       items: [
         { id: "chats", labelFa: "گفتگوها", icon: "💬", route: "panel/shop?tab=chats", badgeKey: "unreadMessages" },
-        { id: "notifications", labelFa: "اعلان‌ها", icon: "🔔", route: "panel/shop?tab=notifications", badgeKey: "unreadNotifications" },
+        { id: "notifications", labelFa: "اعلان‌ها", icon: "🔔", route: "notifications", badgeKey: "unreadNotifications" },
+        /* بیلد 028 — تنظیمات و راهنمای اعلان‌ها */
+        { id: "notify-settings", labelFa: "تنظیمات اعلان‌ها", icon: "⚙️", route: "notify-settings" },
+        { id: "notify-guide", labelFa: "راهنمای اعلان", icon: "📖", route: "notify-guide" },
       ],
     },
     {
       id: "ads",
-      items: [{ id: "discounts", labelFa: "تخفیف‌های من", icon: "🏷️", route: "panel/shop?tab=products" }],
+      items: [
+        { id: "discounts", labelFa: "تخفیف‌های من", icon: "🏷️", route: "panel/shop?tab=products" },
+        /* بیلد 028 — تبلیغات من (S3) + پیام مستقیم به مشتریان (S11) */
+        { id: "ads-buy", labelFa: "خرید تبلیغ جدید", icon: "📣", route: "ads-center?tab=buy" },
+        { id: "ads-campaigns", labelFa: "کمپین‌های من", icon: "📋", route: "ads-center?tab=campaigns" },
+        { id: "ads-stats", labelFa: "آمار و کلیک‌ها", icon: "📊", route: "ads-center?tab=stats" },
+        { id: "ads-faq", labelFa: "سوالات متداول تبلیغات", icon: "❓", route: "ads-center?tab=faq" },
+        { id: "merchant-push", labelFa: "ارسال پیام مستقیم", icon: "✉️", route: "merchant-push" },
+      ],
     },
     {
       id: "ratings",
@@ -442,6 +484,8 @@ export const NAV_REGISTRY: Record<DashboardType, readonly NavCategory[]> = {
       items: [
         { id: "about", labelFa: "درباره نیروکار و نسخه", icon: "ℹ️", route: "about" },
         { id: "status", labelFa: "وضعیت توسعه", icon: "📈", route: "status" },
+        /* بیلد 028 — تبلیغ در نیروکار (S4) */
+        { id: "advertise", labelFa: "تبلیغ در نیروکار", icon: "📢", route: "advertise" },
       ],
     },
     {

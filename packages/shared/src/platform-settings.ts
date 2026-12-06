@@ -27,9 +27,103 @@ import { REVENUE_INSTALLER_DEFAULT } from "./commission-core";
 import type { ShopBillingSettings, RentSuspendBehavior } from "./rent-core";
 import { SHOP_BILLING_DEFAULT, SHOP_BILLING_LIMITS } from "./rent-core";
 import { TRANSPORT_LOAD_TYPES_DEFAULT, VEHICLE_TYPES_DEFAULT } from "./vanetbar-core";
+import type { AdDurationTier } from "./ads-core";
+import type { PushProviderId } from "./push-core";
 export type { AuthSettings, RecoveryMethod, SmsProviderId, SmsSettings } from "./auth-core";
 export type { RevenueInstallerSettings, CommissionMode, CommissionRounding, CommissionChargeOn } from "./commission-core";
 export type { ShopBillingSettings, RentSuspendBehavior } from "./rent-core";
+
+/* ── بیلد 028 — بخش تبلیغات (S14 سند مادر) ── */
+export interface AdsSettings {
+  /** کلید سراسری تبلیغات — خاموش → اسلایدر فقط بنر legacy */
+  enabled: boolean;
+  /** تأیید ادمین پیش از فعال شدن کمپین سلف‌سرویس */
+  requireApproval: boolean;
+  /** حداکثر اسلاید قابل نمایش در یک چرخهٔ اسلایدر خانه */
+  sliderMaxSlides: number;
+  /** فاصلهٔ autoplay اسلایدر خانه (ثانیه) */
+  sliderAutoplaySeconds: number;
+  /** نسبت ابعاد تصویر — «16:9» یا «4:3» یا «3:2» */
+  imageAspectRatio: string;
+  /** حداکثر حجم تصویر کمپین (KB) */
+  maxImageSizeKb: number;
+  /** حداکثر طول عنوان (کاراکتر) */
+  maxTitleLength: number;
+  /** حداکثر طول زیرعنوان (کاراکتر) */
+  maxSubtitleLength: number;
+  /** سقف نمایش یک کمپین به هر کاربر در روز */
+  frequencyCapPerDay: number;
+  /** حداقل ثانیه‌های در دید برای شمردن ایمپرشن */
+  minVisibleSeconds: number;
+  /** حداکثر کمپین فعال هم‌زمان برای هر تبلیغ‌دهنده */
+  maxActiveCampaignsPerAdvertiser: number;
+  /** اجازهٔ پرداخت از کیف پول */
+  allowWalletPayment: boolean;
+  /** اجازهٔ پرداخت از درگاه (سندباکس/زرین‌پال) */
+  allowGatewayPayment: boolean;
+  /** سیاست بازگشت وجه لغو پس از شروع */
+  refundPolicyOnCancelMidRun: "NO_REFUND" | "PRORATED_REFUND" | "FULL_REFUND";
+  /** نگه‌داری AdEvent (روز) — پاک‌سازی در sweep */
+  eventRetentionDays: number;
+  /** تضمین حداقل نمایش برای کمپین‌های محروم‌مانده */
+  maintainFloorExposure: boolean;
+  /** لایه‌های تخفیف چنده‌روزه */
+  durationDiscountTiers: AdDurationTier[];
+  /** اجازهٔ کمپین رایگان پلتفرمی */
+  platformFreeAdAllowed: boolean;
+  /** سقف استعلام روزانه هر IP در /advertise */
+  inquiryMaxPerIpPerDay: number;
+  /** سقف خرید تبلیغ روزانه هر کاربر */
+  purchaseMaxPerUserPerDay: number;
+  /** سقف انصراف روزانه هر کاربر */
+  cancelMaxPerUserPerDay: number;
+}
+
+/* ── بیلد 028 — بخش پوش نوتیفیکیشن (S14 سند مادر) ── */
+export interface PushSettings {
+  /** کلید سراسری پوش — خاموش → فقط اعلان درون‌برنامه‌ای */
+  pushEnabled: boolean;
+  /** درخواست اجازه در اولین اجرای اپ */
+  askPermissionOnFirstLaunch: boolean;
+  /** پرسیدن دوباره پس از رد (روز) */
+  reaskAfterDays: number;
+  /** سقف پوش ادمین در روز */
+  adminBroadcastMaxPerDay: number;
+  /** بالای این تعداد گیرنده → تأیید دوم SUPER_ADMIN الزامی */
+  requireConfirmationOver: number;
+  /** سقف پوش PROMO بازرگان در روز */
+  merchantPromoMaxPerDay: number;
+  /** سقف پوش PROMO بازرگان در هفته */
+  merchantPromoMaxPerWeek: number;
+  /** سقف گیرندهٔ هر پوش بازرگان */
+  merchantPromoMaxRecipients: number;
+  /** بالای این تعداد گیرندهٔ بازرگان → نیاز به تأیید ادمین */
+  merchantPromoRequiresApprovalOver: number;
+  /** کلید ساعات آرام */
+  quietHoursEnabled: boolean;
+  /** شروع ساعات آرام «HH:MM» */
+  quietHoursStart: string;
+  /** پایان ساعات آرام «HH:MM» */
+  quietHoursEnd: string;
+  /** TTL پوش (ثانیه) */
+  pushTtlSeconds: number;
+  /** حداکثر طول عنوان پوش */
+  maxTitleLength: number;
+  /** حداکثر طول بدنهٔ پوش */
+  maxBodyLength: number;
+  /** بررسی رسیدهای اکسپو */
+  receiptCheckEnabled: boolean;
+  /** بررسی رسید پس از X دقیقه */
+  receiptCheckAfterMinutes: number;
+  /** حداکثر توکن در هر درخواست اکسپو */
+  batchSize: number;
+  /** خاموشی محترمانه FCM وقتی پیکربندی نیست */
+  disableFCMGracefully: boolean;
+  /** حداکثر پوش چت در هر thread در ۱۵ دقیقه */
+  maxPerThreadPer15Min: number;
+  /** غیرفعال‌سازی توکن بعد از X روز بی‌فعالیت */
+  tokenIdleDeactivateDays: number;
+}
 
 /** مدل درآمد پلتفرم از نصاب‌ها */
 export type InstallerRevenueModel = "PERCENTAGE" | "FIXED" | "SUBSCRIPTION";
@@ -634,6 +728,18 @@ export interface PlatformSettings {
   // ── بیلد 027 — اجارهٔ غرفه فروشگاه (S7) ──
   /** کلید سراسری، دورهٔ رایگان، grace، تعلیق و رفتار تعلیق — همه از ادمین */
   shopBilling: ShopBillingSettings;
+
+  // ── بیلد 028 — تبلیغات (S1–S7) ──
+  /** کلیدهای بخش تبلیغات — همه از ادمین با اثر فوری روی کمپین‌های جدید */
+  ads: AdsSettings;
+
+  // ── بیلد 028 — پوش نوتیفیکیشن (S8–S13) ──
+  /** کلیدهای بخش پوش — همه از ادمین */
+  push: PushSettings;
+
+  // ── بیلد 028 — ارائه‌دهندهٔ پوش ──
+  /** NOOP | SANDBOX | EXPO | CUSTOM — بدون google-services.json عملاً NOOP */
+  pushProvider: PushProviderId;
 }
 
 /** بخش امتیازدهی چندمعیاره — همه پنجره‌ها و سقف‌ها از ادمین قابل تغییر */
@@ -785,6 +891,59 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
 
   // ── بیلد 027 — موتور کمیسیون + اجارهٔ غرفه (پیش‌فرض‌ها از هستهٔ مشترک) ──
   revenueInstaller: { ...REVENUE_INSTALLER_DEFAULT, percentByTrade: {}, fixedByTrade: {}, freeTrades: [] },
+
+  // ── بیلد 028 — تبلیغات + پوش (پیش‌فرض‌ها طبق سند مادر؛ همه از ادمین زنده قابل تغییر) ──
+  ads: {
+    enabled: true,
+    requireApproval: true,
+    sliderMaxSlides: 6,
+    sliderAutoplaySeconds: 5,
+    imageAspectRatio: "16:9",
+    maxImageSizeKb: 200,
+    maxTitleLength: 40,
+    maxSubtitleLength: 60,
+    frequencyCapPerDay: 5,
+    minVisibleSeconds: 1,
+    maxActiveCampaignsPerAdvertiser: 3,
+    allowWalletPayment: true,
+    allowGatewayPayment: true,
+    refundPolicyOnCancelMidRun: "NO_REFUND",
+    eventRetentionDays: 90,
+    maintainFloorExposure: true,
+    durationDiscountTiers: [
+      { minDays: 3, percent: 10 },
+      { minDays: 7, percent: 20 },
+      { minDays: 30, percent: 30 },
+    ],
+    platformFreeAdAllowed: true,
+    inquiryMaxPerIpPerDay: 3,
+    purchaseMaxPerUserPerDay: 10,
+    cancelMaxPerUserPerDay: 20,
+  },
+  push: {
+    pushEnabled: true,
+    askPermissionOnFirstLaunch: true,
+    reaskAfterDays: 7,
+    adminBroadcastMaxPerDay: 5,
+    requireConfirmationOver: 5000,
+    merchantPromoMaxPerDay: 1,
+    merchantPromoMaxPerWeek: 3,
+    merchantPromoMaxRecipients: 500,
+    merchantPromoRequiresApprovalOver: 200,
+    quietHoursEnabled: true,
+    quietHoursStart: "08:00",
+    quietHoursEnd: "22:00",
+    pushTtlSeconds: 86_400,
+    maxTitleLength: 60,
+    maxBodyLength: 200,
+    receiptCheckEnabled: true,
+    receiptCheckAfterMinutes: 60,
+    batchSize: 100,
+    disableFCMGracefully: true,
+    maxPerThreadPer15Min: 3,
+    tokenIdleDeactivateDays: 90,
+  },
+  pushProvider: "EXPO",
   shopBilling: {
     ...SHOP_BILLING_DEFAULT,
     reminderDaysBeforeDue: [...SHOP_BILLING_DEFAULT.reminderDaysBeforeDue],
@@ -1271,6 +1430,35 @@ export const PLATFORM_SETTINGS_LIMITS = {
   authMaxPerDayPerPhone: { min: 2, max: 50 },
   authMaxPerHourPerIp: { min: 5, max: 100 },
   authLockoutMinutes: { min: 1, max: 1440 },
+  // ── بیلد 028 — تبلیغات / پوش ──
+  adsSliderMaxSlides: { min: 1, max: 12 },
+  adsAutoplaySeconds: { min: 2, max: 30 },
+  adsMaxImageSizeKb: { min: 50, max: 500 },
+  adsMaxTitleLength: { min: 10, max: 120 },
+  adsMaxSubtitleLength: { min: 0, max: 200 },
+  adsFrequencyCap: { min: 1, max: 50 },
+  adsMinVisibleSeconds: { min: 0, max: 10 },
+  adsMaxActiveCampaigns: { min: 1, max: 50 },
+  adsEventRetentionDays: { min: 7, max: 730 },
+  adsInquiryPerDay: { min: 1, max: 50 },
+  adsPurchasePerDay: { min: 1, max: 100 },
+  adsCancelPerDay: { min: 1, max: 100 },
+  adsDiscountPercent: { min: 0, max: 90 },
+  adsDiscountMinDays: { min: 1, max: 90 },
+  pushReaskDays: { min: 1, max: 90 },
+  pushBroadcastPerDay: { min: 1, max: 100 },
+  pushConfirmationOver: { min: 1, max: 500_000 },
+  pushMerchantMaxPerDay: { min: 1, max: 50 },
+  pushMerchantMaxPerWeek: { min: 1, max: 100 },
+  pushMerchantMaxRecipients: { min: 1, max: 100_000 },
+  pushQuietHour: { min: 0, max: 23 },
+  pushTtlSeconds: { min: 300, max: 604_800 },
+  pushMaxTitleLength: { min: 20, max: 120 },
+  pushMaxBodyLength: { min: 50, max: 500 },
+  pushReceiptAfterMinutes: { min: 5, max: 720 },
+  pushBatchSize: { min: 10, max: 100 },
+  pushMaxPerThread: { min: 1, max: 20 },
+  pushTokenIdleDays: { min: 30, max: 365 },
 } as const;
 
 /** محدود کردن عدد ورودی به بازه مجاز — در پنل ادمین و سرور یکسان استفاده می‌شود */
@@ -1415,7 +1603,113 @@ export function sanitizePlatformSettings(input: Partial<PlatformSettings>): Plat
 
     // ── بیلد 027 — موتور کمیسیون نصاب/وانت بار + اجارهٔ غرفه ──
     ...sanitizeBuild027Settings(input, base),
+
+    // ── بیلد 028 — تبلیغات + پوش نوتیفیکیشن ──
+    ...sanitizeBuild028Settings(input, base),
   };
+}
+
+/**
+ * پاک‌سازی تنظیمات بیلد 028 — تبلیغات (ads) + پوش (push) + ارائه‌دهندهٔ پوش.
+ * تغییر قیمت/سقف روی کمپین‌های فعال اثر ندارد — snapshot در خود رکورد کمپین.
+ */
+function sanitizeBuild028Settings(
+  input: Partial<PlatformSettings>,
+  base: PlatformSettings,
+): Pick<PlatformSettings, "ads" | "push" | "pushProvider"> {
+  const limits = PLATFORM_SETTINGS_LIMITS;
+
+  const rawAds = (input.ads ?? base.ads) as Partial<AdsSettings>;
+  const rawTiers = Array.isArray(rawAds.durationDiscountTiers) ? rawAds.durationDiscountTiers : base.ads.durationDiscountTiers;
+  const durationDiscountTiers = rawTiers
+    .map((tier) => ({
+      minDays: clampToRange(Math.round(Number(tier?.minDays) || 0), limits.adsDiscountMinDays),
+      percent: clampToRange(Math.round(Number(tier?.percent) || 0), limits.adsDiscountPercent),
+    }))
+    .filter((tier) => Number.isFinite(tier.minDays) && Number.isFinite(tier.percent))
+    .sort((a, b) => a.minDays - b.minDays)
+    .slice(0, 8);
+
+  const aspectRatio = /^(3:2|4:3|16:9|1:1)$/.test(String(rawAds.imageAspectRatio ?? ""))
+    ? String(rawAds.imageAspectRatio)
+    : base.ads.imageAspectRatio;
+
+  const ads: AdsSettings = {
+    enabled: Boolean(rawAds.enabled ?? base.ads.enabled),
+    requireApproval: Boolean(rawAds.requireApproval ?? base.ads.requireApproval),
+    sliderMaxSlides: clampToRange(Math.round(Number(rawAds.sliderMaxSlides ?? base.ads.sliderMaxSlides)), limits.adsSliderMaxSlides),
+    sliderAutoplaySeconds: clampToRange(Math.round(Number(rawAds.sliderAutoplaySeconds ?? base.ads.sliderAutoplaySeconds)), limits.adsAutoplaySeconds),
+    imageAspectRatio: aspectRatio,
+    maxImageSizeKb: clampToRange(Math.round(Number(rawAds.maxImageSizeKb ?? base.ads.maxImageSizeKb)), limits.adsMaxImageSizeKb),
+    maxTitleLength: clampToRange(Math.round(Number(rawAds.maxTitleLength ?? base.ads.maxTitleLength)), limits.adsMaxTitleLength),
+    maxSubtitleLength: clampToRange(Math.round(Number(rawAds.maxSubtitleLength ?? base.ads.maxSubtitleLength)), limits.adsMaxSubtitleLength),
+    frequencyCapPerDay: clampToRange(Math.round(Number(rawAds.frequencyCapPerDay ?? base.ads.frequencyCapPerDay)), limits.adsFrequencyCap),
+    minVisibleSeconds: clampToRange(Math.round(Number(rawAds.minVisibleSeconds ?? base.ads.minVisibleSeconds)), limits.adsMinVisibleSeconds),
+    maxActiveCampaignsPerAdvertiser: clampToRange(
+      Math.round(Number(rawAds.maxActiveCampaignsPerAdvertiser ?? base.ads.maxActiveCampaignsPerAdvertiser)),
+      limits.adsMaxActiveCampaigns,
+    ),
+    allowWalletPayment: Boolean(rawAds.allowWalletPayment ?? base.ads.allowWalletPayment),
+    allowGatewayPayment: Boolean(rawAds.allowGatewayPayment ?? base.ads.allowGatewayPayment),
+    refundPolicyOnCancelMidRun: ["NO_REFUND", "PRORATED_REFUND", "FULL_REFUND"].includes(
+      String(rawAds.refundPolicyOnCancelMidRun),
+    )
+      ? (rawAds.refundPolicyOnCancelMidRun as AdsSettings["refundPolicyOnCancelMidRun"])
+      : base.ads.refundPolicyOnCancelMidRun,
+    eventRetentionDays: clampToRange(Math.round(Number(rawAds.eventRetentionDays ?? base.ads.eventRetentionDays)), limits.adsEventRetentionDays),
+    maintainFloorExposure: Boolean(rawAds.maintainFloorExposure ?? base.ads.maintainFloorExposure),
+    durationDiscountTiers,
+    platformFreeAdAllowed: Boolean(rawAds.platformFreeAdAllowed ?? base.ads.platformFreeAdAllowed),
+    inquiryMaxPerIpPerDay: clampToRange(Math.round(Number(rawAds.inquiryMaxPerIpPerDay ?? base.ads.inquiryMaxPerIpPerDay)), limits.adsInquiryPerDay),
+    purchaseMaxPerUserPerDay: clampToRange(Math.round(Number(rawAds.purchaseMaxPerUserPerDay ?? base.ads.purchaseMaxPerUserPerDay)), limits.adsPurchasePerDay),
+    cancelMaxPerUserPerDay: clampToRange(Math.round(Number(rawAds.cancelMaxPerUserPerDay ?? base.ads.cancelMaxPerUserPerDay)), limits.adsCancelPerDay),
+  };
+
+  const rawPush = (input.push ?? base.push) as Partial<PushSettings>;
+  const parseQuietHour = (value: string, fallback: string): string => {
+    const match = /^(\d{1,2}):(\d{2})$/.exec(String(value ?? ""));
+    if (!match || Number(match[1]) < 0 || Number(match[1]) > 23 || Number(match[2]) < 0 || Number(match[2]) > 59) {
+      return fallback;
+    }
+    return `${String(Number(match[1])).padStart(2, "0")}:${match[2]}`;
+  };
+
+  const push: PushSettings = {
+    pushEnabled: Boolean(rawPush.pushEnabled ?? base.push.pushEnabled),
+    askPermissionOnFirstLaunch: Boolean(rawPush.askPermissionOnFirstLaunch ?? base.push.askPermissionOnFirstLaunch),
+    reaskAfterDays: clampToRange(Math.round(Number(rawPush.reaskAfterDays ?? base.push.reaskAfterDays)), limits.pushReaskDays),
+    adminBroadcastMaxPerDay: clampToRange(Math.round(Number(rawPush.adminBroadcastMaxPerDay ?? base.push.adminBroadcastMaxPerDay)), limits.pushBroadcastPerDay),
+    requireConfirmationOver: clampToRange(Math.round(Number(rawPush.requireConfirmationOver ?? base.push.requireConfirmationOver)), limits.pushConfirmationOver),
+    merchantPromoMaxPerDay: clampToRange(Math.round(Number(rawPush.merchantPromoMaxPerDay ?? base.push.merchantPromoMaxPerDay)), limits.pushMerchantMaxPerDay),
+    merchantPromoMaxPerWeek: clampToRange(Math.round(Number(rawPush.merchantPromoMaxPerWeek ?? base.push.merchantPromoMaxPerWeek)), limits.pushMerchantMaxPerWeek),
+    merchantPromoMaxRecipients: clampToRange(
+      Math.round(Number(rawPush.merchantPromoMaxRecipients ?? base.push.merchantPromoMaxRecipients)),
+      limits.pushMerchantMaxRecipients,
+    ),
+    merchantPromoRequiresApprovalOver: clampToRange(
+      Math.round(Number(rawPush.merchantPromoRequiresApprovalOver ?? base.push.merchantPromoRequiresApprovalOver)),
+      limits.pushConfirmationOver,
+    ),
+    quietHoursEnabled: Boolean(rawPush.quietHoursEnabled ?? base.push.quietHoursEnabled),
+    quietHoursStart: parseQuietHour(rawPush.quietHoursStart ?? base.push.quietHoursStart, base.push.quietHoursStart),
+    quietHoursEnd: parseQuietHour(rawPush.quietHoursEnd ?? base.push.quietHoursEnd, base.push.quietHoursEnd),
+    pushTtlSeconds: clampToRange(Math.round(Number(rawPush.pushTtlSeconds ?? base.push.pushTtlSeconds)), limits.pushTtlSeconds),
+    maxTitleLength: clampToRange(Math.round(Number(rawPush.maxTitleLength ?? base.push.maxTitleLength)), limits.pushMaxTitleLength),
+    maxBodyLength: clampToRange(Math.round(Number(rawPush.maxBodyLength ?? base.push.maxBodyLength)), limits.pushMaxBodyLength),
+    receiptCheckEnabled: Boolean(rawPush.receiptCheckEnabled ?? base.push.receiptCheckEnabled),
+    receiptCheckAfterMinutes: clampToRange(Math.round(Number(rawPush.receiptCheckAfterMinutes ?? base.push.receiptCheckAfterMinutes)), limits.pushReceiptAfterMinutes),
+    batchSize: clampToRange(Math.round(Number(rawPush.batchSize ?? base.push.batchSize)), limits.pushBatchSize),
+    disableFCMGracefully: Boolean(rawPush.disableFCMGracefully ?? base.push.disableFCMGracefully),
+    maxPerThreadPer15Min: clampToRange(Math.round(Number(rawPush.maxPerThreadPer15Min ?? base.push.maxPerThreadPer15Min)), limits.pushMaxPerThread),
+    tokenIdleDeactivateDays: clampToRange(Math.round(Number(rawPush.tokenIdleDeactivateDays ?? base.push.tokenIdleDeactivateDays)), limits.pushTokenIdleDays),
+  };
+
+  const providerRaw = String(input.pushProvider ?? base.pushProvider);
+  const pushProvider = (["NOOP", "SANDBOX", "EXPO", "CUSTOM"] as const).includes(providerRaw as PushProviderId)
+    ? (providerRaw as PushProviderId)
+    : base.pushProvider;
+
+  return { ads, push, pushProvider };
 }
 
 /**

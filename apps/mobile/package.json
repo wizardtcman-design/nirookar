@@ -1,6 +1,6 @@
 {
   "name": "nirookar-mobile",
-  "version": "0.1.12",
+  "version": "0.1.18",
   "private": true,
   "main": "expo-router/entry",
   "scripts": {
@@ -24,6 +24,7 @@
     "expo-keep-awake": "~14.1.4",
     "expo-linear-gradient": "~15.0.7",
     "expo-linking": "~7.1.4",
+    "expo-notifications": "~0.31.5",
     "expo-router": "~5.0.6",
     "expo-secure-store": "~14.2.4",
     "expo-status-bar": "~2.2.3",

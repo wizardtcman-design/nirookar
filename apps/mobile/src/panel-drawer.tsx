@@ -131,6 +131,32 @@ export function PanelDrawerMobile({ dashboardType, displayName, roleLabel, onClo
       return;
     }
 
+    // ── بیلد 028 — تبلیغات، مرکز اعلان، تنظیمات/راهنمای اعلان، پیام مستقیم، تبلیغ در نیروکار ──
+    if (path === "ads-center") {
+      router.push({ pathname: "/ads-center", params: { tab: tab ?? "buy" } });
+      return;
+    }
+    if (path === "notifications") {
+      router.push("/notifications");
+      return;
+    }
+    if (path === "notify-settings") {
+      router.push("/notify-settings");
+      return;
+    }
+    if (path === "notify-guide") {
+      router.push("/notify-guide");
+      return;
+    }
+    if (path === "merchant-push") {
+      router.push("/merchant-push");
+      return;
+    }
+    if (path === "advertise") {
+      router.push("/advertise");
+      return;
+    }
+
     // بخش‌های پنل — رویداد سراسری به داشبورد فعال (همگام با وب)
     if (tab) {
       emitPanelTab(tab);

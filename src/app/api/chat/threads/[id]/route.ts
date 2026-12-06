@@ -6,6 +6,7 @@ import {
   getChatSettings,
   getPeerDisplayName,
   peerAvatarEmoji,
+  recordThreadPresence,
   syncThreadUnlock,
 } from "@/server/chat";
 
@@ -39,6 +40,9 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
       thread.id,
     );
   }
+
+  /* بیلد 028 — حضور در thread برای قطع پوش وقتی کاربر روی صفحه است (S13) */
+  if (isParty) recordThreadPresence(session.id, thread.id);
 
   /* همگام‌سازی حالت آزاد امانی (computed-on-read) */
   const unlocked = await syncThreadUnlock(thread);

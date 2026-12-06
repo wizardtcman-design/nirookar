@@ -42,6 +42,7 @@ import { AffiliationsSection } from "@/components/admin/sections/affiliations";
 import { CommissionConfigTab } from "@/components/admin/sections/commission-config";
 import { RentTab } from "@/components/admin/sections/rent";
 import { VanetbarsSection } from "@/components/admin/sections/vanetbars";
+import { AdsSection } from "@/components/admin/sections/ads";
 import { cn } from "@/lib/utils";
 
 interface AdminNavItem {
@@ -59,6 +60,8 @@ const ADMIN_NAV: readonly AdminNavItem[] = [
   { id: "installers", label: "نصاب‌ها", icon: HardHat, permission: "installers.view" },
   /* ── بیلد 027 — پنل ادمین وانت بارها (S9 سند مادر) ── */
   { id: "vanetbars", label: "وانت بارها", icon: Truck, permission: "installers.view" },
+  /* ── بیلد 028 — پنل ادمین تبلیغات (S7 سند مادر) ── */
+  { id: "ads", label: "تبلیغات", icon: Megaphone, permission: "orders.view" },
   { id: "affiliations", label: "اتصال نصاب‌ها", icon: Handshake, permission: "installers.view" },
   { id: "orders", label: "سفارش‌ها", icon: ClipboardList, permission: "orders.view" },
   { id: "products", label: "محصولات", icon: Package, permission: "products.view" },
@@ -82,6 +85,8 @@ const SECTIONS: Record<string, (props: SectionProps) => React.ReactNode> = {
   installers: () => <InstallersSection />,
   /* بیلد 027 — وانت بارها */
   vanetbars: () => <VanetbarsSection />,
+  /* بیلد 028 — تبلیغات */
+  ads: () => <AdsSection />,
   affiliations: () => <AffiliationsSection />,
   orders: () => <OrdersSection />,
   products: ({ role }: SectionProps) => <ProductsSection role={role} />,

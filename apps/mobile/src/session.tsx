@@ -15,6 +15,7 @@ import {
   saveSessionToken,
   type ApiError,
 } from "./lib/api-client";
+import { revokePushToken } from "./push-client";
 
 /**
  * نشست اپ موبایل — بیلد 014 (دستور مالک): اتصال واقعی به API.
@@ -363,6 +364,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   /** خروج کامل: حذف نشست سمت سرور + پاک کردن توکن از SecureStore */
   const logout = useCallback(async () => {
+    /* بیلد 028 (S9) — غیرفعال‌سازی توکن پوش در خروج؛ توکن هرگز حذف نمی‌شود */
+    await revokePushToken().catch(() => undefined);
     try {
       await apiPost("/api/auth/mobile/logout");
     } catch {

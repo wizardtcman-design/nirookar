@@ -230,19 +230,48 @@ export async function sendBroadcastNow(broadcastId: string): Promise<{ sentTo: n
   await db.broadcastNotification.update({ where: { id: broadcastId }, data: { status: "SENDING" } });
 
   const now = new Date();
+
+  /* بیلد 028 (S12) — پوش واقعی در کنار اعلان درون‌برنامه‌ای:
+     - دستهٔ پوش از broadcast.pushCategory (SYSTEM یا PROMO)
+     - PROMO فقط برای کاربرانی که PushPreference.category=PROMO روشن دارند
+     - گیرندگان دارای توکن فعال → pushStatus=QUEUED؛ بقیه NOT_SENT
+     - flush واقعی در پایان همین فراخوانی انجام می‌شود */
+  const pushCategory = broadcast.pushCategory === "PROMO" ? "PROMO" : "SYSTEM";
+  let promoAllowed: Set<string> = new Set();
+  if (pushCategory === "PROMO") {
+    const prefs = await db.pushPreference.findMany({
+      where: { category: "PROMO", pushEnabled: true, userId: { in: targetIds } },
+      select: { userId: true },
+    });
+    promoAllowed = new Set(prefs.map((pref) => pref.userId));
+  }
+  const tokenOwners = await db.pushToken.findMany({
+    where: { isActive: true, userId: { in: targetIds } },
+    select: { userId: true },
+    distinct: ["userId"],
+  });
+  const tokenOwnerSet = new Set(tokenOwners.map((token) => token.userId));
+
   // ساخت رکوردها دسته‌ای — chunk
-  const rows = targetIds.map((userId) => ({
-    userId,
-    role: "BROADCAST",
-    type: "BROADCAST",
-    title: broadcast.title,
-    body: broadcast.body,
-    broadcastId: broadcast.id,
-    imageUrl: broadcast.imageUrl,
-    linkType: broadcast.linkType,
-    linkTarget: broadcast.linkTarget,
-    createdAt: now,
-  }));
+  const rows = targetIds.map((userId) => {
+    const pushEligible =
+      tokenOwnerSet.has(userId) && (pushCategory !== "PROMO" || promoAllowed.has(userId));
+    return {
+      userId,
+      role: "BROADCAST",
+      type: "BROADCAST",
+      title: broadcast.title,
+      body: broadcast.body,
+      broadcastId: broadcast.id,
+      imageUrl: broadcast.imageUrl,
+      linkType: broadcast.linkType,
+      linkTarget: broadcast.linkTarget,
+      category: pushCategory,
+      deepLink: buildDeepLinkForBroadcast(broadcast.linkType, broadcast.linkTarget),
+      pushStatus: pushEligible ? "QUEUED" : "NOT_SENT",
+      createdAt: now,
+    };
+  });
   for (let i = 0; i < rows.length; i += 80) {
     await db.notification.createMany({ data: rows.slice(i, i + 80) });
   }
@@ -252,7 +281,30 @@ export async function sendBroadcastNow(broadcastId: string): Promise<{ sentTo: n
     data: { status: "SENT", sentAt: now, recipientCount: targetIds.length },
   });
 
+  /* بیلد 028 (S12) — flush پوش واقعی برای صف‌های تازه — هرگز جریان اصلی نمی‌شکند */
+  const { flushPendingPush } = await import("./push");
+  await flushPendingPush().catch(() => undefined);
+
   return { sentTo: targetIds.length, capped };
+}
+
+/** دیپ‌لینک استاندارد broadcast — بیلد 028 (S10) */
+function buildDeepLinkForBroadcast(linkType: string, linkTarget: string | null): string | null {
+  if (linkType === "NONE" || !linkTarget) return "nirookar://notification/list";
+  switch (linkType) {
+    case "ORDER":
+      return `nirookar://order/${linkTarget}`;
+    case "SHOP":
+      return `nirookar://shop/${linkTarget}`;
+    case "INSTALLER":
+      return `nirookar://post/${linkTarget}`;
+    case "POST":
+      return `nirookar://post/${linkTarget}`;
+    case "EXTERNAL":
+      return `nirookar://ad/${linkTarget}`;
+    default:
+      return "nirookar://notification/list";
+  }
 }
 
 /**

@@ -101,11 +101,14 @@ export function MarketProductCard({
   product,
   onPress,
   width,
+  boostBadge,
 }: {
   product: PublicProductCardData;
   onPress: () => void;
   /** عرض کارت — برای اسکرول افقی؛ undefined یعنی نصف عرض (گرید دوستونی) */
   width?: number;
+  /** بیلد 028 — بج «پیشنهاد ویژه» برای محصول ارتقایافتهٔ PRODUCT_GRID_BOOST (S2) */
+  boostBadge?: boolean;
 }) {
   /* بیلد 024 — قانون طلایی: کالای نامحدود هیچ بج موجودی ندارد؛ بج فقط برای انباردار */
   const availability = product.availability ?? null;
@@ -132,6 +135,11 @@ export function MarketProductCard({
         {product.isFeatured ? (
           <View style={styles.featuredBadge}>
             <Text style={styles.featuredBadgeText}>ویژه</Text>
+          </View>
+        ) : null}
+        {boostBadge ? (
+          <View style={styles.boostBadge}>
+            <Text style={styles.boostBadgeText}>پیشنهاد ویژه</Text>
           </View>
         ) : null}
         {outOfStock ? (
@@ -650,6 +658,17 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   featuredBadgeText: { color: COLORS.white, fontSize: 9.5, fontWeight: "900" },
+
+  boostBadge: {
+    position: "absolute",
+    bottom: 6,
+    right: 6,
+    backgroundColor: COLORS.teal,
+    borderRadius: 999,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  boostBadgeText: { color: "#fff", fontSize: 9, fontWeight: "800" },
   outOfStockOverlay: {
     position: "absolute",
     backgroundColor: "rgba(15,23,42,0.55)",

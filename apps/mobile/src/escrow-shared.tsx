@@ -15,6 +15,7 @@ import {
 import { toPersianDigits } from "@shared/installer-catalog";
 
 import { apiPost, connectionErrorMessage } from "./lib/api-client";
+import { emitPushReask } from "./push-onboarding";
 import { compressImageTo200KB } from "./image-compressor";
 import { formatToman } from "./orders-shared";
 import { COLORS, RADII, SPACING } from "./theme";
@@ -272,6 +273,8 @@ export function SandboxPaymentModal({ intent, orderNumber, extraTransparency, on
       }>("/api/payments/callback", { intentId: intent.id, success });
       setReceipt({ refId: result.refId ?? null, cardMask: result.cardMask ?? null });
       setStage("receipt");
+      /* بیلد 028 (S9) — پس از اولین پرداخت موفق، یک بار دیگر اجازهٔ اعلان پرسیده می‌شود */
+      emitPushReask();
     } catch (err) {
       // پیام خطای سرور عیناً — هیچ بازنویسی‌ای انجام نمی‌شود
       setFailMessage(connectionErrorMessage(err));

@@ -17,6 +17,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { COLORS, RADII, SPACING } from "./theme";
 import { apiGet, apiPost, connectionErrorMessage } from "./lib/api-client";
+import { emitPushReask } from "./push-onboarding";
 import { formatJalaliDateTime } from "./orders-shared";
 import { compressImageTo200KB } from "./image-compressor";
 import * as ImagePicker from "expo-image-picker";
@@ -206,6 +207,8 @@ function ChatConversationScreen({ threadId, onBack }: ConversationProps) {
     setSending(true);
     try {
       const result = await sendMessage(threadId, text);
+      /* بیلد 028 (S9) — پس از اولین پیام موفق، یک بار دیگر اجازهٔ اعلان پرسیده می‌شود */
+      emitPushReask();
       setDraft("");
       setMessages((previous) => [...previous, result.message]);
       setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 120);

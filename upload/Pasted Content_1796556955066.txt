@@ -1,0 +1,525 @@
+{
+  "prompt_id": "nirookar-build-028",
+  "title": "Build 028 — تبلیغات اسلایدر صفحهٔ اول + پوش نوتیفیکیشن واقعی",
+  "build": {
+    "number": "028",
+    "app_version": "0.1.18",
+    "status": "final",
+    "instruction_to_ai": "این سند یک پرامپت مهندسی کامل است. نقطه‌به‌نقطه اجرا کن، هیچ بخشی را حذف یا خلاصه نکن، و در پایان گزارش تحویل را کامل بده."
+  },
+  "prerequisites": {
+    "must_be_complete_before_start": ["Build 026", "Build 027"],
+    "rule": "به کد و migrationهای ۰۲۳ تا ۰۲۷ دست نزن. این بیلد روی آخرین وضعیت پایدار ۰۲۷ ساخته می‌شود."
+  },
+  "external_requirements": {
+    "android_push": {
+      "necessity": "برای دریافت پوش واقعی روی اندروید، Firebase Cloud Messaging لازم است. این محدودیت سیستم‌عامل است.",
+      "steps_for_owner": [
+        "ساخت پروژهٔ Firebase رایگان در console.firebase.google.com",
+        "افزودن اپ اندروید با پکیج ir.nirookar.app",
+        "دانلود فایل google-services.json و قرار دادن آن در apps/mobile/google-services.json",
+        "اشارهٔ فایل در app.json زیر android.googleServicesFile"
+      ],
+      "graceful_degradation": "اگر فایل موجود نباشد، اپ باید بدون خطا بالا بیاید، فقط پوش واقعی غیرفعال بماند، اعلان درون‌برنامه‌ای و لوکال کار کند، و در لاگ سرور پیام روشن «FCM پیکربندی نشده» ثبت شود. بیلد نباید به دلایل FCM شکست بخورد.",
+      "ios": "در این بیلد iOS فقط اعلان درون‌برنامه‌ای و وب پوش ندارد؛ پوش iOS به بعد از انتشار اپ استور موکول است."
+    }
+  },
+  "global_rules": [
+    "همگام‌سازی اجباری: هر قابلیت باید دقیقاً و هم‌زمان در src/ (وب) و apps/mobile/ (موبایل) پیاده شود. اختلاف = رد شدن بیلد.",
+    "قانون صفر-هاردکد: هیچ قیمت، درصد، مدت، آستانه، سقف یا رفتار ثابتی در کد نباشد؛ همه در PlatformSettings و قابل تغییر از پنل ادمین.",
+    "ممنوعیت وابستگی جدید جز یک مورد: در این بیلد فقط و فقط می‌توانی expo-notifications را اضافه کنی. برای لیست advertising analytics، push API، observer و هر چیز دیگری هیچ کتابخانهٔ جدیدی مجاز نیست. نمودار با react-native-svg موجود.",
+    "نسخه: APP_VERSION برابر 0.1.18 و APP_BUILD برابر 028. هیچ اثری از 1.0.0 نباشد.",
+    "نقش چهارم در دیتابیس ساخته نشود. use existing providerKind=TRANSPORT.",
+    "هر عملیات مالی در prisma.$transaction با Idempotency-Key و AuditLog.",
+    "هیچ دادهٔ نمایشی یا جعلی ساخته نشود. اگر داده نیست، حالت خالی صادقانه.",
+    "Keystore امضا تغییر نکند.",
+    "اسلایدر بالای صفحهٔ مشتری محل نمایش تبلیغات است. موقعیت و ترتیب آن تغییر نکند؛ فقط منبع داده‌اش گسترش یابد.",
+    "صفحهٔ عمومی چهار گیت دست‌نخورده بماند."
+  ],
+  "sections": [
+    {
+      "id": "S1",
+      "title": "مدل دادهٔ تبلیغات",
+      "models": [
+        {
+          "name": "AdPlacement",
+          "type": "enum",
+          "values": ["HOME_SLIDER", "CATEGORY_TOP", "SEARCH_FEATURED", "PRODUCT_GRID_BOOST"]
+        },
+        {
+          "name": "AdvertiserType",
+          "type": "enum",
+          "values": ["PLATFORM", "EXTERNAL", "SHOP", "INSTALLER", "VANETBAR"]
+        },
+        {
+          "name": "AdStatus",
+          "type": "enum",
+          "values": ["DRAFT", "PENDING_APPROVAL", "APPROVED_PENDING_PAYMENT", "ACTIVE", "PAUSED", "EXPIRED", "REJECTED", "CANCELLED"]
+        },
+        {
+          "name": "AdPackage",
+          "fields": [
+            "id",
+            "name",
+            "placement (AdPlacement)",
+            "position Int (1 = بالاترین جایگاه)",
+            "basePriceDaily Int (تومان)",
+            "minDays Int (پیش‌فرض ۱)",
+            "maxDays Int (پیش‌فرض ۳۰)",
+            "allowedAdvertiserTypes Json",
+            "isActive Boolean",
+            "description String?",
+            "createdAt",
+            "updatedAt"
+          ]
+        },
+        {
+          "name": "AdCampaign",
+          "fields": [
+            "id",
+            "advertiserType",
+            "advertiserUserId? (برای SHOP، INSTALLER، VANETBAR)",
+            "advertiserShopId?",
+            "externalAdvertiserName String?",
+            "externalAdvertiserPhone String?",
+            "externalAdvertiserRef String? (شمارهٔ پیگیری پرداخت دستی)",
+            "packageId",
+            "placement",
+            "position Int",
+            "title String (حداکثر از تنظیمات)",
+            "subtitle String?",
+            "imageUrl String (زیر ۲۰۰ کیلوبایت، ابعاد طبق تنظیمات)",
+            "linkType (NONE | EXTERNAL | SHOP | INSTALLER | VANETBAR | PRODUCT | POST | CATEGORY)",
+            "linkTarget String?",
+            "startAt DateTime",
+            "endAt DateTime",
+            "daysBooked Int",
+            "priceTotal Int",
+            "discountApplied Int",
+            "pricePaid Int (صفر برای PLATFORM یا رایگان)",
+            "paymentIntentId?",
+            "status (AdStatus)",
+            "source (SELF_SERVE | ADMIN_CREATED | LEGACY_BANNER)",
+            "rejectionReason?",
+            "adminNote?",
+            "approvedByAdminId?",
+            "approvedAt?",
+            "createdAt",
+            "updatedAt"
+          ],
+          "indexes": ["(placement, position, startAt, endAt)", "(advertiserUserId, status)", "(status, endAt)"]
+        },
+        {
+          "name": "AdImpression",
+          "fields": [
+            "id",
+            "campaignId",
+            "date Date (روز شمسی محاسبه‌شده به شمسی در گزارش، ذخیره UTC روز)",
+            "impressions Int (پیش‌فرض ۰)",
+            "uniqueImpressions Int (پیش‌فرض ۰)",
+            "clicks Int (پیش‌فرض ۰)",
+            "uniqueClicks Int (پیش‌فرض ۰)",
+            "updatedAt"
+          ],
+          "indexes": ["unique(campaignId, date)"]
+        },
+        {
+          "name": "AdEvent",
+          "fields": [
+            "id",
+            "campaignId",
+            "eventType (IMPRESSION | CLICK)",
+            "userId?",
+            "deviceIdHash String (هش یکطرفه)",
+            "platform (WEB | ANDROID)",
+            "createdAt"
+          ],
+          "retention": "تنظیمات ads.eventRetentionDays (پیش‌فرض ۹۰). پاک‌سازی در sweep خودکار."
+        },
+        {
+          "name": "AdInquiry",
+          "fields": [
+            "id",
+            "businessName",
+            "contactName",
+            "phone",
+            "email?",
+            "placement Intended",
+            "days Intended",
+            "budget String?",
+            "message String",
+            "status (NEW | CONTACTED | CONVERTED | REJECTED)",
+            "handledByAdminId?",
+            "createdAt"
+          ]
+        }
+      ],
+      "migration": [
+        "PlatformSettings.banners فعلی (از Build 020) به AdCampaign با source=LEGACY_BANNER و advertiserType=PLATFORM و pricePaid=0 منتقل شود. شروع و پایان با همان بازهٔ فعلی یا بازهٔ پیش‌فرض ۹۰ روز.",
+        "اسلایدر خانه ابتدا AdCampaign فعالِ HOME_SLIDER را می‌خواند و اگر خالی بود، به legacy banners برمی‌گردد. در هیچ شرایطی هر دو با هم قاطی نشوند.",
+        "مهاجرت idempotent باشد و تکرار آن no-op."
+      ]
+    },
+    {
+      "id": "S2",
+      "title": "اسلایدر صفحهٔ اول مشتری و جایگاه‌ها",
+      "requirements": [
+        "اسلایدر بالای خانهٔ مشتری که از Build 020 وجود دارد حفظ شود؛ همان ارتفاع، همان موقعیت، همان Autoplay (پیش‌فرض ۵ ثانیه، از تنظیمات).",
+        "حداکثر N اسلاید قابل نمایش در یک چرخه: پیش‌فرض ۶ (از تنظیمات ads.sliderMaxSlides).",
+        "برای HOME_SLIDER جایگاه‌ها انحصاری‌اند: هر position (۱ تا N) در هر روز فقط به یک کمپین فعال تعلق دارد. مشتری اسلایدهای روزش را می‌بیند.",
+        "اگر جایگاهی در آن روز فروش نرفته باشد، به ترتیب: legacy banner، سپس جایگاه پیشنهادی داخلی («کسب‌وکار خود را معرفی کنید» با لینک به صفحهٔ تبلیغات)، و در نهایت اسلاید حذف می‌شود.",
+        "برای CATEGORY_TOP و SEARCH_FEATURED چند کمپین puede هم‌زمان فعال باشند؛ نمایش با وزن AdPackage و position مرتب شود و چرخش عادلانه داشته باشند.",
+        "برای PRODUCT_GRID_BOOST، محصول مربوطه به ازای هر روز خرید در نتایج لیست فروشگاه آن دسته با بج «پیشنهاد ویژه» به بالای نتایج منتقل شود، بدون حذف نتایج طبیعی.",
+        "نمایش تصویر با aspectRatio از تنظیمات (پیش‌فرض ۱۶:۹ برای اسلایدر). تصویر نباید کشیده یا بریده‌شده نمایش داده شود.",
+        "روی اسلاید: عنوان، زیرعنوان، دکمهٔ CTA، و نشانگر کوچک «تبلیغ» در گوشه؛ برای کاربران ادمین نشانگر «شناسهٔ کمپین» هم دیده شود.",
+        "کلیک روی اسلاید: ثبت AdEvent از نوع CLICK سپس ناوبری طبق linkType و linkTarget.",
+        "شمارش ایمپرشن: هر اسلاید فعال اگر حداقل ۱ ثانیه در دید کاربر بوده باشد، یک ایمپرشن ثبت شود. جلوگیری از تکرار در همان ۶۰ ثانیه با استفاده از یک ایدمپوتنسی در حافظهٔ سشن.",
+        "برای هر کاربر در هر روز، نمایش همان کمپین بیش از سقف ads.frequencyCapPerDay (پیش‌فرض ۵) شمرده نشود.",
+        "در صفحهٔ دسته و جستجو، آگهی تبلیغاتی از نتایج طبیعی جدا و با پس‌زمینهٔ متفاوت ملایم مشخص شود.",
+        "بدون observer سنگین: از IntersectionObserver در وب و از onScroll + AppState در موبایل استفاده شود. بدون کتابخانهٔ اضافه."
+      ]
+    },
+    {
+      "id": "S3",
+      "title": "خرید تبلیغ توسط فروشگاه، نصاب و وانت بار (Self-serve)",
+      "requirements": [
+        "در منوی کشویی سه پنل (فروشگاه، نصاب، وانت بار) دستهٔ «تبلیغات من» اضافه شود با آیتم‌های: خرید تبلیغ جدید، کمپین‌های من، آمار و کلیک‌ها، سوالات متداول تبلیغات.",
+        "فرم خرید تبلیغ ۵ مرحله‌ای با نوار پیشرفت: (۱) جایگاه و موقعیت، (۲) انتخاب تاریخ‌ها، (۳) محتوای تبلیغ، (۴) پیش‌نمایش و قیمت نهایی، (۵) پرداخت.",
+        "مرحله ۱: فقط جایگاه‌هایی که برای نقش کاربر مجاز است نمایش داده شود. برای هر جایگاه، AdPackage فعّال با قیمت روزانه و محدودهٔ روزها نشان داده شود.",
+        "مرحله ۲: تقویم افقی ۳۰ روز آینده. روزهای فروخته‌شده برای همان جایگاه غیرفعال با برچسب «رزرو شده». انتخاب بازهٔ پیوسته (شروع تا پایان) مجاز است. روزهای از دست رفته (گذشته) انتخاب نشوند.",
+        "مرحله ۳: آپلود تصویر با کامپرسور موجود تا ۲۰۰ کیلوبایت، عنوان از تنظیمات ads.maxTitleLength، زیرعنوان، انتخاب نوع لینک، وارد کردن مقصد (فروشگاه خودم، محصول خودم، دسته، یا لینک بیرونی). برای لینک بیرونی، آدرس باید با http یا https شروع شود.",
+        "اگر نوع لینک به موجودیتی در اپ اشاره دارد، فقط مالکیت خود کاربر پذیرفته شود؛ نمی‌تواند به فروشگاه دیگری لینک بدهد.",
+        "مرحله ۴: پیش‌نمایش واقعی داخل اسلایدر، هزینهٔ روزانه، تخفیف چنده‌روزه، مبلغ نهایی. اگر تنظیمات ads.requireAdminApproval=true باشد، پیام «پس از تأیید مدیریت، امکان پرداخت فعال می‌شود» نمایش داده شود.",
+        "مرحله ۵ پرداخت: اگر ads.allowWalletPayment روشن است و موجودی کیف پول کافی است، پرداخت از کیف پول. در غیر این صورت Zarinpal یا Sandbox پرداخت. پس از پرداخت موفق، status به ACTIVE می‌رود و کمپین شروع می‌شود.",
+        "حداکثر ads.maxActiveCampaignsPerAdvertiser کمپین فعال هم‌زمان (پیش‌فرض ۳). خطای روشن در صورت عبور.",
+        "پس از ایجاد: کمپین قابل ویرایش خلاقیت تا قبل از شروع، قابل لغو تا قبل از شروع با بازگشت کامل وجه، و پس از شروع غیرقابل لغو با بازگشت وجه مگر ads.refundPolicyOnCancelMidRun اجازه دهد.",
+        "اگر کمپین رد شود، مبلغ پرداخت‌شده به کیف پول کاربر برمی‌گردد و در WalletLedger با kind=AD_REFUND ثبت می‌شود.",
+        "تمدید: دکمهٔ «تمدید» در کمپین منجمدشده؛ همان خلاقیت با تاریخ‌های جدید بدون آپلود دوباره."
+      ]
+    },
+    {
+      "id": "S4",
+      "title": "تبلیغ‌دهندهٔ بیرونی (EXTERNAL)",
+      "requirements": [
+        "صفحهٔ عمومی /advertise که در فوتر سایت و در Drawer همهٔ نقش‌ها لینک دارد.",
+        "فرم استعلام شامل: نام کسب‌وکار، نام رابط، شماره تماس، ایمیل اختیاری، جایگاه موردنظر، تعداد روز، بودجهٔ پیشنهادی، توضیحات. ارسال به AdInquiry با status=NEW.",
+        "محدودیت نرخ: ۳ استعلام در روز به ازای هر IP. پیام فارسی روی 429.",
+        "ادمین در بخش «تبلیغات → استعلام‌ها» لیست را می‌بیند، وضعیت را به CONTACTED یا CONVERTED یا REJECTED تغییر می‌دهد و می‌تواند مستقیم از همان صفحه «ساخت کمپین» بزند.",
+        "هنگام ساخت کمپین EXTERNAL توسط ادمین: نام و شمارهٔ تبلیغ‌دهنده اجباری، شمارهٔ پیگیری پرداخت دستی اختیاری، مبلغ پرداختی دستی، و کمپین بدون عبور از درگاه فعال شود.",
+        "همهٔ کمپین‌های EXTERNAL باید در گزارش مالی جدا از کمپین‌های سلف‌سرویس دیده شوند.",
+        "تبلیغ‌دهندهٔ بیرونی حساب کاربری نمی‌گیرد و در دیتابیس به عنوان User ساخته نمی‌شود."
+      ]
+    },
+    {
+      "id": "S5",
+      "title": "چرخش، اولویت و انصاف",
+      "requirements": [
+        "برای HOME_SLIDER و هر جایگاه انحصاری، هر بازه فقط یک کمپین. بررسی تصادم داخل تراکنش با قفل منطقی روی کلید (placement, position) انجام شود.",
+        "برای جایگاه‌های اشتراکی (CATEGORY_TOP، SEARCH_FEATURED)، ترتیب نهایی بر اساس position سپس وزن AdPackage و در نهایت createdAt؛ هر بار که لیست ساخته می‌شود shuffle وزن‌دار برای جلوگیری از گرسنگی انجام شود.",
+        "کمپینی که AdImpression امروزش به سقف رسیده، در بقیهٔ روز از چرخه خارج شود تا جای تبلیغ‌های دیگر باز شود.",
+        "اگر ads.maintainFloorExposure=true و کمپینی به‌طور مکرر از نمایش بازماند، در چرخهٔ بعدی اولویت بگیرد (الگوریتم ساده بدون کتابخانه).",
+        "اگر یک کمپین ACTIVE توسط ادمین PAUSED شود، تا RESUMED ایمپرشن شمرده نشود و جای آن با کمپین بعدی پر شود.",
+        "بعد از EXPIRED شدن، آمار برای همیشه قابل مشاهده بماند اما اسلاید نمایش داده نشود."
+      ]
+    },
+    {
+      "id": "S6",
+      "title": "آمار تبلیغات",
+      "requirements": [
+        "AdImpression روزانه‌محور با upsert در هر batch impression که از کلاینت می‌آید.",
+        "API دریافت رویداد: POST /api/ads/events با بدنهٔ آرایه‌ای از { campaignId, eventType, deviceId }، محدودیت ۱۵۰ رویداد در هر درخواست، rate limit 60 در دقیقه. سرور deviceId را هش می‌کند.",
+        "کلیک بر اساس userId احراز هویت‌شده یا deviceIdHash شمرده شود. uniqueClicks با unique(campaignId, userId|deviceIdHash) روزانه محاسبه شود.",
+        "CTR = uniqueClicks / uniqueImpressions ضربدر ۱۰۰ با دو رقم اعشار، صفر در تقسیم بر صفر.",
+        "پنل تبلیغ‌دهنده: کارت‌های Impression، Click، CTR، Cost per Click، هزینهٔ کل، مدت باقی‌مانده. نمودار روزانه با react-native-svg یا CSS.",
+        "پنل ادمین: مجموع درآمد تبلیغات، کمپین فعال، CTR میانگین، پرفروش‌ترین جایگاه، چشم‌انداز ۳۰ روزه.",
+        "CSV قابل دانلود با ستون‌های: کمپین، جایگاه، تبلیغ‌دهنده، روز، impression، unique, click, ctr, هزینه. UTF-8 BOM، سرستون فارسی.",
+        "رویداد AdEvent حاوی IP یا User-Agent خام نباشد. فقط deviceIdHash و userId اختیاری."
+      ]
+    },
+    {
+      "id": "S7",
+      "title": "پنل ادمین تبلیغات",
+      "requirements": [
+        "بخش جدید «تبلیغات» با زیرزبانه‌ها: کمپین‌ها، استعلام‌ها، بسته‌ها، درآمد، تنظیمات.",
+        "کمپین‌ها: فیلتر وضعیت، جایگاه، تبلیغ‌دهنده، بازه، جستجو نوعی. ستون‌ها: عنوان، جایگاه، تاریخ، مبلغ، وضعیت، CTR. اکشن: تأیید، رد با دلیل اجباری، توقف، ادامه، لغو، ویرایش خلاقیت، تمدید.",
+        "استعلام‌ها: صف ورودی با نشانگذاری «جدید»، تبدیل به کمپین با یک کلیک، رد با دلیل.",
+        "بسته‌ها: CRUD کامل AdPackage با پیش‌نمایش قیمت، فعال/غیرفعال، ترتیب position.",
+        "درآمد: مجموع درآمد تبلیغات امروز، هفت روز، ۳۰ روز. تفکیک سلف‌سرویس و دستی. مقایسه با دورهٔ قبل. همهٔ مبالغ در WalletLedger با kind=AD_PURCHASE ثبت شده‌اند.",
+        "تنظیمات: تمام کلیدهای S9 با توضیح فارسی.",
+        "قوانین خاص: ادمین نمی‌تواند کمپین ACTIVE را بدون ثبت دلیل حذف کند. هر عملیات در AuditLog ثبت شود با انواع: AD_CAMPAIGN_CREATED, AD_CAMPAIGN_APPROVED, AD_CAMPAIGN_REJECTED, AD_CAMPAIGN_PAUSED, AD_CAMPAIGN_RESUMED, AD_CAMPAIGN_CANCELLED, AD_PACKAGE_CHANGED, AD_INQUIRY_HANDLED, AD_PLATFORM_CAMPAIGN_CREATED."
+      ]
+    },
+    {
+      "id": "S8",
+      "title": "زیرساخت پوش نوتیفیکیشن",
+      "dependency": "تنها وابستگی مجاز این بیلد: expo-notifications. بدون هیچ کتابخانهٔ دیگر.",
+      "models": [
+        {
+          "name": "PushToken",
+          "fields": [
+            "id",
+            "userId",
+            "token String",
+            "platform (ANDROID | IOS | WEB)",
+            "deviceId String",
+            "appVersion",
+            "appBuild",
+            "isActive Boolean (پیش‌فرض true)",
+            "lastSeenAt DateTime",
+            "failureCount Int (پیش‌فرض ۰)",
+            "createdAt",
+            "updatedAt"
+          ],
+          "indexes": ["unique(token)", "(userId, isActive)"]
+        },
+        {
+          "name": "PushPreference",
+          "fields": [
+            "id",
+            "userId",
+            "category (SYSTEM | ORDER | CHAT | PROMO | SECURITY | TRANSPORT)",
+            "pushEnabled Boolean",
+            "inAppEnabled Boolean",
+            "createdAt",
+            "updatedAt"
+          ],
+          "indexes": ["unique(userId, category)"]
+        },
+        {
+          "name": "Notification",
+          "extend_existing": [
+            "pushStatus (NOT_SENT | QUEUED | SENT | FAILED)",
+            "pushSentAt?",
+            "pushError?",
+            "category (SYSTEM | ORDER | CHAT | PROMO | SECURITY | TRANSPORT)",
+            "campaignId? (اگر پوش مرتبط با کمپین تبلیغاتی باشد)",
+            "deepLink String?"
+          ]
+        }
+      ],
+      "service_layer": {
+        "path": "src/lib/push/",
+        "files": [
+          "types.ts — interface PushAdapter با { send(tokens[], payload) -> results }",
+          "index.ts — انتخاب آداپتور بر اساس PlatformSettings pushProvider",
+          "expo.ts — پیاده‌سازی با Expo Push API (fetch مستقیم، بدون SDK سروری). Batch حداکثر ۱۰۰ توکن در هر درخواست.",
+          "sandbox.ts — ثبت لاگ بدون ارسال واقعی",
+          "noop.ts — وقتی هیچ provider پیکربندی نشده",
+          "receipts.ts — بررسی رسیدها بعد از ۱ ساعت با fetch."
+        ],
+        "rules": [
+          "بدون SDK سروری مثل node-expo-server؛ فقط fetch به https://exp.host/--/api/v2/push/send و /push/getReceipts.",
+          "اگر app.json فاقد android.googleServicesFile باشد یا فایل google-services.json وجود نداشته باشد، pushProvider به صورت خودکار NOOP عمل می‌کند، پیام روشن در لاگ، و API /api/push/status مقدار { ready: false, reason: 'FCM پیکربندی نشده' } برمی‌گرداند.",
+          "همهٔ ارسال‌ها از صف داخلی DB با جدول Notification + cron lazy استفاده کنند. تابع flushPendingPush() در ابتدای مسیرهای /api/notifications/me اجرا شود (مثل sweepهای قبلی).",
+          "بعد از ۳ خطای متوالی روی یک توکن، isActive=false و به کاربر اعلان درون‌برنامه‌ای برای بررسی ارسال شود."
+        ]
+      }
+    },
+    {
+      "id": "S9",
+      "title": "اجازهٔ دسترسی و آنبوردینگ پوش",
+      "requirements": [
+        "در اولین اجرای اپ پس از نصب، اگر کاربر قبلاً تصمیم نگرفته باشد، Bottom Sheet فارسی ظاهر شود با متن: «برای اینکه از سفارش‌ها، پیام‌ها و پیشنهادهای ویژه باخبر شوید، اجازهٔ اعلان بدهید.» دو دکمه: «اجازه می‌دهم» و «بعداً».",
+        "اگر کاربر «اجازه می‌دهم» زد، سپس سیستم‌عامل درخواست مجوز می‌شود. اگر «بعداً» زد، تا notifications.reaskAfterDays روز دیگر پرسیده نشود، اما پس از اتمام اولین سفارش یا اولین پیام چت موفق یک بار دیگر با متن به‌روز نمایش داده شود.",
+        "در وب، دکمهٔ درخواست اجازه یک‌بار در نوار بالای صفحهٔ خانه نمایش داده شود و صرفاً توسط پشتیبانی مرورگر مدیریت شود. بدون کتابخانه.",
+        "پس از موفقیت مجوز، توکن با POST /api/push/register ثبت شود. در AppState از Background به Foreground، lastSeenAt توکن به‌روزرسانی شود.",
+        "در خروج از حساب، توکن با POST /api/push/revoke غیرفعال شود. توکن‌های قدیمی هرگز حذف نشوند تا آمار باقی بماند؛ فقط isActive=false.",
+        "پنل تنظیمات کاربر (همهٔ نقش‌ها): «اعلان‌ها» با سوییچ‌های هر دسته. SYSTEM و SECURITY قابل غیرفعال نیستند.",
+        "صفحهٔ «راهنمای اعلان» در Drawer همهٔ نقش‌ها آموزش دهد چه چیزی را می‌تواند خاموش/روشن کند."
+      ]
+    },
+    {
+      "id": "S10",
+      "title": "مرکز اعلان و دیپ‌لینک",
+      "requirements": [
+        "آیکون زنگ در هدر (سمت چپ) با بج تعداد خوانده‌نشده به‌روزرسانی هر ۳۰ ثانیه.",
+        "صفحهٔ اعلان‌ها: فیلتر دسته (همه | سفارش | چت | تبلیغات | سیستم | حمل)، Pull to Refresh، Infinite Scroll، دکمهٔ «همه خوانده شد»، حذف تکی و گروهی.",
+        "هر اعلان شامل: عنوان، بدنه، تاریخ شمسی، آیکون دسته، وضعیت خوانده‌شده. کلیک → دیپ‌لینک.",
+        "فرمت دیپ‌لینک standard: nirookar://order/123، nirookar://chat/thread/45، nirookar://product/678، nirookar://shop/9، nirookar://post/12، nirookar://ad/55، nirookar://notification/list، nirookar://wallet.",
+        "در وب، دیپ‌لینک به مسیر معادل داخلی تبدیل شود. در موبایل با expo-linking (موجود) handle شود.",
+        "در پوش ارسال‌شده، data شامل deepLink و category باشد. اگر اپ باز است، In-App Notification با banner بالای صفحه نمایش داده شود و کلیک، مسیریابی کند.",
+        "همهٔ اعلان‌ها در Notification.same table موجود ساخته شوند که Build 021 ایجاد کرد. جدول جدید نساز."
+      ]
+    },
+    {
+      "id": "S11",
+      "title": "پوش برای فروشگاه، نصاب، وانت بار (Merchant Push)",
+      "requirements": [
+        "هر کسب‌وکار می‌تواند به مشتریان خودش پوش بفرستد. تعریف مشتری: کاربری که حداقل یک سفارش COMPLETED با آن کسب‌وکار دارد.",
+        "نوع پوش‌ها: PROMO (تخفیف، محصول جدید، تمدید)، ORDER_UPDATE (سفارش فروشگاه)، TRANSPORT_UPDATE (وانت بار).",
+        "در منوی «تبلیغات من → ارسال پیام مستقیم» فرم سه مرحله‌ای: محتوا، مخاطب (همهٔ مشتریان | خریداران محصول خاص | خریداران بازهٔ زمانی)، پیش‌نمایش و تأیید.",
+        "خواندن مشتریان از سفارش‌های فروشگاه خود. سرور فقط کاربرانی را برمی‌گرداند که با shopId یا installerId کاربر لاگین‌شده سفارش داشته‌اند.",
+        "سقف مصرف: notifications.merchantPromoMaxPerDay (پیش‌فرض ۱ در روز)، notifications.merchantPromoMaxPerWeek (پیش‌فرض ۳ در هفته)، notifications.merchantPromoMaxRecipients (پیش‌فرض ۵۰۰). خطای 429 با پیام روشن.",
+        "اگر تعداد گیرندگان از notifications.merchantPromoRequiresApprovalOver (پیش‌فرض ۲۰۰) بیشتر باشد، نیاز به تأیید ادمین دارد و پس از آن ارسال می‌شود.",
+        "ساعات آرام: پوش PROMO فقط بین notifications.quietHoursStart و End (پیش‌فرض ۸ تا ۲۲) ارسال شود. اگر کاربر در ساعات آرام درخواست داد، صف تا صبح بماند. پیام روشن.",
+        "هر ارسال به یک کمپین داخلی (کمپین پیام، نه تبلیغات) با شناسه منحصربه‌فرد و رکورد در AuditLog و گزارش تبدیل شود.",
+        "گیرنده حتماً باید PushPreference با category=PROMO و pushEnabled=true داشته باشد.",
+        "بدون امکان مشاهدهٔ شماره یا آدرس گیرندگان. فقط شمارش.",
+        "پاسخ‌های Failed در گزارش خطا، با دلیل و توکن شکست‌خورده."
+      ]
+    },
+    {
+      "id": "S12",
+      "title": "پوش برای ادمین (Broadcast)",
+      "requirements": [
+        "توسعهٔ BroadcastNotification فعلی Build 021 با ارسال پوش واقعی در کنار اعلان درون‌برنامه‌ای.",
+        "همهٔ فیلترهای فعلی حفظ شوند: ALL، ROLE، CITY، TRADE، SHOP_CATEGORY، CUSTOM.",
+        "پیش از ارسال، برآورد تعداد گیرندگان نمایش داده شود.",
+        "اگر تعداد از notifications.requireConfirmationOver (پیش‌فرض ۵۰۰۰) بیشتر باشد، تأیید دومین ادمین با نقش SUPER_ADMIN الزامی است.",
+        "سقف پوش ادمین: notifications.adminBroadcastMaxPerDay (پیش‌فرض ۵). پس از آن نیاز به تأیید SUPER_ADMIN.",
+        "دستهٔ پوش انتخاب شود: SYSTEM یا PROMO. برای PROMO باید PushPreference کاربر روشن باشد.",
+        "پس از ارسال، گزارش بازخورد: تعداد SENT، FAILED، باز شدن، کلیک. نمودار CTS با react-native-svg یا CSS.",
+        "زمان‌بندی ارسال (SCHEDULED) همانند Build 021 کار کند؛ flushPush در لحظهٔ موعد.",
+        "پوش ادمین و اعلان داخلی همیشه با هم ارسال شوند، مگر settings آن را جدا کند."
+      ]
+    },
+    {
+      "id": "S13",
+      "title": "پوش برای کاربر-به-کاربر (چت، سفارش، حمل)",
+      "requirements": [
+        "چت: پس از هر پیام موفق در یک thread، اگر گیرنده PushPreference.category=CHAT روشن داشت، پوش ارسال شود. متن پوش خلاصهٔ پیام (حداکثر ۵۰ کاراکتر، بعد از فیلتر سانسور موجود) + نام فرستنده.",
+        "چت: اگر کاربر در همان thread فعال و روی صفحه است، پوش ارسال نشود (با بررسی presence که در کلاینت ثبت می‌شود).",
+        "سفارش: تغییر وضعیت سفارش، پیشنهاد جدید، پذیرش پیشنهاد، پرداخت امانی انجام شد، تکمیل، لغو — هرکدام پوش مربوطه category=ORDER.",
+        "حمل: درخواست جدید حمل برای وانت بارهای محدوده، پیشنهاد، پذیرش، تکمیل، لغو — پوش category=TRANSPORT.",
+        "همهٔ پوش‌ها از همان تابع مشترک ارسال استفاده کنند و در Notification ثبت شوند. بدون مسیر موازی.",
+        "برای جلوگیری از اسپم، اگر بیش از ۳ پوش در یک thread در ۱۵ دقیقه ارسال شده باشد، بعدی صرفاً اعلان درون‌برنامه‌ای بشود.",
+        "پوش سفارش و چت هرگز به ساعات آرام محدود نشود (تراکنشی)."
+      ]
+    },
+    {
+      "id": "S14",
+      "title": "تنظیمات صفر-هاردکد این بیلد",
+      "settings_keys": [
+        {"key": "ads.enabled", "default": true},
+        {"key": "ads.requireApproval", "default": true},
+        {"key": "ads.sliderMaxSlides", "default": 6},
+        {"key": "ads.sliderAutoplaySeconds", "default": 5},
+        {"key": "ads.imageAspectRatio", "default": "16:9"},
+        {"key": "ads.maxImageSizeKb", "default": 200},
+        {"key": "ads.maxTitleLength", "default": 40},
+        {"key": "ads.maxSubtitleLength", "default": 60},
+        {"key": "ads.frequencyCapPerDay", "default": 5},
+        {"key": "ads.minVisibleSeconds", "default": 1},
+        {"key": "ads.maxActiveCampaignsPerAdvertiser", "default": 3},
+        {"key": "ads.allowWalletPayment", "default": true},
+        {"key": "ads.allowGatewayPayment", "default": true},
+        {"key": "ads.refundPolicyOnCancelMidRun", "default": "NO_REFUND"},
+        {"key": "ads.eventRetentionDays", "default": 90},
+        {"key": "ads.maintainFloorExposure", "default": true},
+        {"key": "ads.durationDiscountTiers", "default": [{"minDays": 3, "percent": 10}, {"minDays": 7, "percent": 20}, {"minDays": 30, "percent": 30}]},
+        {"key": "ads.platformFreeAdAllowed", "default": true},
+        {"key": "pushProvider", "default": "EXPO", "values": ["NOOP", "SANDBOX", "EXPO", "CUSTOM"]},
+        {"key": "notifications.pushEnabled", "default": true},
+        {"key": "notifications.askPermissionOnFirstLaunch", "default": true},
+        {"key": "notifications.reaskAfterDays", "default": 7},
+        {"key": "notifications.adminBroadcastMaxPerDay", "default": 5},
+        {"key": "notifications.requireConfirmationOver", "default": 5000},
+        {"key": "notifications.merchantPromoMaxPerDay", "default": 1},
+        {"key": "notifications.merchantPromoMaxPerWeek", "default": 3},
+        {"key": "notifications.merchantPromoMaxRecipients", "default": 500},
+        {"key": "notifications.merchantPromoRequiresApprovalOver", "default": 200},
+        {"key": "notifications.quietHoursEnabled", "default": true},
+        {"key": "notifications.quietHoursStart", "default": "08:00"},
+        {"key": "notifications.quietHoursEnd", "default": "22:00"},
+        {"key": "notifications.pushTtlSeconds", "default": 86400},
+        {"key": "notifications.maxTitleLength", "default": 60},
+        {"key": "notifications.maxBodyLength", "default": 200},
+        {"key": "notifications.receiptCheckEnabled", "default": true},
+        {"key": "notifications.receiptCheckAfterMinutes", "default": 60},
+        {"key": "notifications.batchSize", "default": 100},
+        {"key": "notifications.disableFCMGracefully", "default": true},
+        {"key": "notifications.maxPerThreadPer15Min", "default": 3}
+      ],
+      "rule": "همه قابل ویرایش از تنظیمات ادمین با توضیح فارسی و پیش‌فرض. تغییر قیمت‌ها و درصدها روی کمپین‌های جدید اثر فوری داشته باشد و روی کمپین‌های فعال اثر نکند."
+    },
+    {
+      "id": "S15",
+      "title": "امنیت، RBAC و لبه‌ها",
+      "requirements": [
+        "AdCampaign فقط برای مالک (advertiserUserId) قابل مشاهده و ویرایش باشد. ادمین با نقش مجاز همه را می‌بیند.",
+        "PushToken فقط برای همان کاربر. حذف و غیرفعال‌سازی مجاز در هر زمان.",
+        "PushPreference فقط از خود کاربر قابل تغییر؛ ادمین نمی‌تواند به نام کاربر تغییر دهد.",
+        "سقف نرخ روی all APIs: خرید تبلیغ ۱۰ در روز، انصراف ۲۰ در روز، ارسال پوش بازرگان طبق تنظیمات، مشتری نمی‌تواند به کسی پوش بفرستد.",
+        "دسترسی مستقیم کاربر غیرنقش به /api/admin/ads/* پاسخ 403.",
+        "دسترسی فروشگاه به AdCampaign فروشگاه دیگر 403.",
+        "کلیک روی لینک EXTERNAL در اپ اندروید باید ابتدا هشدار «خروج از برنامه» بدهد؛ در نسخه بعدی قابل غیرفعال‌سازی.",
+        "پیام‌های پوش نباید شامل اطلاعات حساس (شماره، آدرس، محتوای پیام کامل) باشند. متن ملایم و کوتاه.",
+        "تغییر تنظیمات تبلیغات و پوش توسط ادمین در AuditLog با قبل و بعد ثبت شود.",
+        "سرور در همهٔ مسیرهای ارسال پوش، حداقل یک‌بار محدودیت نرخ کاربر و quietHours (برای PROMO) را بررسی کند.",
+        "توکن‌های پوش پس از ۹۰ روز عدم فعالیت (آخرین lastSeenAt قدیمی‌تر از آستانهٔ تنظیمات) به isActive=false منتقل شوند."
+      ]
+    }
+  ],
+  "acceptance_criteria": [
+    "فروشگاه می‌تواند یک بستهٔ HOME_SLIDER pos 1 به مدت ۳ روز بخرد، پرداخت کند، و پس از تأیید، اسلایدش در جایگاه اول سه روز ظاهر شود.",
+    "نمی‌توان تاریخ‌های فروخته‌شدهٔ همان جایگاه را دوباره خرید؛ حتی به‌صورت هم‌زمان توسط دو کاربر (قفل تراکنش).",
+    "تبلیغ‌دهندهٔ بیرونی از طریق فرم /advertise استعلام می‌دهد و ادمین مستقیم کمپین می‌سازد و در اسلایدر ظاهر می‌شود.",
+    "کلیک روی اسلاید، AdEvent را ثبت می‌کند و به deepLink درست مسیریابی می‌کند.",
+    "ایمپرشن هر اسلاید پس از ۱ ثانیه در دید، ثبت می‌شود؛ تکرار در ۶۰ ثانیه شمرده نمی‌شود.",
+    "پکیج فروشگاه که به فروشگاه خودش لینک می‌دهد مجاز است، ولی به فروشگاه دیگر مجاز نیست.",
+    "پاد ایرانی و زرین‌پال سندباکس هر دو برای خرید تبلیغ قابل استفاده‌اند.",
+    "پس از پرداخت ۳۰ روز، تخفیف چنده‌روزه اعمال می‌شود (مثلاً ۲۰ درصد) و مبلغ نهایی در پیش‌نمایش و پرداخت یکسان است.",
+    "پس از رد شدن، مبلغ به کیف پول برمی‌گردد و Ledger با kind=AD_REFUND ثبت می‌شود.",
+    "لغو کمپین قبل از شروع، بازگشت کامل؛ بعد از شروع طبق تنظیمات.",
+    "همهٔ رویدادهای تبلیغات در گزارش CSV با BOM و سرستون فارسی دانلود می‌شوند.",
+    "اولین اجرای اپ اندروید بدون Firebase: اپ بدون crash بالا می‌آید، بنر «اعلان‌های فوری در این نصب فعال نیستند» در تنظیمات نمایش می‌دهد، و بقیهٔ قابلیت‌ها کار می‌کنند.",
+    "با Firebase: پس از اجازهٔ دسترسی، توکن در PushToken ثبت می‌شود و از پنل ادمین پوش به دستگاه می‌رسد.",
+    "فروشگاه می‌تواند پوش PROMO به مشتریان خودش بفرستد و در پنل گزارش تعداد گیرندگان و بازشدن را ببیند.",
+    "فروشگاه نمی‌تواند به مشتریان فروشگاه دیگر پوش بفرستد (فقط سفارش‌های خودش).",
+    "سقف روزانه/هفتگی پوش MERCHANT با 429 و پیام روشن enforce می‌شود.",
+    "پوش PROMO در ساعات آرام ارسال نمی‌شود و در صف تا صبح می‌ماند؛ پوش ORDER و CHAT بدون محدودیت ساعت ارسال می‌شود.",
+    "پوش ادمین با بیش از ۵۰۰۰ گیرنده نیاز به تأیید SUPER_ADMIN دارد.",
+    "کلیک روی پوش، مستقیم به صفحهٔ مربوطه می‌رود.",
+    "با خروج از حساب، توکن غیرفعال می‌شود و دیگر پوش دریافت نمی‌کند.",
+    "پوش SYSTEM و SECURITY قابل غیرفعال‌سازی توسط کاربر نیست.",
+    "همهٔ موارد بالا در وب و موبایل رفتار و ظاهر یکسان دارند.",
+    "رگرسیون صفر روی ۰۱۳ تا ۰۲۷ شامل کیف پول، پرداخت، چت، جستجو، انبار، ویترین، سبد خرید، امتیاز، شکایت، پنل وانت بار، اجارهٔ غرفه.",
+    "فقط وابستگی expo-notifications اضافه شده؛ هیچ npm package دیگری اضافه نشده.",
+    "APP_VERSION برابر 0.1.18 و APP_BUILD برابر 028 و هیچ اثری از 1.0.0 نباشد."
+  ],
+  "apk_budget": {
+    "max_growth_mb": 1.5,
+    "rules": [
+      "آستانه‌های CI ۰۲۳ تا ۰۲۷ ضعیف نشود.",
+      "تنها وابستگی مجاز: expo-notifications. اگر همه با هم بیش از ۱.۵ مگابایت رشد کردند، باید توضیح دقیق بدهی کدام module چه مقدار افزوده.",
+      "مسیرهای تبلیغات و پوش در موبایل lazy-load.",
+      "بدون فونت جدید، بدون asset سنگین، بدون کتابخانهٔ نمودار."
+    ],
+    "report": "اندازهٔ APK، اختلاف با Build 027، فهرست وابستگی‌های اضافه‌شده (باید فقط expo-notifications باشد)."
+  },
+  "prohibitions": [
+    "اسلایدر را از بالای صفحهٔ مشتری حذف یا جابه‌جا نکن.",
+    "بدون اجازهٔ کاربر پوش ارسال نکن.",
+    "بدون Firebase بهانه برای رد شدن بیلد نکن؛ باید بدون آن هم اپ سالم بالا بیاید.",
+    "نقش چهارم VANETBAR در دیتابیس نساز.",
+    "کیف پول، escrow، چت یا سیستم شکایت جداگانه برای تبلیغات نساز.",
+    "قیمت‌های تبلیغات یا سقف‌های پوش را هاردکد نکن.",
+    "پوش بازرگان به مشتریانی که با او سفارش نداشته‌اند مجاز نباشد.",
+    "پوش ادمین با گیرندگان حساس بدون تأیید دوم انجام نشود.",
+    "کتابخانهٔ push service دیگر مثل OneSignal یا Pushe یا Firebase Admin SDK اضافه نکن.",
+    "نوار پایین هیچ پنلی را تغییر نده.",
+    "صفحهٔ عمومی چهار گیت را تغییر نده.",
+    "نسخه را 1.0.0 نکن و تگ رسمی نزن.",
+    "به کد و migrationهای ۰۲۳ تا ۰۲۷ دست نزن.",
+    "دادهٔ نمایشی یا جعلی نساز."
+  ],
+  "delivery_report": [
+    "فهرست فایل‌های تغییر‌یافته و جدید.",
+    "migrationها و نتیجهٔ اجرای دوباره برای اثبات idempotent بودن.",
+    "فهرست endpointهای جدید و تغییر‌یافته.",
+    "جدول معیارهای پذیرش با موفق یا ناموفق.",
+    "نتیجهٔ تست خرید هم‌زمان یک جایگاه توسط دو کاربر (فقط یکی باید موفق شود).",
+    "نتیجهٔ تست ایمپرشن و کلیک با deviceId هش‌شده.",
+    "نتیجهٔ تست پوش در سه سناریو: بدون Firebase، با Firebase و کاربر اجازه‌داده، با Firebase و کاربر اجازه‌نداده.",
+    "نتیجهٔ تست سقف روزانه و هفتگی پوش بازرگان.",
+    "نتیجهٔ تست ادمین با بیش از ۵۰۰۰ گیرنده بدون تأیید SUPER_ADMIN (باید رد شود).",
+    "نتیجهٔ تست ارسال پوش بازرگان به مشتری غیرخودش (باید 403 شود).",
+    "اندازهٔ APK و اختلاف با Build 027.",
+    "مواردی که عمداً انجام نشده و دلیل آن.",
+    "تأیید صریح: نسخه 0.1.18 است و 1.0.0 ساخته نشده."
+  ],
+  "next_builds": {
+    "029": "تکمیل مدیریت پویای ادمین (شهرها، حرفه‌ها، دسته‌ها، Audit Log، نقش‌ها، ساخت دستی)، درخواست گارانتی، علاقه‌مندی‌ها، نمایش فروشگاه‌های مکمل، PWA و iOS، سخت‌سازی امنیتی، بازبینی صفر-هاردکد",
+    "after": "فاز دیباگ سیستماتیک؛ نسخهٔ 1.0.0 فقط با دستور صریح مالک محصول"
+  }
+}

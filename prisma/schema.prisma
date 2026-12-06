@@ -233,6 +233,12 @@ model User {
   shopSubscription  ShopSubscription? @relation("ShopSubscriptionUser")
   rentInvoices      RentInvoice[]     @relation("RentInvoiceShop")
 
+  /**
+   * بیلد 028 — توکن‌های پوش و ترجیحات اعلان
+   */
+  pushTokens        PushToken[]
+  pushPreferences   PushPreference[]
+
   @@unique([phone, role])
   @@unique([nationalId, role])
   @@index([phone])
@@ -1915,6 +1921,33 @@ model Notification {
    */
   linkTarget  String?
 
+  // ── بیلد 028 — پوش نوتیفیکیشن (S8 سند مادر) ──
+  /**
+   * NOT_SENT | QUEUED | SENT | FAILED — وضعیت ارسال پوش این اعلان
+   */
+  pushStatus  String  @default("NOT_SENT")
+  /**
+   * لحظهٔ موفق ارسال پوش
+   */
+  pushSentAt  DateTime?
+  /**
+   * خطای آخرین تلاش پوش — برای گزارش بازخورد
+   */
+  pushError   String?
+  /**
+   * SYSTEM | ORDER | CHAT | PROMO | SECURITY | TRANSPORT — دستهٔ اعلان
+   * برای فیلتر مرکز اعلان و ترجیحات کاربر
+   */
+  category    String  @default("SYSTEM")
+  /**
+   * اگر پوش مرتبط با کمپین تبلیغاتی باشد
+   */
+  adCampaignId String?
+  /**
+   * دیپ‌لینک استاندارد nirookar:// — در وب به مسیر داخلی و در موبایل به route
+   */
+  deepLink    String?
+
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   /**
@@ -2226,6 +2259,11 @@ model BroadcastNotification {
    * JSON BroadcastAudiencePayload — { roles, cities, trades, shopCategories }
    */
   audiencePayload String    @default("{}")
+  /**
+   * بیلد 028 — دستهٔ پوش گروهی: SYSTEM یا PROMO؛ PROMO فقط برای کاربرانی
+   * که PushPreference.category=PROMO روشن دارند (S12)
+   */
+  pushCategory    String    @default("SYSTEM")
   /**
    * null = ارسال فوری
    */
@@ -2613,4 +2651,194 @@ model RentInvoice {
   @@index([shopId, status])
   @@index([subscriptionId, status])
   @@index([dueAt, status])
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   بیلد 028 — تبلیغات (S1 سند مادر)
+   AdPackage (بستهٔ فروش)، AdCampaign (کمپین)، AdImpression (آمار روزانه)،
+   AdEvent (رویداد خام با نگه‌داری محدود)، AdInquiry (استعلام بیرونی).
+   هیچ کیف پول/escrow موازی ساخته نمی‌شود — پرداخت از کیف یکپارچهٔ بیلد 023
+   و درگاه موجود (PaymentGateway) انجام می‌شود.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/**
+ * بستهٔ تبلیغ — ادمین CRUD کامل؛ قیمت روزانه و محدودهٔ روزها همه از اینجا.
+ * allowedAdvertiserTypes: آرایهٔ AdvertiserType مجاز — JSON.
+ */
+model AdPackage {
+  id                      String   @id @default(cuid())
+  name                    String
+  /** HOME_SLIDER | CATEGORY_TOP | SEARCH_FEATURED | PRODUCT_GRID_BOOST */
+  placement               String
+  /** 1 = بالاترین جایگاه */
+  position                Int
+  /** قیمت روزانه به تومان — snapshot هنگام خرید در کمپین قفل می‌شود */
+  basePriceDaily          Int
+  minDays                 Int      @default(1)
+  maxDays                 Int      @default(30)
+  /** آرایهٔ AdvertiserType مجاز — JSON */
+  allowedAdvertiserTypes  String
+  isActive                Boolean  @default(true)
+  description             String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+
+  @@index([placement, isActive])
+  @@index([isActive, position])
+}
+
+/**
+ * کمپین تبلیغ — قلب سیستم تبلیغات.
+ * priceTotal/discountApplied/pricePaid snapshot لحظهٔ خرید هستند و تغییر
+ * تنظیمات ادمین هیچ‌گاه این مقادیر را تغییر نمی‌دهد.
+ */
+model AdCampaign {
+  id                     String    @id @default(cuid())
+  /** PLATFORM | EXTERNAL | SHOP | INSTALLER | VANETBAR */
+  advertiserType         String
+  /** برای SHOP، INSTALLER، VANETBAR — مالک کمپین */
+  advertiserUserId       String?
+  /** شناسه فروشگاه تبلیغ‌دهنده (وقتی نوع SHOP) */
+  advertiserShopId       String?
+  externalAdvertiserName String?
+  externalAdvertiserPhone String?
+  /** شمارهٔ پیگیری پرداخت دستی کمپین EXTERNAL */
+  externalAdvertiserRef  String?
+  packageId              String?
+  /** HOME_SLIDER | CATEGORY_TOP | SEARCH_FEATURED | PRODUCT_GRID_BOOST */
+  placement              String
+  position               Int
+  title                  String
+  subtitle               String?
+  imageUrl               String
+  /** NONE | EXTERNAL | SHOP | INSTALLER | VANETBAR | PRODUCT | POST | CATEGORY */
+  linkType               String    @default("NONE")
+  linkTarget             String?
+  startAt                DateTime
+  endAt                  DateTime
+  daysBooked             Int
+  /** جمع قبل از تخفیف — snapshot */
+  priceTotal             Int       @default(0)
+  /** تخفیف چنده‌روزه اعمال‌شده — snapshot */
+  discountApplied        Int       @default(0)
+  /** مبلغ پرداخت‌شده نهایی — صفر برای PLATFORM یا رایگان — snapshot */
+  pricePaid              Int       @default(0)
+  paymentIntentRef       String?
+  /** DRAFT | PENDING_APPROVAL | APPROVED_PENDING_PAYMENT | ACTIVE | PAUSED | EXPIRED | REJECTED | CANCELLED */
+  status                 String    @default("DRAFT")
+  /** SELF_SERVE | ADMIN_CREATED | LEGACY_BANNER */
+  source                 String    @default("SELF_SERVE")
+  rejectionReason        String?
+  adminNote              String?
+  approvedByAdminId      String?
+  approvedAt             DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  @@index([placement, position, startAt, endAt])
+  @@index([advertiserUserId, status])
+  @@index([status, endAt])
+}
+
+/**
+ * آمار روزانهٔ هر کمپین — upsert در هر batch ایمپرشن/کلیک.
+ * unique(campaignId, date) — date ذخیره UTC روز؛ نمایش گزارش به شمسی.
+ */
+model AdImpression {
+  id               String   @id @default(cuid())
+  campaignId       String
+  date             DateTime
+  impressions      Int      @default(0)
+  uniqueImpressions Int     @default(0)
+  clicks           Int      @default(0)
+  uniqueClicks     Int      @default(0)
+  updatedAt        DateTime @updatedAt
+
+  @@unique([campaignId, date])
+}
+
+/**
+ * رویداد خام ایمپرشن/کلیک — بدون IP و User-Agent (S6).
+ * deviceIdHash هش یک‌طرفه SHA-256؛ retention از ads.eventRetentionDays.
+ */
+model AdEvent {
+  id           String   @id @default(cuid())
+  campaignId   String
+  /** IMPRESSION | CLICK */
+  eventType    String
+  userId       String?
+  deviceIdHash String
+  /** WEB | ANDROID */
+  platform     String
+  createdAt    DateTime @default(now())
+
+  @@index([campaignId, createdAt])
+  @@index([eventType, createdAt])
+}
+
+/**
+ * استعلام تبلیغ‌دهندهٔ بیرونی از /advertise — بدون ساخت User.
+ * NEW → CONTACTED | CONVERTED | REJECTED.
+ */
+model AdInquiry {
+  id                String    @id @default(cuid())
+  businessName      String
+  contactName       String
+  phone             String
+  email             String?
+  /** جایگاه موردنظر — HOME_SLIDER | CATEGORY_TOP | SEARCH_FEATURED | PRODUCT_GRID_BOOST */
+  placement         String
+  daysIntended      Int
+  budget            String?
+  message           String
+  /** NEW | CONTACTED | CONVERTED | REJECTED */
+  status            String    @default("NEW")
+  handledByAdminId  String?
+  createdAt         DateTime  @default(now())
+
+  @@index([status, createdAt])
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   بیلد 028 — پوش نوتیفیکیشن (S8 سند مادر)
+   PushToken با unique(token)؛ توکن‌ها هرگز حذف نمی‌شوند — فقط isActive=false.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+model PushToken {
+  id           String   @id @default(cuid())
+  userId       String
+  token        String   @unique
+  /** ANDROID | IOS | WEB */
+  platform     String
+  deviceId     String
+  appVersion   String
+  appBuild     String
+  isActive     Boolean  @default(true)
+  lastSeenAt   DateTime @default(now())
+  /** خطاهای متوالی — رسیدن به ۳ → isActive=false */
+  failureCount Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isActive])
+  @@index([deviceId])
+}
+
+/** ترجیح اعلان هر کاربر به تفکیک دسته — SYSTEM/SECURITY قابل خاموش‌شدن نیستند */
+model PushPreference {
+  id            String   @id @default(cuid())
+  userId        String
+  /** SYSTEM | ORDER | CHAT | PROMO | SECURITY | TRANSPORT */
+  category      String
+  pushEnabled   Boolean  @default(true)
+  inAppEnabled  Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, category])
 }

@@ -8,6 +8,9 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { SessionProvider } from "../src/session";
 import { ShowcaseProvider } from "../src/showcase";
 import { flush, getDeviceId, shouldSendLaunch, startTelemetryTimer, trackEvent } from "../src/lib/telemetry";
+import { installPushHandlers } from "../src/push-client";
+import { emitDeepLink } from "../src/deep-link-events";
+import { PushOnboardingProvider } from "../src/push-onboarding";
 
 /**
  * چیدمان ریشه اپ — فارسی و راست‌به‌چپ.
@@ -31,6 +34,15 @@ export default function RootLayout() {
   useEffect(() => {
     I18nManager.allowRTL(true);
     I18nManager.forceRTL(true);
+  }, []);
+
+  /* بیلد 028 — زیرساخت پوش: handler سراسری + مسیریابی دیپ‌لینک (S8/S10) */
+  useEffect(() => {
+    installPushHandlers();
+    setPushDeepLinkHandler((deepLink) => {
+      /* مسیریابی با رویداد سراسری — router در provider عمق درختی ندارد */
+      emitDeepLink(deepLink);
+    });
   }, []);
 
   /* بیلد 021 — Telemetry: launch یک‌باره + listener وضعیت اپ + تایمر flush */
@@ -67,6 +79,7 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <SessionProvider>
         <ShowcaseProvider>
+          <PushOnboardingProvider>
           <Stack screenOptions={{ headerShown: false }}>
             <Stack.Screen name="index" />
             <Stack.Screen name="login" />
@@ -81,9 +94,16 @@ export default function RootLayout() {
             <Stack.Screen name="product" />
             <Stack.Screen name="cart" />
             <Stack.Screen name="notifications" />
+            {/* ── بیلد 028 — تبلیغات + پوش ── */}
+            <Stack.Screen name="ads-center" />
+            <Stack.Screen name="merchant-push" />
+            <Stack.Screen name="advertise" />
+            <Stack.Screen name="notify-settings" />
+            <Stack.Screen name="notify-guide" />
             {/* بیلد 014 — صفحه پنهان تنظیمات توسعه‌دهنده (ورود با نگه‌داشتن نسخه در «درباره ما») */}
             <Stack.Screen name="dev-settings" />
           </Stack>
+          </PushOnboardingProvider>
         </ShowcaseProvider>
       </SessionProvider>
     </SafeAreaProvider>

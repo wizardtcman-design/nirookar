@@ -40,9 +40,11 @@ interface ProductCardProps {
   /** ردیف کوچک نام فروشگاه زیر عنوان */
   showShop?: { name: string };
   className?: string;
+  /** بیلد 028 — بج «پیشنهاد ویژه» برای محصول ارتقایافتهٔ PRODUCT_GRID_BOOST (S2) */
+  boostBadge?: boolean;
 }
 
-export function ProductCard({ product, onClick, showShop, className }: ProductCardProps) {
+export function ProductCard({ product, onClick, showShop, className, boostBadge }: ProductCardProps) {
   /* بیلد 024 — قانون طلایی: کالای نامحدود هیچ بج موجودی ندارد؛ بج فقط برای انباردار */
   const availability = product.availability ?? null;
   const inStock = availability ? availability.status !== "OUT_OF_STOCK" : true;
@@ -83,6 +85,11 @@ export function ProductCard({ product, onClick, showShop, className }: ProductCa
           <span className="absolute right-1.5 top-1.5 flex items-center gap-0.5 rounded-full bg-violet-500 px-2 py-0.5 text-[10px] font-black text-white shadow-sm">
             <Star className="size-3 fill-white" aria-hidden="true" />
             ویترین
+          </span>
+        ) : null}
+        {boostBadge ? (
+          <span className="absolute right-1.5 bottom-1.5 rounded-full bg-brand-teal px-2 py-0.5 text-[10px] font-black text-white shadow-sm">
+            پیشنهاد ویژه
           </span>
         ) : null}
         {hasDiscount ? (

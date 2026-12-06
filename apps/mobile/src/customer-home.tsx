@@ -5,6 +5,12 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { apiGet, connectionErrorMessage } from "./lib/api-client";
+import {
+  fetchHomeSliderAds,
+  trackAdImpression,
+  trackAdClick,
+  type AdSlide,
+} from "./ads-client";
 import { cacheGetOrFetch } from "./lib/cache";
 import { COLORS, RADII, SPACING } from "./theme";
 import { PrimaryButton, SkeletonList } from "./ui";
@@ -73,6 +79,9 @@ export function CustomerHomeSection() {
   const [queryInput, setQueryInput] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
+  /* ── بیلد 028 — اسلایدر تبلیغات از AdCampaign با fallback بنر legacy (S2) ── */
+  const [adSlides, setAdSlides] = useState<AdSlide[] | null>(null);
+  const [adAutoplaySeconds, setAdAutoplaySeconds] = useState(5);
 
   const loadHome = useCallback(async () => {
     setLoading(true);
@@ -93,6 +102,22 @@ export function CustomerHomeSection() {
   useEffect(() => {
     void loadHome();
   }, [loadHome, reloadKey]);
+
+  /* بیلد 028 — بارگیری اسلایدهای تبلیغات */
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const slider = await fetchHomeSliderAds();
+      if (cancelled) return;
+      if (slider && slider.slides.length > 0) {
+        setAdSlides(slider.slides);
+        setAdAutoplaySeconds(Math.max(2, Math.round(slider.autoplaySeconds || 5)));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
 
   if (loading) {
     return (
@@ -146,8 +171,14 @@ export function CustomerHomeSection() {
         </View>
       </LinearGradient>
 
-      {/* ── اسلایدشو — اگر بنر فعالی نیست مخفی ── */}
-      {home.banners.length > 0 ? (
+      {/* ── اسلایدشو تبلیغات — بیلد 028: ابتدا AdCampaign، سپس fallback بنر legacy ── */}
+      {adSlides && adSlides.length > 0 ? (
+        <AdSlideshow
+          slides={adSlides}
+          autoplaySeconds={adAutoplaySeconds}
+          onOpen={(slide) => handleAdSlideOpen(slide, setSelectedPostId, router)}
+        />
+      ) : home.banners.length > 0 ? (
         <BannerSlideshow banners={home.banners} onOpen={(banner) => handleBannerOpen(banner, setSelectedPostId, router)} />
       ) : null}
 
@@ -303,6 +334,158 @@ export function CustomerHomeSection() {
     </>
   );
 }
+
+/* ── بیلد 028 — پیمایش اسلاید تبلیغ (هم‌ساخت وب؛ click tracking + ناوبری) ── */
+function handleAdSlideOpen(
+  slide: AdSlide,
+  setSelectedPostId: (id: string) => void,
+  router: ReturnType<typeof useRouter>,
+) {
+  if (slide.campaignId) trackAdClick(slide.campaignId);
+  switch (slide.linkType) {
+    case "SHOP":
+      if (slide.linkTarget) {
+        router.replace({ pathname: "/panel", params: { tab: "showcase" } });
+      }
+      break;
+    case "INSTALLER":
+      if (slide.linkTarget) {
+        router.replace({ pathname: "/panel", params: { tab: "showcase" } });
+      }
+      break;
+    case "POST":
+      if (slide.linkTarget) setSelectedPostId(slide.linkTarget);
+      break;
+    case "EXTERNAL":
+      /* S15 — هشدار «خروج از برنامه» پیش از باز کردن لینک بیرونی */
+      import("react-native").then(({ Linking, Alert }) => {
+        Alert.alert(
+          "خروج از برنامه",
+          "این تبلیغ به سایت بیرونی اشاره دارد. ادامه می‌دهید؟",
+          [
+            { text: "انصراف", style: "cancel" },
+            {
+              text: "ادامه",
+              style: "default",
+              onPress: () => {
+                void Linking.openURL(slide.linkTarget ?? "").catch(() => undefined);
+              },
+            },
+          ],
+        );
+      }).catch(() => undefined);
+      break;
+    case "NONE":
+    default:
+      break;
+  }
+}
+
+/* ── بیلد 028 — اسلایدشو تبلیغات با نشانگر «تبلیغ» و ایمپرشن (S2) ── */
+function AdSlideshow({
+  slides,
+  autoplaySeconds,
+  onOpen,
+}: {
+  slides: AdSlide[];
+  autoplaySeconds: number;
+  onOpen: (slide: AdSlide) => void;
+}) {
+  const trackRef = useRef<ScrollView>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const widthRef = useRef(0);
+
+  /* auto-play از تنظیمات ادمین */
+  useEffect(() => {
+    if (slides.length <= 1) return;
+    const timer = setInterval(() => {
+      setActiveIndex((current) => {
+        const next = (current + 1) % slides.length;
+        const width = widthRef.current;
+        if (trackRef.current && width > 0) {
+          trackRef.current.scrollTo({ x: next * width, animated: true });
+        }
+        return next;
+      });
+    }, Math.max(2, Math.round(autoplaySeconds)) * 1000);
+    return () => clearInterval(timer);
+  }, [slides.length, autoplaySeconds]);
+
+  /* ایمپرشن — اسلاید فعال پس از حداقل یک ثانیه در دید */
+  useEffect(() => {
+    const active = slides[Math.min(activeIndex, slides.length - 1)];
+    if (!active?.campaignId) return;
+    const timer = setTimeout(() => {
+      if (active.campaignId) trackAdImpression(active.campaignId);
+    }, 1100);
+    return () => clearTimeout(timer);
+  }, [activeIndex, slides]);
+
+  if (slides.length === 0) return null;
+
+  return (
+    <View>
+      <ScrollView
+        ref={trackRef}
+        horizontal
+        pagingEnabled
+        showsHorizontalScrollIndicator={false}
+        onScroll={(event) => {
+          const width = event.nativeEvent.layoutMeasurement.width;
+          widthRef.current = width;
+          const index = Math.round(event.nativeEvent.contentOffset.x / Math.max(1, width));
+          if (index !== activeIndex) setActiveIndex(index);
+        }}
+        scrollEventThrottle={64}
+        style={styles.bannerTrack}
+      >
+        {slides.map((slide) => (
+          <Pressable
+            key={slide.id}
+            accessibilityRole="button"
+            accessibilityLabel={`اسلاید: ${slide.title}`}
+            onPress={() => onOpen(slide)}
+            style={({ pressed }) => [styles.bannerSlide, pressed && { opacity: 0.95 }]}
+          >
+            <Image source={{ uri: slide.imageUrl }} style={styles.bannerImage} />
+            <View style={styles.bannerGradient}>
+              {slide.isAd ? (
+                <View style={adStyles.adBadge}>
+                  <Text style={adStyles.adBadgeText}>تبلیغ</Text>
+                </View>
+              ) : null}
+              <Text style={styles.bannerTitle}>{slide.title}</Text>
+              {slide.subtitle ? <Text style={styles.bannerSubtitle}>{slide.subtitle}</Text> : null}
+            </View>
+          </Pressable>
+        ))}
+      </ScrollView>
+      {slides.length > 1 ? (
+        <View style={styles.dotRow}>
+          {slides.map((slide, index) => (
+            <View
+              key={`dot-${slide.id}`}
+              style={[styles.dot, index === activeIndex ? styles.dotActive : styles.dotIdle]}
+            />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const adStyles = StyleSheet.create({
+  adBadge: {
+    position: "absolute",
+    top: 10,
+    left: 12,
+    backgroundColor: "rgba(245, 158, 11, 0.92)",
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  adBadgeText: { color: "#fff", fontSize: 10, fontWeight: "800" },
+});
 
 function handleBannerOpen(
   banner: HomeBanner,

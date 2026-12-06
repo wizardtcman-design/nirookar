@@ -34,7 +34,8 @@ interface NotificationRow {
   createdAt: string;
 }
 
-const POLL_INTERVAL_MS = 45_000;
+/* بیلد 028 — بروزرسانی بج هر ۳۰ ثانیه (S10 سند مادر) */
+const POLL_INTERVAL_MS = 30_000;
 
 export function NotificationsBell({ className }: { className?: string }) {
   const [open, setOpen] = useState(false);
