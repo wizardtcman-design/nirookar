@@ -24,6 +24,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       id: true,
       orderId: true,
       status: true,
+      firstResponseAt: true,
       order: { select: { orderNumber: true, customerId: true, installerId: true, shopId: true } },
       openedByUserId: true,
     },

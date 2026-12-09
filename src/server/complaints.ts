@@ -11,7 +11,8 @@
  *   complaints.dualApprovalAmount نیاز به تأیید دوم مدیر ارشد دارند.
  */
 
-import type { PrismaClient, WalletRole } from "@prisma/client";
+import type { PrismaClient } from "@prisma/client";
+import type { WalletRole } from "@shared/order-core";
 import { db } from "@/lib/db";
 import {
   computeSlaDueAt,
@@ -67,6 +68,7 @@ export async function sweepComplaintSla(): Promise<number> {
     select: {
       id: true,
       orderId: true,
+      status: true,
       order: { select: { orderNumber: true } },
     },
     take: 50,

@@ -35,7 +35,7 @@ async function requireInstaller() {
   }
   /* بیلد 026 — وانت بار پنل مستقل خودش را دارد (بیلد 027) */
   const transportBlock = await forbidTransportOnInstallerRoutes(session);
-  if (transportBlock) return transportBlock;
+  if (transportBlock) return { ok: false as const, response: transportBlock };
 
   const profile = await db.installerProfile.findUnique({ where: { userId: session.id } });
   if (!profile) {

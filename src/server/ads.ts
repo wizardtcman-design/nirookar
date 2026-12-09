@@ -1014,8 +1014,14 @@ export async function captureAdGatewayPayment(
   }
 
   const campaign = intent.campaign;
+  /* کمپین EXTERNAL تبلیغ‌دهندهٔ حسابی ندارد و با درگاه پرداخت نمی‌شود؛
+     درگاه فقط برای سلف‌سرویس (SHOP/INSTALLER/VANETBAR) باز است. */
+  const advertiserUserId = campaign.advertiserUserId;
+  if (!advertiserUserId) {
+    return { ok: false, error: "این کمپین تبلیغ‌دهندهٔ حسابی ندارد.", httpStatus: 400 };
+  }
   const walletRole = walletRoleForAdvertiser(campaign.advertiserType as AdvertiserType);
-  const wallet = await getOrCreateWallet(campaign.advertiserUserId, walletRole);
+  const wallet = await getOrCreateWallet(advertiserUserId, walletRole);
 
   const claimed = await db.$transaction(async (tx) => {
     const claimedIntent = await tx.adPaymentIntent.updateMany({
@@ -1030,7 +1036,7 @@ export async function captureAdGatewayPayment(
     if (claimedCampaign.count === 0) return null;
     await tx.walletLedger.create({
       data: {
-        userId: campaign.advertiserUserId,
+        userId: advertiserUserId,
         role: walletRole,
         walletId: wallet.id,
         kind: "AD_PURCHASE",
@@ -1046,7 +1052,7 @@ export async function captureAdGatewayPayment(
   if (!claimed) return { ok: false, error: "این تراکنش قبلاً نهایی شده است.", httpStatus: 409 };
 
   await writeAudit({
-    actorId: campaign.advertiserUserId,
+    actorId: advertiserUserId,
     actorRole: "advertiser",
     action: "AD_GATEWAY_PAYMENT_CAPTURED",
     entityType: "AdPaymentIntent",
@@ -1055,7 +1061,7 @@ export async function captureAdGatewayPayment(
   });
 
   await notify({
-    userId: campaign.advertiserUserId,
+    userId: advertiserUserId,
     role: notifyRoleForAdvertiser(campaign.advertiserType as AdvertiserType),
     type: "AD_CAMPAIGN_APPROVED",
     title: "کمپین تبلیغ شما فعال شد",

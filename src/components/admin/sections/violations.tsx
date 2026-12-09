@@ -186,7 +186,7 @@ export function ViolationsSection() {
         </ul>
       )}
 
-      {openId ? <ComplaintCaseDialog complaintId={openId} currentUserId={user?.id ?? null} isAdminSuper={adminRole === "SUPER_ADMIN"} onClose={() => setOpenId(null)} onUpdated={() => void load()} /> : null}
+      {openId ? <ComplaintCaseDialog complaintId={openId} currentUserId={user?.id ?? null} isAdminSuper={adminRole === "super_admin"} onClose={() => setOpenId(null)} onUpdated={() => void load()} /> : null}
 
       {/* بیلد ۰۱۸ — پایش واقعی تخلف چت (پیام‌های سانسورشده) */}
       <CensoredMessagesCard />

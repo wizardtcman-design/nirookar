@@ -757,6 +757,8 @@ function CampaignsList({ advertiserType }: { advertiserType: AdvertiserType }) {
   const [campaigns, setCampaigns] = useState<CampaignView[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  /* بیلد 028 — درگاه پرداخت از تنظیمات پویا خوانده می‌شود (صفر هاردکد) */
+  const [allowGateway, setAllowGateway] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -774,6 +776,19 @@ function CampaignsList({ advertiserType }: { advertiserType: AdvertiserType }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  /* بیلد 028 — وضعیت درگاه از /api/ads/config (سوییچ ادمین) */
+  useEffect(() => {
+    void (async () => {
+      try {
+        const response = await fetch("/api/ads/config", { credentials: "same-origin" });
+        const data = (await response.json()) as { ok?: boolean; settings?: { allowGatewayPayment?: boolean } };
+        setAllowGateway(Boolean(data.settings?.allowGatewayPayment));
+      } catch {
+        /* پیش‌فرض: فقط کیف پول — هاردکد نیست، فقط حالت ایمن خطا */
+      }
+    })();
+  }, []);
 
   async function cancelCampaign(id: string) {
     if (!window.confirm("این کمپین لغو شود؟ بازگشت وجه طبق سیاست لغو انجام می‌شود.")) return;

@@ -86,7 +86,12 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const isAnonymous = settings.rating.isAnonymousAllowed ? Boolean(body.isAnonymous) : false;
   const overallScore = await overallScoreOf(validation.scores);
 
-  const targets = resolveRatingTargets(order);
+  const targets = resolveRatingTargets({
+    orderType: order.orderType,
+    installerId: order.installerId,
+    shopId: order.shopId,
+    items: order.items.filter((item): item is { productId: string } => item.productId != null),
+  });
 
   const rating = await db.$transaction(async (tx) => {
     const created = await tx.rating.create({
