@@ -5,21 +5,33 @@ import { TRANSPORT_TRADE_KEY } from "@shared/trades";
 import { setPresetRegisterTrade } from "@/lib/auth-preset";
 
 import { DemoToolbar } from "@/components/nirookar/demo-toolbar";
-import { RoleCard } from "@/components/nirookar/role-card";
+import { RoleCard, type RoleCardData } from "@/components/nirookar/role-card";
 import { navigateToView } from "@/lib/navigation";
 import { ROLE_REGISTRY } from "@/lib/roles";
 import { APP_BUILD, APP_BUILD_NOTE, APP_VERSION } from "@/lib/version";
 
 /**
- * صفحه اول اپلیکیشن — بیلد 009 (دستور مالک): خانه فقط دروازه انتخاب نقش‌ها.
+ * صفحه اول اپلیکیشن — بیلد 029 (دستور مالک): همهٔ پنج دروازه با سبک یکسان RoleCard.
  *
- * طبق دستور صریح مالک، صفحه خانه کاملاً خلوت است و «فقط و فقط» شامل
- * کارت‌ها/دکمه‌های انتخاب نقش است:
- *   ۱) مشتری هستم   ۲) نصاب هستم   ۳) فروشگاه دارم   ۴) پنل مدیریت (اتاق فرمان)
- *
- * ⚠️ جدول رقابت ستاره‌ای، فیلتر تخصص‌ها، بنرها و لیست نصاب‌ها که در بیلد 011
- * به خانه اضافه شده بودند، به‌طور کامل حذف و به «پنل مشتری» منتقل شدند.
+ * دروازه‌ها به ترتیب: مشتری، نصاب، فروشگاه، وانت بار، پنل مدیریت — هر پنج کارت
+ * با همان کامپوننت RoleCard رندر می‌شوند (سبک یکسان — دستور مالک «ست با سه کارت
+ * بالایی»). رفتار گیت‌ها بدون تغییر: وانت بار = فرم ثبت‌نام نصاب با حرفهٔ حمل بار؛
+ * ادمین = پنل مدیریت وب.
  */
+const VANETBAR_GATE: RoleCardData = {
+  entryLabel: "وانت بار هستم",
+  subtitle: "ثبت‌نام حمل بار با حرفه وانت بار — پنل مستقل حمل بار",
+  icon: Truck,
+  theme: "navy",
+};
+
+const ADMIN_GATE: RoleCardData = {
+  entryLabel: "پنل مدیریت (اتاق فرمان)",
+  subtitle: "داشبورد، کاربران، تنظیمات پویا و ماتریس امکانات — ورود مدیران",
+  icon: Crown,
+  theme: "amber",
+};
+
 export function HomeView() {
   return (
     <div className="mx-auto w-full max-w-sm sm:max-w-lg lg:max-w-3xl">
@@ -33,51 +45,21 @@ export function HomeView() {
         </p>
       </div>
 
-      {/* کارت‌های نقش: موبایل ستونی، دسکتاپ سه‌ستونه */}
+      {/* کارت‌های نقش + گیت وانت بار + گیت ادمین — همه با سبک یکسان RoleCard */}
       <div className="mt-8 grid w-full gap-4 lg:mt-10 lg:grid-cols-3 lg:gap-6">
         {ROLE_REGISTRY.map((role) => (
           <RoleCard key={role.id} role={role} onClick={() => navigateToView(`login-${role.id}`)} />
         ))}
+        <RoleCard
+          role={VANETBAR_GATE}
+          onClick={() => {
+            // فرم ثبت‌نام نصاب با حرفه وانت بار از پیش انتخاب‌شده
+            setPresetRegisterTrade(TRANSPORT_TRADE_KEY);
+            navigateToView("login-installer");
+          }}
+        />
+        <RoleCard role={ADMIN_GATE} onClick={() => navigateToView("admin")} />
       </div>
-
-      {/* بیلد 026 — کارت پنجم آرام وانت بار — زیر چهار گیت اصلی (چهار گیت دست‌نخورده) */}
-      <button
-        type="button"
-        onClick={() => {
-          // بیلد 026 — فرم ثبت‌نام نصاب با حرفه وانت بار از پیش انتخاب‌شده
-          setPresetRegisterTrade(TRANSPORT_TRADE_KEY);
-          navigateToView("login-installer");
-        }}
-        aria-label="ثبت‌نام وانت بار"
-        className="mt-4 flex min-h-[48px] w-full items-center gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-2.5 text-right shadow-sm transition-all hover:-translate-y-0.5 hover:border-brand-teal/40 hover:shadow-md lg:mt-5"
-      >
-        <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-brand-slate-light text-base">🚚</span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[13px] font-black text-brand-navy">وانت بار هستم</span>
-          <span className="mt-0.5 block text-[11px] leading-5 text-slate-500">
-            ثبت‌نام حمل بار با حرفه وانت بار — فرم ثبت‌نام نصاب با حرفه وانت بار از پیش انتخاب‌شده
-          </span>
-        </span>
-        <Truck className="size-4 shrink-0 text-slate-400" aria-hidden="true" />
-      </button>
-
-      {/* دروازه اتاق فرمان — تنها ورودی غیرنقش صفحه خانه */}
-      <button
-        type="button"
-        onClick={() => navigateToView("admin")}
-        aria-label="ورود به پنل مدیریت (اتاق فرمان)"
-        className="mt-4 flex min-h-[56px] w-full items-center gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3 text-right shadow-sm transition-all hover:-translate-y-0.5 hover:border-amber-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50 lg:mt-6"
-      >
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-500">
-          <Crown className="size-5" aria-hidden="true" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[14px] font-black text-brand-navy">پنل مدیریت (اتاق فرمان)</span>
-          <span className="mt-0.5 block text-[11.5px] leading-5 text-slate-500">
-            داشبورد، کاربران، تنظیمات پویا و ماتریس امکانات — ورود مدیران
-          </span>
-        </span>
-      </button>
 
       <p className="mt-10 flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-slate-400">
         نسخه پیش‌انتشار {APP_VERSION} — بیلد {APP_BUILD} ({APP_BUILD_NOTE})

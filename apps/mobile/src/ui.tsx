@@ -45,9 +45,11 @@ interface RoleCardProps {
   title: string;
   subtitle: string;
   onPress: () => void;
+  /** بیلد 029 — آیکون ایموجی (مانند 🚚 وانت بار) به‌جای Ionicons — سبک کارت یکسان */
+  emoji?: string;
 }
 
-export function RoleCard({ icon, color, softColor, title, subtitle, onPress }: RoleCardProps) {
+export function RoleCard({ icon, color, softColor, title, subtitle, onPress, emoji }: RoleCardProps) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -62,7 +64,11 @@ export function RoleCard({ icon, color, softColor, title, subtitle, onPress }: R
         <View style={[styles.roleAccentBar, { backgroundColor: color }]} />
       </View>
       <View style={[styles.roleIconWrap, { backgroundColor: softColor }]}>
-        <Ionicons name={icon} size={26} color={color} />
+        {emoji ? (
+          <Text style={{ fontSize: 24 }}>{emoji}</Text>
+        ) : (
+          <Ionicons name={icon} size={26} color={color} />
+        )}
       </View>
     </Pressable>
   );

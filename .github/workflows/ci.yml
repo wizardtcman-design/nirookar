@@ -169,20 +169,27 @@ jobs:
           fi
           echo "✅ APK size OK: ${APK_SIZE_MB}MB (سقف سخت 20MB)"
           # قانون رشد: حداکثر +3MB نسبت به آخرین انتشار
+          # بیلد 029 — رفع دو باگ: ۱) دانلود asset با هدر octet-stream (بدون آن
+          # gh api فقط JSON متادیتا ~۱.۷KB می‌دهد و رشد ساختگی می‌شود)؛
+          # ۲) مقایسه با محاسبات bash (awk «>» را redirect تفسیر می‌کرد و با
+          # set -e کل مرحله می‌مرد). پاسخ JSON/متادیتا (<۱MB) معتبر نیست و رد می‌شود.
           PREV_URL=$(gh api "repos/${{ github.repository }}/releases/latest" --jq '.assets[] | select(.name | endswith(".apk")) | .url' 2>/dev/null | head -1 || true)
           if [ -n "$PREV_URL" ]; then
-            gh api "$PREV_URL" > /tmp/prev.apk 2>/dev/null || true
+            gh api "$PREV_URL" -H "Accept: application/octet-stream" > /tmp/prev.apk 2>/dev/null || true
             if [ -s /tmp/prev.apk ]; then
               PREV_SIZE_BYTES=$(stat -c%s /tmp/prev.apk)
-              PREV_SIZE_MB=$(awk "BEGIN{printf \"%.2f\", $PREV_SIZE_BYTES/1048576}")
-              GROWTH=$(awk "BEGIN{printf \"%.2f\", ($APK_SIZE_BYTES - $PREV_SIZE_BYTES)/1048576}")
-              echo "APK قبلی: ${PREV_SIZE_MB}MB — رشد: ${GROWTH}MB"
-              FAIL=$(awk "BEGIN{print ($APK_SIZE_BYTES - $PREV_SIZE_BYTES) > 3145728 ? 1 : 0}")
-              if [ "$FAIL" = "1" ]; then
-                echo "❌ APK grew more than 3MB vs previous release: +${GROWTH}MB"
-                exit 1
+              if [ "$PREV_SIZE_BYTES" -gt 1048576 ]; then
+                PREV_SIZE_MB=$(awk "BEGIN{printf \"%.2f\", $PREV_SIZE_BYTES/1048576}")
+                GROWTH=$(awk "BEGIN{printf \"%.2f\", ($APK_SIZE_BYTES - $PREV_SIZE_BYTES)/1048576}")
+                echo "APK قبلی: ${PREV_SIZE_MB}MB — رشد: ${GROWTH}MB"
+                if [ $((APK_SIZE_BYTES - PREV_SIZE_BYTES)) -gt 3145728 ]; then
+                  echo "❌ APK grew more than 3MB vs previous release: +${GROWTH}MB"
+                  exit 1
+                fi
+                echo "✅ رشد حجم OK"
+              else
+                echo "⚠️ دانلود APK قبلی معتبر نیست (${PREV_SIZE_BYTES} بایت — متادیتا) — بررسی رشد رد شد"
               fi
-              echo "✅ رشد حجم OK"
             fi
           fi
 

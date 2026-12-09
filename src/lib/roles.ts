@@ -13,7 +13,7 @@ import type { IdentifierType, UserRole } from "@/types/auth";
  * صفحه خانه و فرم‌های ورود به‌صورت خودکار از همین ساختار استفاده می‌کنند.
  */
 
-export type RoleThemeKey = "teal" | "navy" | "coral";
+export type RoleThemeKey = "teal" | "navy" | "coral" | "amber";
 
 export interface RoleDefinition extends RoleCoreData {
   icon: LucideIcon;
@@ -77,5 +77,12 @@ export const ROLE_THEME_STYLES: Record<RoleThemeKey, RoleThemeStyle> = {
     accentBar: "bg-brand-coral",
     divider: "bg-brand-coral/40",
     focusRing: "hover:ring-brand-coral/30 focus-visible:ring-brand-coral/40",
+  },
+  amber: {
+    cardTitle: "text-amber-600",
+    iconWrap: "bg-amber-50 text-amber-500",
+    accentBar: "bg-amber-400",
+    divider: "bg-amber-300/50",
+    focusRing: "hover:ring-amber-300/40 focus-visible:ring-amber-400/50",
   },
 };

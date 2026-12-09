@@ -1,11 +1,20 @@
 "use client";
 
-import type { RoleDefinition } from "@/lib/roles";
+import type { LucideIcon } from "lucide-react";
+import type { RoleThemeKey } from "@/lib/roles";
 import { ROLE_THEME_STYLES } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 
+/** دادهٔ نمایش کارت نقش — هم رجیستری نقش‌ها و هم گیت‌های وانت بار/ادمین صفحهٔ اول */
+export interface RoleCardData {
+  entryLabel: string;
+  subtitle: string;
+  icon: LucideIcon;
+  theme: RoleThemeKey;
+}
+
 interface RoleCardProps {
-  role: RoleDefinition;
+  role: RoleCardData;
   onClick: () => void;
 }
 

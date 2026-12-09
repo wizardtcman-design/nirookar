@@ -84,3 +84,4 @@ prisma/dev.db
 
 # بیلد 023 — خروجی ممیزی حجم موبایل (جزو مخزن نیست)
 apps/mobile/.audit-export/
+.zcode-site/

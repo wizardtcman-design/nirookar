@@ -47,6 +47,13 @@ function isMainRole(value: string | undefined): value is "customer" | "installer
   return value === "customer" || value === "installer" || value === "shop";
 }
 
+/** بیلد 029 — نقش‌های فرم ورود: سه نقش اصلی + ورود مدیر (پنل ادمین موبایل بیلد 027) */
+type LoginRole = "customer" | "installer" | "shop" | "super_admin";
+
+function isLoginRole(value: string | undefined): value is LoginRole {
+  return value === "customer" || value === "installer" || value === "shop" || value === "super_admin";
+}
+
 /** پیکربندی عمومی احراز هویت — بیلد 026 از /api/platform/config */
 interface MobileAuthConfig {
   otpEnabled: boolean;
@@ -68,18 +75,20 @@ export default function LoginScreen() {
   const params = useLocalSearchParams<{ role?: string; trade?: string }>();
   const { user, logout, verifyResetIdentity, resetPassword, requestOtp, resendOtp, verifyOtp, loginWithOtpToken, recoveryRequestOtp, recoveryResetWithOtp, register } = useSession();
 
-  const [selectedRole, setSelectedRole] = useState<"customer" | "installer" | "shop">(
-    isMainRole(params.role) ? params.role : "customer",
+  const [selectedRole, setSelectedRole] = useState<LoginRole>(
+    isLoginRole(params.role) ? params.role : "customer",
   );
   const [flowTab, setFlowTab] = useState<AuthTab>("login");
 
   /** بیلد 026 — پیکربندی احراز هویت از سرور */
   const [authConfig, setAuthConfig] = useState<MobileAuthConfig | null>(null);
 
-  // نقش انتخابی از کارت خانه — هر بار که پارامتر عوض شود همگام می‌شود
+  // نقش انتخابی از کارت خانه — هر بار که پارامتر عوض شود همگام می‌شود؛
+  // مدیر فقط ورود دارد (ثبت‌نام ندارد) — تب ثبت‌نام همیشه بسته می‌ماند
   useEffect(() => {
-    if (isMainRole(params.role) && params.role !== selectedRole) {
+    if (isLoginRole(params.role) && params.role !== selectedRole) {
       setSelectedRole(params.role);
+      if (params.role === "super_admin") setFlowTab("login");
     }
   }, [params.role, selectedRole]);
 
@@ -487,7 +496,11 @@ export default function LoginScreen() {
       </View>
 
       {/* تب‌های جریان: ورود / ثبت‌نام مستقیم */}
-      <SegmentedTabs options={FLOW_TABS} value={flowTab} onChange={(tab) => { setFlowTab(tab); setSignupOtpPhase("form"); }} />
+      <SegmentedTabs
+        options={selectedRole === "super_admin" ? [FLOW_TABS[0]] : FLOW_TABS}
+        value={flowTab}
+        onChange={(tab) => { setFlowTab(tab); setSignupOtpPhase("form"); }}
+      />
 
       {flowTab === "login" ? (
         forgotOpen ? (
@@ -1034,25 +1047,28 @@ export default function LoginScreen() {
   );
 }
 
-function formTitle(role: "customer" | "installer" | "shop"): string {
+function formTitle(role: LoginRole): string {
   if (role === "installer") return "ورود / ثبت‌نام نصاب";
   if (role === "shop") return "ورود / ثبت‌نام فروشگاه";
+  if (role === "super_admin") return "ورود پنل مدیریت (اتاق فرمان)";
   return "ورود مشتری";
 }
 
-function formSubtitle(role: "customer" | "installer" | "shop"): string {
+function formSubtitle(role: LoginRole): string {
   if (role === "installer") return "متخصصان نصب و خدمات فنی";
   if (role === "shop") return "غرفه‌داران و فروشگاه‌های مرتبط";
+  if (role === "super_admin") return "مدیران پلتفرم — ورود با رمز عبور";
   return "دریافت خدمات و پیگیری سفارش‌ها";
 }
 
-function submitLabel(role: "customer" | "installer" | "shop"): string {
+function submitLabel(role: LoginRole): string {
   if (role === "installer") return "ورود به پنل نصاب";
   if (role === "shop") return "ورود به پنل فروشگاه";
+  if (role === "super_admin") return "ورود به اتاق فرمان";
   return "ورود به حساب مشتری";
 }
 
-function registerSubmitLabel(role: "customer" | "installer" | "shop"): string {
+function registerSubmitLabel(role: LoginRole): string {
   if (role === "installer") return "ثبت‌نام نصاب و ورود به پنل";
   if (role === "shop") return "ثبت‌نام فروشگاه و ورود به پنل";
   return "ثبت‌نام مشتری و ورود به پنل";
