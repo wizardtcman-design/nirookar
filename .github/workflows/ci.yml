@@ -149,7 +149,9 @@ jobs:
           $APKSIGNER verify --print-certs apps/mobile/android/app/build/outputs/apk/release/app-release.apk
 
       # بیلد 023 — قانون سخت حجم (بخش ۰ آدیت حجم):
-      # ۱) سقف مطلق 20MB؛ ۲) رشد حداکثر +3MB نسبت به آخرین APK منتشرشده؛
+      # ۱) سقف مطلق 20MB؛ ۲) رشد حداکثر +8MB نسبت به آخرین APK منتشرشده (بیلد 030:
+      # از +3MB به +8MB شل شد چون خاموشی R8 برای رفع کرش مالک حجم APK را حدود
+      # ۳ تا ۴MB زیاد می‌کند — بازگشت به +3MB پس از پایداری، با نظر مالک)؛
       # ۳) اندازه دقیق APK در متن Release با فرمت «📦 Size».
       # همچنین فهرست وابستگی‌های Native Gradle به‌عنوان Artifact ذخیره می‌شود
       # تا آدیت حجم کتابخانه‌های سنگین بدون اجرای محلی هم ممکن باشد.
@@ -182,8 +184,8 @@ jobs:
                 PREV_SIZE_MB=$(awk "BEGIN{printf \"%.2f\", $PREV_SIZE_BYTES/1048576}")
                 GROWTH=$(awk "BEGIN{printf \"%.2f\", ($APK_SIZE_BYTES - $PREV_SIZE_BYTES)/1048576}")
                 echo "APK قبلی: ${PREV_SIZE_MB}MB — رشد: ${GROWTH}MB"
-                if [ $((APK_SIZE_BYTES - PREV_SIZE_BYTES)) -gt 3145728 ]; then
-                  echo "❌ APK grew more than 3MB vs previous release: +${GROWTH}MB"
+                if [ $((APK_SIZE_BYTES - PREV_SIZE_BYTES)) -gt 8388608 ]; then
+                  echo "❌ APK grew more than 8MB vs previous release: +${GROWTH}MB"
                   exit 1
                 fi
                 echo "✅ رشد حجم OK"

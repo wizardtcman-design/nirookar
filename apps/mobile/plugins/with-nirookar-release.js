@@ -7,9 +7,9 @@
  *    اندروید نصب نسخه جدید را «به‌روزرسانی روی نسخه قبلی» بپذیرد.
  * ۲) محدودسازی معماری به arm64-v8a (حذف armeabi-v7a و x86/x86_64 شبیه‌ساز)
  * ۳) فشرده‌سازی کتابخانه‌های Native داخل APK (expo.useLegacyPackaging=true)
- * ۴) کوچک‌سازی کد با R8 (android.enableProguardInReleaseBuilds=true)
- * ۵) حذف منابع بلااستفاده (android.enableShrinkResourcesInReleaseBuilds=true)
- * ۶) فشرده‌سازی باندل Hermes داخل APK (android.enableBundleCompression=true)
+ * ۴) از بیلد 030: R8 و ShrinkResources خاموش است (بیلدهای 007 تا 029 فعال بود)
+ *    — زمینه در توضیح GRADLE_PROPERTY_OVERRIDES
+ * ۵) فشرده‌سازی باندل Hermes داخل APK (android.enableBundleCompression=true)
  *
  * نکته: نسخه‌های 1 تا 4 APK قبلی با کلیدهای موقتی prebuild امضا شده بودند؛
  * از بیلد 007 به بعد امضا ثابت است — بنابراین یک بار باید نسخه قبلی حذف شود
@@ -31,12 +31,19 @@ const KEY_ALIAS = "nirookar";
 const STORE_PASSWORD = "nirookar2024";
 const KEY_PASSWORD = "nirookar2024";
 
-/* ─────────── بازنویسی/افزودن ویژگی‌های gradle.properties ─────────── */
+/* ─────────── بازنویسی/افزودن ویژگی‌های gradle.properties ───────────
+   بیلد 030 — دستور مالک: R8 و ShrinkResources خاموش شد.
+   زمینه: APK بیلد 029 روی دستگاه مالک هنگام تپ روی ورودی‌ها کرش می‌کرد؛
+   مقایسهٔ باینری دو APK نشان داد کلاس‌های RN در هر دو یکسان‌اند اما فهرست
+   ورودی R8 با ورود کلاس‌های expo-notifications/firebase تغییر کرده و تنها
+   عامل release-only باقی‌مانده همین است. R8 از این بیلد به بعد خاموش است
+   تا کلاس کامل کرش‌های «حذف/تغییرنام کلاس در release» حذف شود؛ هزینهٔ آن
+   فقط چند مگابایت حجم بیشتر است (سقف ۲۰MB همچنان برقرار است). */
 const GRADLE_PROPERTY_OVERRIDES = {
   "reactNativeArchitectures": "arm64-v8a",
   "expo.useLegacyPackaging": "true",
-  "android.enableProguardInReleaseBuilds": "true",
-  "android.enableShrinkResourcesInReleaseBuilds": "true",
+  "android.enableProguardInReleaseBuilds": "false",
+  "android.enableShrinkResourcesInReleaseBuilds": "false",
   "android.enableBundleCompression": "true",
 };
 

@@ -11,6 +11,11 @@ import { flush, getDeviceId, shouldSendLaunch, startTelemetryTimer, trackEvent }
 import { installPushHandlers, setPushDeepLinkHandler } from "../src/push-client";
 import { emitDeepLink } from "../src/deep-link-events";
 import { PushOnboardingProvider } from "../src/push-onboarding";
+import { installCrashReport } from "../src/crash-report";
+
+/* بیلد 030 — گزارش‌دهندهٔ خطاهای مرگبار JS؛ قبل از هر رندری نصب می‌شود تا
+   اگر اپ در release کرش کرد، پیام دقیق خطا روی صفحه دیده و قابل گزارش باشد */
+installCrashReport();
 
 /**
  * چیدمان ریشه اپ — فارسی و راست‌به‌چپ.

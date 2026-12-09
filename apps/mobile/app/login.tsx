@@ -14,6 +14,7 @@ import {
   type SessionUser,
 } from "../src/session";
 import { useAuthForm, type AuthTab } from "../src/use-auth-form";
+import { apiGet } from "../src/lib/api-client";
 import { AVAILABLE_TRADES, TRADES_REGISTRY, TRADE_LOCKED_SUFFIX, TRANSPORT_TRADE_KEY } from "@shared/trades";
 import { normalizeDigits, validateNationalId, validatePassword } from "@shared/validation";
 import type { OtpPurpose } from "@shared/auth-core";
@@ -121,26 +122,32 @@ export default function LoginScreen() {
     }
   }, [params.trade, params.role, form]);
 
-  /* ── بیلد 026 — پیکربندی احراز هویت ── */
+  /* ── بیلد 026 — پیکربندی احراز هویت ──
+     بیلد 030 — رفع باگ واقعی: fetch با آدرس نسبی در React Native هرگز کار نمی‌کند
+     (fetch در موبایل فقط آدرس مطلق می‌پذیرد) و در نتیجه پیکربندی احراز هویت
+     (طول OTP، اجبار تیک قوانین، روش بازیابی رمز) روی اپ همیشه پیش‌فرض می‌ماند؛
+     اکنون از همان کلاینت مشترک با آدرس سرور پویا استفاده می‌شود */
   useEffect(() => {
-    fetch("/api/platform/config")
-      .then((response) => response.json())
-      .then((data: { ok: boolean; auth?: Partial<MobileAuthConfig>; smsMode?: string }) => {
-        if (data.ok && data.auth) {
-          setAuthConfig({
-            otpEnabled: Boolean(data.auth.otpEnabled),
-            signupOtpEnabled: Boolean(data.auth.signupOtpEnabled),
-            loginOtpEnabled: Boolean(data.auth.loginOtpEnabled),
-            recoveryOtpEnabled: Boolean(data.auth.recoveryOtpEnabled),
-            recoveryMethod: (data.auth.recoveryMethod as MobileAuthConfig["recoveryMethod"]) ?? "NATIONAL_ID",
-            otpLength: data.auth.otpLength ?? 5,
-            resendCooldownSeconds: data.auth.resendCooldownSeconds ?? 60,
-            requireTermsAcceptance: Boolean(data.auth.requireTermsAcceptance),
-            termsVersion: data.auth.termsVersion ?? "1.0.0-draft",
-          });
-        }
+    let cancelled = false;
+    apiGet<{ ok: boolean; auth?: Partial<MobileAuthConfig> }>("/api/platform/config")
+      .then((data) => {
+        if (cancelled || !data.ok || !data.auth) return;
+        setAuthConfig({
+          otpEnabled: Boolean(data.auth.otpEnabled),
+          signupOtpEnabled: Boolean(data.auth.signupOtpEnabled),
+          loginOtpEnabled: Boolean(data.auth.loginOtpEnabled),
+          recoveryOtpEnabled: Boolean(data.auth.recoveryOtpEnabled),
+          recoveryMethod: (data.auth.recoveryMethod as MobileAuthConfig["recoveryMethod"]) ?? "NATIONAL_ID",
+          otpLength: data.auth.otpLength ?? 5,
+          resendCooldownSeconds: data.auth.resendCooldownSeconds ?? 60,
+          requireTermsAcceptance: Boolean(data.auth.requireTermsAcceptance),
+          termsVersion: data.auth.termsVersion ?? "1.0.0-draft",
+        });
       })
       .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   /* ── بیلد 026 — جریان ورود با OTP ── */
