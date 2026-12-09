@@ -19,6 +19,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { getTradeOptions, MAX_SECONDARY_TRADES, TRANSPORT_TRADE_KEY } from "@shared/trades";
+import { SANDBOX_DEBUG_BANNER, sandboxPrefillForRole } from "@shared/sandbox-login";
 import { getShopCategoryOptions } from "@shared/shop-categories";
 import { toPersianDigits } from "@shared/installer-catalog";
 import {
@@ -93,8 +94,12 @@ export function AuthFlowView({ role: initialRole }: { role: UserRole }) {
 
   const [step, setStep] = useState<FlowStep>("login");
   const [config, setConfig] = useState<PlatformConfig | null>(null);
-  const [phone, setPhone] = useState("");
-  const [password, setPassword] = useState("");
+  /* بیلد 03۱ (دستور مالک) — حالت دیباگ: ورودی‌های ورود با حساب Seed همان نقش از پیش
+     پر می‌شوند تا بدون شمارهٔ واقعی، با یک ضربه وارد پنل‌ها شویم؛ با
+     NIROOKAR_SANDBOX_LOGIN=false فرم‌ها خالی باز می‌شوند (نسخهٔ نهایی). */
+  const sandboxPrefill = sandboxPrefillForRole(initialRole);
+  const [phone, setPhone] = useState(sandboxPrefill?.phone ?? "");
+  const [password, setPassword] = useState(sandboxPrefill?.password ?? "");
   const [revealed, setRevealed] = useState(false);
   const [otp, setOtp] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -431,6 +436,7 @@ export function AuthFlowView({ role: initialRole }: { role: UserRole }) {
               <LoginPasswordStep
                 phone={phone}
                 password={password}
+                sandboxNote={sandboxPrefill ? SANDBOX_DEBUG_BANNER : null}
                 revealed={revealed}
                 onPhoneChange={(value) => {
                   setPhone(value);
@@ -458,6 +464,7 @@ export function AuthFlowView({ role: initialRole }: { role: UserRole }) {
             {resolvedStep === "phone" ? (
               <PhoneStep
                 phone={phone}
+                sandboxNote={sandboxPrefill ? SANDBOX_DEBUG_BANNER : null}
                 onPhoneChange={(value) => {
                   setPhone(value);
                   setError(null);
@@ -562,6 +569,7 @@ export function AuthFlowView({ role: initialRole }: { role: UserRole }) {
 function LoginPasswordStep({
   phone,
   password,
+  sandboxNote,
   revealed,
   onPhoneChange,
   onPasswordChange,
@@ -574,6 +582,8 @@ function LoginPasswordStep({
 }: {
   phone: string;
   password: string;
+  /** بیلد ۰۳۱ — بنر حالت دیباگ (فقط وقتی پیش‌پر فعال است) */
+  sandboxNote: string | null;
   revealed: boolean;
   onPhoneChange: (value: string) => void;
   onPasswordChange: (value: string) => void;
@@ -586,6 +596,13 @@ function LoginPasswordStep({
 }) {
   return (
     <form className="space-y-4" noValidate onSubmit={onSubmit}>
+      {sandboxNote ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3" role="note">
+          <p className="text-[11.5px] font-bold leading-6 text-amber-800">
+            🧪 {sandboxNote} یک ضربه روی «ورود به حساب» کافی است.
+          </p>
+        </div>
+      ) : null}
       {error ? (
         <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3.5">
           <p className="text-xs font-bold leading-6 text-rose-800">{error}</p>
@@ -1023,12 +1040,15 @@ function ForgotPasswordStep({
 /** گام دریافت کد — فقط وقتی otpEnabled در پنل مدیریت روشن است */
 function PhoneStep({
   phone,
+  sandboxNote,
   onPhoneChange,
   onSubmit,
   submitting,
   error,
 }: {
   phone: string;
+  /** بیلد ۰۳۱ — بنر حالت دیباگ */
+  sandboxNote: string | null;
   onPhoneChange: (value: string) => void;
   onSubmit: (event?: React.FormEvent) => void;
   submitting: boolean;
@@ -1036,6 +1056,13 @@ function PhoneStep({
 }) {
   return (
     <form className="space-y-4" noValidate onSubmit={onSubmit}>
+      {sandboxNote ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3" role="note">
+          <p className="text-[11.5px] font-bold leading-6 text-amber-800">
+            🧪 {sandboxNote} کد آزمایشی بالای فرم نمایش داده می‌شود.
+          </p>
+        </div>
+      ) : null}
       <p className="text-[13px] leading-6 text-slate-500">
         شماره موبایل خود را وارد کنید. اگر حساب نداشته باشید، فرم ثبت‌نام به‌صورت خودکار باز می‌شود.
       </p>

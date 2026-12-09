@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 
 import { SPECIALTIES } from "@shared/specialties";
 import { MAX_SECONDARY_TRADES, getTradeLabel, isAvailableTradeKey } from "@shared/trades";
+import { sandboxPrefillForRole } from "@shared/sandbox-login";
 import {
   normalizeDigits,
   validateNationalId,
@@ -73,10 +74,16 @@ interface RoleFormState {
   notice: { title: string; body: string } | null;
 }
 
-function createEmptyRoleState(): RoleFormState {
+/**
+ * بیلد ۰۳۱ (دستور مالک) — حالت دیباگ: فرم هر نقش با حساب Seed همان نقش
+ * از پیش پر می‌شود (شماره + رمز ۱۲۳۴۵۶) تا ورود یک‌ضربه باشد؛ با
+ * EXPO_PUBLIC_SANDBOX_LOGIN=false فرم‌ها خالی باز می‌شوند (نسخهٔ نهایی).
+ */
+function createRoleState(role: string): RoleFormState {
+  const prefill = sandboxPrefillForRole(role);
   return {
-    phone: "",
-    password: "",
+    phone: prefill?.phone ?? "",
+    password: prefill?.password ?? "",
     registerStep: "form",
     firstName: "",
     lastName: "",
@@ -95,8 +102,8 @@ function createEmptyRoleState(): RoleFormState {
   };
 }
 
-/** وضعیت خواندنی پیش‌فرض قبل از اولین تایپ در هر نقش */
-const EMPTY_ROLE_STATE: RoleFormState = createEmptyRoleState();
+/** وضعیت خواندنی پیش‌فرض نقش‌های ناشناخته (بدون پیش‌پر) */
+const EMPTY_ROLE_STATE: RoleFormState = createRoleState("");
 
 function normalizePhone(raw: string): string {
   return normalizeDigits(raw).replace(/[\s-]/g, "").trim();
@@ -221,13 +228,13 @@ export function useAuthForm(
   const [roleStates, setRoleStates] = useState<Record<string, RoleFormState>>({});
   const [submittingLogin, setSubmittingLogin] = useState(false);
   const [submittingRegister, setSubmittingRegister] = useState(false);
-  const state = roleStates[role] ?? EMPTY_ROLE_STATE;
+  const state = roleStates[role] ?? createRoleState(role);
 
   /** به‌روزرسانی وضعیت «فقط نقش داده‌شده» — بدون دست‌زدن بقیه نقش‌ها */
   const updateRole = useCallback(
     (roleId: string, updater: (current: RoleFormState) => RoleFormState) => {
       setRoleStates((prev) => {
-        const current = prev[roleId] ?? createEmptyRoleState();
+        const current = prev[roleId] ?? createRoleState(roleId);
         return { ...prev, [roleId]: updater(current) };
       });
     },
@@ -258,7 +265,7 @@ export function useAuthForm(
   );
 
   const handleLogin = useCallback(async () => {
-    const s = roleStates[role] ?? createEmptyRoleState();
+    const s = roleStates[role] ?? createRoleState(role);
     const fail = (errors: AuthFormErrors) =>
       updateRole(role, (cur) => ({ ...cur, errors, notice: null }));
 
@@ -424,7 +431,7 @@ export function useAuthForm(
   const isShop = role === "shop";
 
   const handleRegister = useCallback(async () => {
-    const s = roleStates[role] ?? createEmptyRoleState();
+    const s = roleStates[role] ?? createRoleState(role);
     const fail = (errors: AuthFormErrors) =>
       updateRole(role, (cur) => ({ ...cur, errors, notice: null }));
 

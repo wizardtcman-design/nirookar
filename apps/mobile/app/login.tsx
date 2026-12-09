@@ -16,6 +16,7 @@ import {
 import { useAuthForm, type AuthTab } from "../src/use-auth-form";
 import { apiGet } from "../src/lib/api-client";
 import { AVAILABLE_TRADES, TRADES_REGISTRY, TRADE_LOCKED_SUFFIX, TRANSPORT_TRADE_KEY } from "@shared/trades";
+import { SANDBOX_DEBUG_BANNER, SANDBOX_DEBUG_PASSWORD, isSandboxLoginEnabled, sandboxPrefillForRole } from "@shared/sandbox-login";
 import { normalizeDigits, validateNationalId, validatePassword } from "@shared/validation";
 import type { OtpPurpose } from "@shared/auth-core";
 
@@ -46,6 +47,22 @@ const FLOW_TABS = [
 
 function isMainRole(value: string | undefined): value is "customer" | "installer" | "shop" {
   return value === "customer" || value === "installer" || value === "shop";
+}
+
+/** بیلد ۰۳۱ — بنر حالت دیباگ بالای فرم ورود (شفافیت صادقانه؛ در نسخهٔ نهایی حذف می‌شود) */
+function SandboxDebugBanner({ prefill }: { prefill: { phone: string; displayName: string; hint: string } | null }) {
+  if (!prefill) return null;
+  return (
+    <View style={styles.sandboxDebugBanner}>
+      <Ionicons name="flask-outline" size={16} color="#92400e" />
+      <Text style={styles.sandboxDebugText}>
+        {SANDBOX_DEBUG_BANNER} شمارهٔ{" "}
+        <Text style={styles.sandboxDebugPassword}>{prefill.phone}</Text>
+        {" "}({prefill.displayName} — {prefill.hint}) از پیش پر شده و رمز همهٔ حساب‌ها{" "}
+        <Text style={styles.sandboxDebugPassword}>{SANDBOX_DEBUG_PASSWORD}</Text> است — یک ضربه روی دکمهٔ ورود کافی است.
+      </Text>
+    </View>
+  );
 }
 
 /** بیلد 029 — نقش‌های فرم ورود: سه نقش اصلی + ورود مدیر (پنل ادمین موبایل بیلد 027) */
@@ -80,6 +97,11 @@ export default function LoginScreen() {
     isLoginRole(params.role) ? params.role : "customer",
   );
   const [flowTab, setFlowTab] = useState<AuthTab>("login");
+
+  /* بیلد ۰۳۱ (دستور مالک) — حالت دیباگ ورود: پیش‌پر حساب Seed + بنر صادقانه؛
+     با EXPO_PUBLIC_SANDBOX_LOGIN=false بنر و پیش‌پر کامل حذف می‌شوند. */
+  const sandboxDebugEnabled = isSandboxLoginEnabled();
+  const debugPrefill = sandboxDebugEnabled ? sandboxPrefillForRole(selectedRole) : null;
 
   /** بیلد 026 — پیکربندی احراز هویت از سرور */
   const [authConfig, setAuthConfig] = useState<MobileAuthConfig | null>(null);
@@ -702,6 +724,7 @@ export default function LoginScreen() {
 
             {loginOtpPhase === "phone" ? (
               <>
+                {sandboxDebugEnabled ? <SandboxDebugBanner prefill={debugPrefill} /> : null}
                 <Text style={styles.forgotHint}>
                   شماره موبایل خود را وارد کنید؛ اگر حساب نداشته باشید، فرم ثبت‌نام باز می‌شود.
                 </Text>
@@ -778,6 +801,7 @@ export default function LoginScreen() {
         ) : (
           /* ───────── ورود با رمز عبور (حالت پیش‌فرض) ───────── */
           <View style={styles.card}>
+            {sandboxDebugEnabled ? <SandboxDebugBanner prefill={debugPrefill} /> : null}
             {resetSuccess ? (
               <View style={styles.successBox}>
                 <Ionicons name="checkmark-circle" size={16} color="#047857" />
@@ -1232,4 +1256,24 @@ const styles = StyleSheet.create({
     backgroundColor: "#fef2f2",
   },
   logoutText: { fontSize: 12, fontWeight: "800", color: COLORS.danger },
+  /* بیلد ۰۳۱ — بنر حالت دیباگ ورود */
+  sandboxDebugBanner: {
+    flexDirection: "row-reverse",
+    alignItems: "flex-start",
+    gap: 8,
+    backgroundColor: "#fffbeb",
+    borderColor: "#fde68a",
+    borderWidth: 1,
+    borderRadius: RADII.md,
+    padding: SPACING.md,
+  },
+  sandboxDebugText: { flex: 1, fontSize: 11.5, lineHeight: 19, fontWeight: "700", color: "#92400e", textAlign: "right" },
+  sandboxDebugPassword: {
+    fontWeight: "900",
+    color: "#78350f",
+    backgroundColor: "#fef3c7",
+    borderRadius: 6,
+    overflow: "hidden",
+    paddingHorizontal: 6,
+  },
 });

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import type { AdminRole } from "@shared/admin-rbac";
 import { normalizeDigits } from "@shared/validation";
+import { sandboxPrefillForRole } from "@shared/sandbox-login";
 
 import { useAuth } from "@/hooks/use-auth";
 import { AppTextField } from "@/components/nirookar/app-text-field";
@@ -37,8 +38,11 @@ export function AdminLogin() {
   const { setUser } = useAuth();
   const [otpEnabled, setOtpEnabled] = useState<boolean | null>(null);
   const [step, setStep] = useState<"phone" | "otp">("phone");
-  const [phone, setPhone] = useState("");
-  const [password, setPassword] = useState("");
+  /* بیلد ۰۳۱ (دستور مالک) — حالت دیباگ: ورودی‌های ورود مدیر با حساب Seed مدیر کل
+     از پیش پر می‌شوند؛ با NIROOKAR_SANDBOX_LOGIN=false فرم خالی باز می‌شود. */
+  const sandboxPrefill = sandboxPrefillForRole("super_admin");
+  const [phone, setPhone] = useState(sandboxPrefill?.phone ?? "");
+  const [password, setPassword] = useState(sandboxPrefill?.password ?? "");
   const [revealed, setRevealed] = useState(false);
   const [devCode, setDevCode] = useState<string | null>(null);
   const [otp, setOtp] = useState("");
