@@ -45,12 +45,15 @@ export class ApiError extends Error {
 
 let cachedApiBase: string | null = null;
 
-/** خواندن آدرس سرور — از تنظیمات توسعه‌دهنده، سپس متغیر ساخت */
+/** خواندن آدرس سرور — از تنظیمات توسعه‌دهنده، سپس متغیر ساخت؛
+ *  بیلد 029: مقدار ذخیره‌شدهٔ «خالی» هم نادیده گرفته می‌شود تا کاربری که
+ *  روزی فیلد را خالی ذخیره کرده در تلهٔ «آدرس سرور تنظیم نشده» نماند. */
 export async function getApiBaseUrl(): Promise<string> {
   if (cachedApiBase !== null) return cachedApiBase;
   try {
     const saved = await SecureStore.getItemAsync(SECURE_KEYS.apiBase);
-    const base = (saved ?? BUILD_API_BASE_URL).trim();
+    const savedTrimmed = saved?.trim() ?? "";
+    const base = savedTrimmed || BUILD_API_BASE_URL;
     cachedApiBase = base;
     return base;
   } catch {
